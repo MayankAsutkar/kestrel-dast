@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Live Scan</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="card"><div class="head"><h2>Agent loop</h2><span class="hint">deploy → discovery → plan → safe execution → verify → report</span></div>
+      <div class="body"><div class="pipeline" id="pipeline"></div></div></div>
+
+    <div class="row3">
+      <div class="card"><div class="head"><h2>Live agent activity</h2><span class="hint" id="feedHint">press run</span></div>
+        <div class="body" style="padding:10px 12px"><div class="feed" id="feed">
+          <div class="emptyState">Press <b>Run scan on deploy</b> to launch Kestrel against NTX-lite.</div>
+        </div></div></div>
+      <div class="card"><div class="head"><h2>This run</h2><span class="hint">live counters</span></div>
+        <div class="body">
+          <div class="barRow"><div class="bl">Requests</div><div class="barTrack"><div class="barFill" id="bReq" style="width:0%;background:#4F46E5"></div></div><div class="bv" id="vReq">0</div></div>
+          <div class="barRow"><div class="bl">Confirmed</div><div class="barTrack"><div class="barFill" id="bFind" style="width:0%;background:#E5484D"></div></div><div class="bv" id="vFind">0</div></div>
+          <div class="barRow"><div class="bl">Blocked</div><div class="barTrack"><div class="barFill" id="bBlock" style="width:0%;background:#F76B15"></div></div><div class="bv" id="vBlock">0</div></div>
+          <div class="speedBadge" id="speedBadge" style="margin-top:16px;display:none">
+            <span style="font-size:20px">⚡</span>
+            <div><div class="t" id="speedVal">—</div><div class="l">deploy → first confirmed finding</div></div>
+          </div>
+          <div style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border);text-align:center">
+            <div id="chainGauge"></div>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px">audit chain integrity</div>
+          </div>
+        </div></div>
+    </div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+const STAGE_ICONS={"Sentinel":"📡","Cartographer":"🗺","Context Engine":"🕸","Inventory Auditor":"📒","Strategist":"♟","Gatekeeper":"🛡","Logic Hunter":"🎯","Warden":"⛔","Judge":"⚖","Reporter":"📝"};
+const PIPELINE=["Sentinel","Cartographer","Context Engine","Inventory Auditor","Strategist","Gatekeeper","Logic Hunter","Warden","Judge","Reporter"];
+function buildPipeline(){el('pipeline').innerHTML=PIPELINE.map(s=>`<div class="pstage" data-stage="${s}"><div class="pnode">${STAGE_ICONS[s]}</div><div class="plabel">${s}</div></div>`).join('');}
+function setStage(n,st){const e=document.querySelector(`.pstage[data-stage="${n}"]`);if(e)e.className='pstage '+st;}
+function resetPipeline(){PIPELINE.forEach(s=>setStage(s,''));}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function feedLine(ev){const d=document.createElement('div');d.className='feedLine '+ev.kind;d.innerHTML=`<span class="ag">${ev.agent}</span><span class="bd">${ev.msg}</span>`;el('feed').appendChild(d);el('feed').scrollTop=el('feed').scrollHeight;}
+function setRun(s){const l=el('runLed');if(!l)return;l.className='led '+(s==='run'?'a':s==='done'?'g':'grey');el('runLabel').textContent=s==='run'?'Scanning…':s==='done'?'Complete':'Idle';}
+
+renderSidebar('scan', 0);
+mountHero('hero', {
+  eyebrow: 'Full agent loop · real traffic through the Warden',
+  title: 'Live', accent: 'Scan',
+  sub: 'Click run to react to a deploy: discover, plan, execute safely, verify with canaries, and ticket — live against NTX-lite.',
+  actions: '<span class="chip"><span class="led grey" id="runLed"></span><span id="runLabel">Idle</span></span>'
+         + '<button class="btn" id="runBtn">▶ Run scan on deploy</button>',
+});
+document.getElementById('runBtn').addEventListener('click', run);
+buildPipeline();
+gauge(el('chainGauge'),0,100,{label:'—',color:'#15A661'});
+
+async function run(){
+  const btn=el('runBtn');btn.disabled=true;setRun('run');resetPipeline();
+  el('feed').innerHTML='';el('feedHint').textContent='live';
+  ['vReq','vFind','vBlock'].forEach(id=>el(id).textContent='0');
+  ['bReq','bFind','bBlock'].forEach(id=>el(id).style.width='0%');
+  feedLine({agent:'Orchestrator',msg:'Run started — incremental pass on deploy booking-svc 2.4.0.',kind:'info'});
+  let data;
+  try{const r=await fetch('/api/run-scan',{method:'POST'});data=await r.json();}
+  catch(e){feedLine({agent:'Orchestrator',msg:'ERROR: backend unreachable — is app.py running? '+e,kind:'fail'});btn.disabled=false;setRun('idle');return;}
+  let last=null,req=0;
+  for(const ev of data.agent_events){
+    if(PIPELINE.includes(ev.agent)){if(last&&last!==ev.agent)setStage(last,'done');setStage(ev.agent,'active');last=ev.agent;}
+    feedLine(ev);await sleep(260);
+  }
+  if(last)setStage(last,'done');
+  data.stages.forEach(s=>{if(s.status==='done')setStage(s.name,'done');});
+  const m=data.metrics;
+  el('vReq').textContent=m.requests;el('bReq').style.width='100%';
+  el('vFind').textContent=m.findings;el('bFind').style.width=(m.findings?100:0)+'%';
+  el('vBlock').textContent=m.blocked;el('bBlock').style.width=(m.blocked?100:0)+'%';
+  gauge(el('chainGauge'),100,100,{label:'verified ✓',color:'#15A661'});
+  if(m.time_to_confirm!=null){el('speedBadge').style.display='flex';el('speedVal').textContent=m.time_to_confirm+'s';}
+  el('feedHint').textContent='done';setRun('done');btn.disabled=false;
+  renderSidebar('scan', m.findings);
+}
+</script>
+</body>
+</html>

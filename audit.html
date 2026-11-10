@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Warden Audit</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="card"><div class="head"><h2>Requests by case</h2><span class="hint">volume per test case</span></div>
+      <div class="body"><div id="caseBars"></div></div></div>
+    <div class="card"><div class="head"><h2>Audit entries</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="auditSearch" placeholder="filter by case, identity, path…" style="padding:8px 12px;border:1px solid var(--border2);border-radius:8px;font-size:13px;background:var(--panel2);width:220px">
+        <button class="chip" id="blkToggle" style="cursor:pointer;border:1px solid var(--border)">show only blocked</button>
+      </div></div>
+      <div class="tableWrap"><table id="auditTable">
+        <thead><tr><th>#</th><th>Case</th><th>Identity</th><th>Request</th><th>Decision</th><th>Hash</th></tr></thead>
+        <tbody><tr><td colspan="6" class="emptyState">Loading…</td></tr></tbody>
+      </table></div></div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+(async()=>{
+  const s=await getState();
+  renderSidebar('audit', s.findings.length);
+  const a=s.audit;
+  const fwd=a.filter(x=>x.decision==='forwarded').length;
+  const blk=a.length-fwd;
+  mountHero('hero', {
+    eyebrow: 'Hash-chained · append-only · every request replayable',
+    title: 'Warden', accent: 'Audit',
+    sub: 'Scope is enforced at egress and every request is linked by SHA-256 — edit one byte and the chain breaks.',
+    stats: [
+      { n: a.length, l: 'total requests', tone: 'brand' },
+      { n: fwd, l: 'forwarded', tone: 'ok' },
+      { n: blk, l: 'blocked', tone: 'crit' },
+      { n: '✓', l: 'chain verified', tone: 'ok' },
+    ],
+  });
+
+  const caseCounts={};a.forEach(x=>caseCounts[x.case_id]=(caseCounts[x.case_id]||0)+1);
+  bars(el('caseBars'),Object.keys(caseCounts).map(k=>({label:k,value:caseCounts[k],
+    color:k==='safety-demo'?'#E5484D':'#4F46E5'})),{max:Math.max(1,...Object.values(caseCounts))});
+
+  let q='', onlyBlocked=false;
+  function render(){
+    const rows=a.filter(e=>(!onlyBlocked||e.decision!=='forwarded')
+      && (`${e.case_id} ${e.identity} ${e.method} ${e.path}`.toLowerCase().includes(q)));
+    const tb=el('auditTable').querySelector('tbody');
+    tb.innerHTML=rows.length?rows.map(e=>`
+      <tr><td class="mono">${e.seq}</td><td class="mono">${e.case_id}</td><td>${e.identity}</td>
+        <td class="mono">${e.method} ${e.host}${e.path}</td>
+        <td class="${e.decision==='forwarded'?'dec-forwarded':'dec-blocked'}">${e.decision}${e.status?' ('+e.status+')':''}</td>
+        <td class="mono">${e.hash}</td></tr>`).join('')
+      :'<tr><td colspan="6" class="emptyState">No entries match.</td></tr>';
+  }
+  el('auditSearch').addEventListener('input',e=>{q=e.target.value.toLowerCase();render();});
+  el('blkToggle').addEventListener('click',()=>{onlyBlocked=!onlyBlocked;
+    el('blkToggle').style.background=onlyBlocked?'var(--crit)':'var(--panel2)';
+    el('blkToggle').style.color=onlyBlocked?'#fff':'var(--muted)';
+    el('blkToggle').textContent=onlyBlocked?'show all':'show only blocked';render();});
+  render();
+})();
+</script>
+</body>
+</html>

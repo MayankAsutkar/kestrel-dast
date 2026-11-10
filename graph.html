@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Knowledge Graph</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="card"><div class="head"><h2>Ownership &amp; the violation edge</h2>
+      <span class="hint">click a node to inspect · hover to trace its links</span></div>
+      <div class="body">
+        <div class="graphCanvas" id="graph"></div>
+        <div id="nodeInfo" style="margin-top:14px;padding:14px 16px;border:1px solid var(--border);border-radius:11px;background:var(--panel2);font-size:13.5px;color:var(--muted)">
+          <b style="color:var(--ink)">Click any node</b> to see what Kestrel knows about it — its type, who owns it, and how it connects.
+        </div>
+        <div class="glegend">
+          <div class="gi"><span class="gsw" style="background:var(--brand-soft);border:1px solid var(--brand)"></span>Agency</div>
+          <div class="gi"><span class="gsw" style="background:var(--info-soft);border:1px solid var(--info)"></span>User</div>
+          <div class="gi"><span class="gsw" style="background:var(--amber-soft);border:1px solid var(--amber)"></span>Booking</div>
+          <div class="gi"><span class="gsw" style="background:var(--ok-soft);border:1px solid var(--ok)"></span>Traveller (canary)</div>
+          <div class="gi"><span class="gsw" style="background:var(--crit-soft);border:1px solid var(--crit)"></span>IDOR violation</div>
+        </div>
+      </div></div>
+
+    <div class="row2">
+      <div class="card"><div class="head"><h2>How provenance proves it</h2></div>
+        <div class="body" style="font-size:13px;color:var(--muted);line-height:1.7">
+          <p style="margin-top:0">Borealis Tours' account created booking <b style="color:var(--ink)" id="bkId">bk</b>,
+          stamping it with the canary traveller <b style="color:var(--ink)">KCANARY-B-7F3A</b>. Kestrel records that
+          Borealis <em>owns</em> that identifier.</p>
+          <p>When Aurora Travels' account reads the same booking and the canary appears in the response, there is no
+          ambiguity: Aurora received data it never created. That is the violation edge — a confirmed cross-agency IDOR,
+          not a heuristic guess.</p>
+        </div></div>
+      <div class="card"><div class="head"><h2>Dataflow</h2><span class="hint">mined from traffic</span></div>
+        <div class="body" style="font-size:13px;color:var(--muted);line-height:1.8">
+          <div class="mono" style="color:var(--ink)">POST /fares/quote</div>
+          <div style="margin:4px 0 4px 10px">↓ <span class="mono">quoteId</span> flows to</div>
+          <div class="mono" style="color:var(--ink)">POST /bookings</div>
+          <div style="margin:4px 0 4px 10px">↓ <span class="mono">bookingId</span> flows to</div>
+          <div class="mono" style="color:var(--ink)">GET /bookings/{bookingId}</div>
+          <p style="margin-top:12px">This chain is why the Logic Hunter can tamper the price at booking time and prove
+          it with a read-back.</p>
+        </div></div>
+    </div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+(async()=>{
+  const s=await getState();
+  renderSidebar('graph', s.findings.length);
+  mountHero('hero', {
+    eyebrow: 'Identifier provenance · ground truth, not heuristics',
+    title: 'Knowledge', accent: 'Graph',
+    sub: 'How Kestrel knows — not guesses — the cross-agency IDOR: the violation edge appears only when a canary it owns surfaces where it should not.',
+  });
+  const g=s.graph;
+  const INFO={
+    agency:'A tenant boundary. Users and bookings under one agency must never be visible to another.',
+    user:'An authenticated account. Its session token decides what it may read or write.',
+    booking:'A record owned by the agency that created it. Reading it requires belonging to that agency.',
+    traveller:'A canary marker Kestrel seeded. If it surfaces for another agency, ownership is proven — not guessed.',
+  };
+  function wireGraph(){
+    knowledgeGraph(el('graph'), g);
+    document.querySelectorAll('.gnode').forEach((nodeEl,i)=>{
+      const n=g.nodes[i];
+      nodeEl.addEventListener('click',()=>{
+        document.querySelectorAll('.gnode').forEach(x=>x.style.outline='');
+        nodeEl.style.outline='';
+        const edges=g.edges.filter(e=>e.from===n.id||e.to===n.id);
+        const links=edges.map(e=>{
+          const other=e.from===n.id?e.to:e.from;
+          const on=g.nodes.find(x=>x.id===other);
+          return `<span style="color:${e.violation?'var(--crit)':'var(--ink)'}">${e.violation?'⚠ ':''}${e.label} → ${on?on.label:other}</span>`;
+        }).join(' · ');
+        el('nodeInfo').innerHTML=`<b style="color:var(--ink)">${n.label}</b> <span class="pill ${n.type==='agency'?'Active':n.type==='booking'?'Zombie':'Shadow'}" style="margin-left:6px">${n.type}</span><br>
+          <span style="color:var(--muted)">${INFO[n.type]||''}</span><br>
+          <span style="font-size:12px;color:var(--muted2);margin-top:6px;display:inline-block">links: ${links||'none'}</span>`;
+      });
+    });
+  }
+  wireGraph();
+  const bk=g.nodes.find(n=>n.type==='booking');
+  if(bk) el('bkId').textContent=bk.label;
+  window.addEventListener('resize',wireGraph);
+})();
+</script>
+</body>
+</html>

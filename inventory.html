@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · API Inventory</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="row2">
+      <div class="card"><div class="head"><h2>Classification</h2><span class="hint">source-provenance × traffic</span></div>
+        <div class="body"><div class="chartWrap"><div id="clsDonut"></div><div class="legend" id="clsLegend"></div></div></div></div>
+      <div class="card"><div class="head"><h2>Auth exposure</h2><span class="hint">reachable without auth is higher risk</span></div>
+        <div class="body"><div id="authBars"></div></div></div>
+    </div>
+    <div class="card"><div class="head"><h2>Endpoints</h2>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="invSearch" placeholder="search endpoints…" style="padding:8px 12px;border:1px solid var(--border2);border-radius:8px;font-size:13px;background:var(--panel2);width:180px">
+        <div id="invFilters" style="display:flex;gap:6px"></div>
+      </div></div>
+      <div class="tableWrap"><table id="invTable">
+        <thead><tr><th>Endpoint</th><th>Class</th><th>Auth</th><th>Owner</th><th>Last traffic</th><th>Recommendation</th></tr></thead>
+        <tbody><tr><td colspan="6" class="emptyState">Loading…</td></tr></tbody>
+      </table></div></div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+(async()=>{
+  const s=await getState();
+  renderSidebar('inventory', s.findings.length);
+  const inv=s.inventory;
+  mountHero('hero', {
+    eyebrow: 'Built without a spec · four discovery sources merged',
+    title: 'API', accent: 'Inventory',
+    sub: 'Every endpoint classified active, zombie or shadow — with the six-field recommendation the brief asks for.',
+    stats: [
+      { n: inv.length, l: 'endpoints', tone: 'brand' },
+      { n: inv.filter(r=>r.cls==='Zombie').length, l: 'zombie', tone: 'amber' },
+      { n: inv.filter(r=>r.cls==='Shadow').length, l: 'shadow', tone: 'crit' },
+    ],
+  });
+
+  const clsCounts={Active:0,Zombie:0,Shadow:0};inv.forEach(r=>clsCounts[r.cls]=(clsCounts[r.cls]||0)+1);
+  const segs=Object.keys(clsCounts).map(k=>({label:k,value:clsCounts[k],color:CLASS_COLORS[k]}));
+  donut(el('clsDonut'),segs,{centerVal:inv.length,centerLbl:'endpoints'});
+  legend(el('clsLegend'),segs);
+
+  const authCounts={};inv.forEach(r=>authCounts[r.auth]=(authCounts[r.auth]||0)+1);
+  bars(el('authBars'),Object.keys(authCounts).map(k=>({
+    label:k,value:authCounts[k],color:k==='none'?'#E5484D':k==='public'?'#F76B15':'#15A661'
+  })),{max:Math.max(1,...Object.values(authCounts))});
+
+  let activeFilter='All', query='';
+  function renderRows(){
+    const rows=inv.filter(r=>(activeFilter==='All'||r.cls===activeFilter)
+      && (r.template.toLowerCase().includes(query)||r.note.toLowerCase().includes(query)||r.owner.toLowerCase().includes(query)));
+    const tb=el('invTable').querySelector('tbody');
+    tb.innerHTML=rows.length?rows.map(r=>`
+      <tr><td class="mono">${r.template}</td><td><span class="pill ${r.cls}">${r.cls}</span></td>
+        <td>${r.auth}</td><td class="mono">${r.owner}</td><td>${r.last_traffic}</td><td>${r.note}</td></tr>`).join('')
+      :'<tr><td colspan="6" class="emptyState">No endpoints match.</td></tr>';
+  }
+  const filters=['All','Active','Zombie','Shadow'];
+  el('invFilters').innerHTML=filters.map(f=>`<button class="chip filterChip" data-f="${f}" style="cursor:pointer;border:none">${f}</button>`).join('');
+  function paintChips(){document.querySelectorAll('.filterChip').forEach(c=>{
+    const on=c.dataset.f===activeFilter;c.style.background=on?'var(--brand)':'var(--panel2)';c.style.color=on?'#fff':'var(--muted)';});}
+  document.querySelectorAll('.filterChip').forEach(c=>c.addEventListener('click',()=>{activeFilter=c.dataset.f;paintChips();renderRows();}));
+  el('invSearch').addEventListener('input',e=>{query=e.target.value.toLowerCase();renderRows();});
+  paintChips(); renderRows();
+})();
+</script>
+</body>
+</html>

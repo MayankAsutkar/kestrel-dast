@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel — Agentic Real-Time DAST</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body{display:block}
+  .hero{position:relative;min-height:100vh;overflow:hidden;background:
+    radial-gradient(1200px 600px at 20% -10%, #EEF0FE, transparent 60%),
+    radial-gradient(1000px 500px at 100% 0%, #FEF3E2, transparent 55%), var(--bg)}
+  #heroCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+  .heroNav{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;padding:26px 48px}
+  .heroBrand{display:flex;align-items:center;gap:13px}
+  .heroBrand .m{width:40px;height:40px;color:var(--amber)}
+  .heroBrand .nm{font-weight:800;font-size:19px;letter-spacing:.02em}
+  .heroBrand .nm em{color:var(--brand);font-style:normal}
+  .heroNav .lnk{display:flex;gap:26px;align-items:center}
+  .heroNav .lnk a{color:var(--muted);text-decoration:none;font-size:15px;font-weight:500}
+  .heroNav .lnk a:hover{color:var(--ink)}
+  .heroInner{position:relative;z-index:3;max-width:960px;margin:0 auto;padding:70px 32px 40px;text-align:center}
+  .eyebrow{display:inline-flex;align-items:center;gap:9px;background:var(--panel);border:1px solid var(--border);
+    border-radius:999px;padding:8px 18px;font-size:13.5px;color:var(--muted);box-shadow:var(--shadow-sm);margin-bottom:26px}
+  .eyebrow .led{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+  .heroInner h1{font-size:60px;line-height:1.05;letter-spacing:-.025em;margin:0 0 20px;font-weight:800}
+  .heroInner h1 .grad{background:linear-gradient(120deg,var(--brand),var(--amber));-webkit-background-clip:text;
+    background-clip:text;-webkit-text-fill-color:transparent}
+  .heroInner p.lead{font-size:20px;line-height:1.6;color:var(--muted);max-width:720px;margin:0 auto 20px}
+  .quote{font-size:15px;color:var(--muted2);font-style:italic;margin-bottom:34px}
+  .ctaRow{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .btnBig{background:linear-gradient(135deg,var(--brand),#4338CA);color:#fff;border:none;border-radius:12px;
+    padding:16px 32px;font-weight:700;font-size:16.5px;cursor:pointer;text-decoration:none;display:inline-block;
+    box-shadow:0 10px 30px rgba(79,70,229,.3);transition:transform .14s,box-shadow .14s}
+  .btnBig:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(79,70,229,.4)}
+  .btnBig.ghost{background:var(--panel);color:var(--ink);border:1px solid var(--border2);box-shadow:var(--shadow-sm)}
+  .statRow{position:relative;z-index:3;display:flex;gap:20px;justify-content:center;flex-wrap:wrap;margin-top:66px;padding:0 32px}
+  .statCard{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:22px 30px;min-width:190px;box-shadow:var(--shadow);text-align:left}
+  .statCard .n{font-size:34px;font-weight:800;letter-spacing:-.02em}
+  .statCard .n.brand{color:var(--brand)} .statCard .n.amber{color:var(--amber)} .statCard .n.crit{color:var(--crit)} .statCard .n.ok{color:var(--ok)}
+  .statCard .l{font-size:13.5px;color:var(--muted);margin-top:4px}
+  .featRow{position:relative;z-index:3;max-width:1060px;margin:70px auto 0;padding:0 32px 70px;display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+  @media(max-width:820px){.featRow{grid-template-columns:1fr}.heroInner h1{font-size:42px}}
+  .feat{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:24px;box-shadow:var(--shadow-sm)}
+  .feat .ic{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;margin-bottom:14px}
+  .feat h3{margin:0 0 7px;font-size:17px}
+  .feat p{margin:0;font-size:14px;color:var(--muted);line-height:1.6}
+</style>
+</head>
+<body>
+<div class="hero">
+  <canvas id="heroCanvas"></canvas>
+
+  <div class="heroNav">
+    <div class="heroBrand">
+      <svg class="m" viewBox="0 0 32 32"><path d="M16 2 L28 9 V20 L16 30 L4 20 V9 Z" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45"/><path d="M16 7 l7 4 -7 14 -7 -14 z" fill="currentColor"/></svg>
+      <div class="nm">KESTREL <em>·</em></div>
+    </div>
+    <div class="lnk">
+      <a href="graph.html">Knowledge Graph</a>
+      <a href="findings.html">Findings</a>
+      <a href="index.html">Dashboard</a>
+    </div>
+  </div>
+
+  <div class="heroInner">
+    <div class="eyebrow"><span class="led"></span>TBO Security Hackathon 2026 · Agentic Real-Time DAST</div>
+    <h1>Hunt vulnerabilities<br>the moment the <span class="grad">platform changes</span></h1>
+    <p class="lead">Kestrel is an autonomous, multi-agent security platform for B2B travel. It reacts to a deploy in seconds, learns the app without docs, tests the business rules that keep bookings and payments safe, and proves every finding — through an independent safety gateway.</p>
+    <div class="quote">"Hovers over every deploy. Strikes only on proof."</div>
+    <div class="ctaRow">
+      <a class="btnBig" href="scan.html">▶ Launch live scan</a>
+      <a class="btnBig ghost" href="index.html">Open Mission Control</a>
+    </div>
+  </div>
+
+  <div class="statRow">
+    <div class="statCard"><div class="n crit">2</div><div class="l">confirmed business-logic findings</div></div>
+    <div class="statCard"><div class="n brand">10</div><div class="l">specialised agents in the loop</div></div>
+    <div class="statCard"><div class="n ok">0</div><div class="l">out-of-scope requests escape</div></div>
+    <div class="statCard"><div class="n amber">&lt;1s</div><div class="l">deploy → confirmed finding</div></div>
+  </div>
+
+  <div class="featRow">
+    <div class="feat"><div class="ic" style="background:var(--brand-soft)">🎯</div>
+      <h3>Invariant-driven</h3><p>Tests explicit business rules — "a booking is readable only by its own agency" — not generic payload spray.</p></div>
+    <div class="feat"><div class="ic" style="background:var(--ok-soft)">🔖</div>
+      <h3>Canary provenance</h3><p>Seeded canary markers give ground-truth ownership, so a cross-agency IDOR is proven, never guessed.</p></div>
+    <div class="feat"><div class="ic" style="background:var(--amber-soft)">⛔</div>
+      <h3>The Warden</h3><p>All traffic leaves through one egress gateway: scope, rate, risk tier and a hash-chained audit the LLM cannot bypass.</p></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="hero.js"></script>
+<script>startHero(document.getElementById('heroCanvas'));</script>
+</body>
+</html>

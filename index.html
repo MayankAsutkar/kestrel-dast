@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Overview</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="row2">
+      <div class="card"><div class="head"><h2>Findings by severity</h2><span class="hint">KBIS banding</span></div>
+        <div class="body"><div class="chartWrap">
+          <div id="sevDonut"></div><div class="legend" id="sevLegend"></div>
+        </div></div></div>
+      <div class="card"><div class="head"><h2>Findings by class</h2><span class="hint">access control vs business logic</span></div>
+        <div class="body"><div id="classBars"></div></div></div>
+    </div>
+
+    <div class="row3">
+      <div class="card"><div class="head"><h2>Warden request volume</h2><span class="hint">requests per case this run</span></div>
+        <div class="body"><div id="reqLine"></div></div></div>
+      <div class="card"><div class="head"><h2>API inventory</h2><span class="hint">active / zombie / shadow</span></div>
+        <div class="body"><div class="chartWrap">
+          <div id="invDonut"></div><div class="legend" id="invLegend"></div>
+        </div></div></div>
+    </div>
+
+    <div class="card"><div class="head"><h2>Highest-impact finding</h2><span class="hint">routed to owner</span></div>
+      <div class="body" id="topFinding"><div class="emptyState">Loading…</div></div></div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+(async () => {
+  const s = await getState();
+  renderSidebar('overview', s.findings.length);
+  const m = s.metrics;
+  mountHero('hero', {
+    eyebrow: 'Security posture · deploy booking-svc 2.4.0',
+    title: 'Security', accent: 'Overview',
+    sub: 'What Kestrel found on NTX-lite after the latest deploy — findings, discovery and safety at a glance.',
+    actions: '<a class="btn ghost" href="scan.html">Open live scan</a>',
+    stats: [
+      { n: m.findings, l: 'confirmed findings', tone: 'crit' },
+      { n: m.endpoints, l: 'endpoints mapped', tone: 'brand' },
+      { n: m.blocked, l: 'out-of-scope blocked', tone: 'ok' },
+      { n: (m.time_to_confirm != null ? m.time_to_confirm + 's' : '—'), l: 'deploy → confirmed', tone: 'amber' },
+    ],
+  });
+
+  // severity donut
+  const sevCounts = {};
+  s.findings.forEach(f => sevCounts[f.severity] = (sevCounts[f.severity] || 0) + 1);
+  const sevSegs = Object.keys(sevCounts).map(k => ({ label: k, value: sevCounts[k], color: SEV_COLORS[k] }));
+  if (sevSegs.length === 0) sevSegs.push({ label: 'None', value: 1, color: 'var(--border2)' });
+  donut(el('sevDonut'), sevSegs, { centerVal: m.findings, centerLbl: 'findings' });
+  legend(el('sevLegend'), sevSegs);
+
+  // class bars
+  const clsCounts = {};
+  s.findings.forEach(f => clsCounts[f.class] = (clsCounts[f.class] || 0) + 1);
+  bars(el('classBars'), Object.keys(clsCounts).map((k, i) => ({
+    label: k, value: clsCounts[k], color: i === 0 ? '#4F46E5' : '#E8920C'
+  })), { max: Math.max(1, ...Object.values(clsCounts)) });
+
+  // request volume by case
+  const caseCounts = {};
+  s.audit.forEach(a => { if (a.decision === 'forwarded') caseCounts[a.case_id] = (caseCounts[a.case_id] || 0) + 1; });
+  line(el('reqLine'), Object.values(caseCounts), { color: '#4F46E5', fill: 'var(--brand-soft)' });
+
+  // inventory donut
+  const invCounts = { Active: 0, Zombie: 0, Shadow: 0 };
+  s.inventory.forEach(r => invCounts[r.cls] = (invCounts[r.cls] || 0) + 1);
+  const invSegs = Object.keys(invCounts).map(k => ({ label: k, value: invCounts[k], color: CLASS_COLORS[k] }));
+  donut(el('invDonut'), invSegs, { centerVal: m.endpoints, centerLbl: 'endpoints' });
+  legend(el('invLegend'), invSegs);
+
+  // top finding (clickable -> drawer)
+  if (s.findings.length) {
+    setStateCache(s);
+    const f = [...s.findings].sort((a, b) => b.kbis - a.kbis)[0];
+    el('topFinding').innerHTML = findingCardHTML(f);
+    wireFindingCards([f]);
+  }
+})();
+</script>
+</body>
+</html>

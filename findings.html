@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kestrel · Findings</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<aside class="sidebar" id="sidebar"></aside>
+<div class="main">
+  <div id="hero"></div>
+  <div class="content">
+    <div class="row2">
+      <div class="card"><div class="head"><h2>Severity mix</h2><span class="hint">KBIS banding</span></div>
+        <div class="body"><div class="chartWrap"><div id="sevDonut"></div><div class="legend" id="sevLegend"></div></div></div></div>
+      <div class="card"><div class="head"><h2>KBIS scores</h2><span class="hint">business impact, 0–10</span></div>
+        <div class="body"><div id="kbisBars"></div></div></div>
+    </div>
+    <div class="card"><div class="head"><h2>Confirmed findings</h2><span class="hint">evidence · owner · fix · replay</span></div>
+      <div class="body" id="findings"><div class="emptyState">Loading…</div></div></div>
+  </div>
+</div>
+<script src="charts.js"></script>
+<script src="hero.js"></script>
+<script src="common.js"></script>
+<script>
+(async()=>{
+  const s=await getState();
+  renderSidebar('findings', s.findings.length);
+  mountHero('hero', {
+    eyebrow: 'Confidence ladder · only Confirmed is ticketed',
+    title: 'Confirmed', accent: 'Findings',
+    sub: 'Each finding passed an owner control, 2× reproduction and a negative control. Click any card for the raw proof and replay.',
+    stats: [
+      { n: s.findings.length, l: 'confirmed', tone: 'crit' },
+      { n: s.findings.filter(f=>f.severity==='Critical').length, l: 'critical', tone: 'crit' },
+    ],
+  });
+
+  const sevCounts={};s.findings.forEach(f=>sevCounts[f.severity]=(sevCounts[f.severity]||0)+1);
+  const segs=Object.keys(sevCounts).map(k=>({label:k,value:sevCounts[k],color:SEV_COLORS[k]}));
+  if(!segs.length)segs.push({label:'None',value:1,color:'var(--border2)'});
+  donut(el('sevDonut'),segs,{centerVal:s.findings.length,centerLbl:'findings'});
+  legend(el('sevLegend'),segs);
+
+  bars(el('kbisBars'),s.findings.map(f=>({label:f.id,value:f.kbis,color:SEV_COLORS[f.severity]})),{max:10});
+
+  if(!s.findings.length){el('findings').innerHTML='<div class="emptyState">No findings yet. Run a scan.</div>';return;}
+  setStateCache(s);
+  el('findings').innerHTML=s.findings.map(findingCardHTML).join('');
+  wireFindingCards(s.findings);
+})();
+</script>
+</body>
+</html>
