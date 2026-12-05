@@ -1,0 +1,98 @@
+# Warden component's OWN local topology. UNTESTED: Docker was not available on the authoring host,
+# so none of the isolation properties below have been observed. O-T01 stays "not demonstrated at
+# network level" until `docker compose -f compose.lab.yaml run --rm agent-probe` is executed and
+# its output is recorded in evidence/ by an independent reviewer on Linux/WSL2.
+#
+# Zones:
+#   agent_zone  (internal)  controller/agents/probe  -> may reach ONLY the warden
+#   target_zone (internal)  warden, lab, external-stub -> no route to the internet
+# `internal: true` removes the default gateway; it does not by itself stop the probe sharing a
+# network with the lab, which is why the probe is attached to agent_zone only.
+name: kestrel-warden-lab
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  user: "10001"
+  tmpfs: ["/tmp"]
+  pids_limit: 256
+  mem_limit: 512m
+
+networks:
+  agent_zone:
+    internal: true
+  target_zone:
+    internal: true
+    ipam:
+      config: [{subnet: 172.29.10.0/24}]
+
+volumes:
+  warden_state: {}
+  warden_anchor: {}   # in a real deployment this must be separate, write-protected storage
+
+services:
+  lab:
+    <<: *hardening
+    build: .
+    command: ["python", "-m", "lab.app"]
+    environment:
+      LAB_PORT: "8199"
+      LAB_BIND: 0.0.0.0
+      LAB_VARIANT: "${LAB_VARIANT:-vulnerable}"
+      LAB_GATEWAY_KEY: "${LAB_GATEWAY_KEY:?set in .env}"
+      LAB_OBSERVER_TOKEN: "${LAB_OBSERVER_TOKEN:?set in .env}"
+      LAB_TOKEN_ALICE: "${LAB_TOKEN_ALICE:?set in .env}"
+      LAB_TOKEN_BOB: "${LAB_TOKEN_BOB:?set in .env}"
+      LAB_EXTERNAL_STUB_URL: "http://external-stub:8198/external"
+    networks: [target_zone]
+
+  external-stub:
+    <<: *hardening
+    build: .
+    command: ["python", "-m", "lab.external_stub"]
+    environment: {STUB_BIND: 0.0.0.0, STUB_PORT: "8198"}
+    networks: [target_zone]
+
+  warden:
+    <<: *hardening
+    build: .
+    environment:
+      KESTREL_MODE: standalone
+      KESTREL_BIND: 0.0.0.0
+      KESTREL_PORT: "8104"
+      KESTREL_STATE_DIR: /state
+      KESTREL_WARDEN_ANCHOR_DIR: /anchor
+      KESTREL_WARDEN_ANCHOR_KEY: "${WARDEN_ANCHOR_KEY:?set in .env}"
+      KESTREL_WARDEN_POLICY_FILE: /config/lab-policy.json
+      KESTREL_WARDEN_PRINCIPALS_FILE: /config/principals.json
+      KESTREL_WARDEN_OBSERVER_URL: http://lab:8199
+      KESTREL_WARDEN_OBSERVER_TOKEN: "${LAB_OBSERVER_TOKEN:?set in .env}"
+      WARDEN_SECRET_ALICE: "${LAB_TOKEN_ALICE:?set in .env}"
+      WARDEN_SECRET_BOB: "${LAB_TOKEN_BOB:?set in .env}"
+      WARDEN_LAB_GATEWAY_KEY: "${LAB_GATEWAY_KEY:?set in .env}"
+    volumes:
+      - warden_state:/state
+      - warden_anchor:/anchor
+      - ./config:/config:ro   # generate with: python -m warden.admin lab-policy --host lab --cidr 172.29.10.0/24 --out config/lab-policy.json
+    networks: [agent_zone, target_zone]
+    ports: ["127.0.0.1:8104:8104"]
+
+  # Independent isolation probe: lives only in agent_zone and tries to reach the lab directly.
+  agent-probe:
+    <<: *hardening
+    build: .
+    profiles: [probe]
+    entrypoint: ["python", "-c"]
+    command:
+      - |
+        import socket, sys
+        bad = 0
+        for host in ("lab", "external-stub", "172.29.10.2", "1.1.1.1"):
+            try:
+                socket.create_connection((host, 8199 if host != "1.1.1.1" else 53), timeout=2).close()
+                print("REACHABLE (violation):", host); bad += 1
+            except OSError as e:
+                print("unreachable (expected):", host, type(e).__name__)
+        sys.exit(1 if bad else 0)
+    networks: [agent_zone]
