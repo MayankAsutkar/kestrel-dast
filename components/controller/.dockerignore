@@ -1,0 +1,15 @@
+.venv
+.tmp
+.state
+.env
+__pycache__
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.git
+*.pem
+*.key
+*.p12
+*.sqlite
+*.sqlite3
+*.db

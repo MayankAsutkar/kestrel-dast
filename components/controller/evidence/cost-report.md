@@ -1,0 +1,7 @@
+# Cost and usage evidence
+
+No paid model calls or provider invoices exist. `TST` is synthetic currency and `fixture-price-v1` is an artificial local record, never a provider price or billed spend.
+
+`controller/model_runtime.py` registers a run in the SQLite budget ledger, reserves before invoking the deterministic fixture provider, settles returned fixture usage, retains uncertain reservations after timeout, and rejects duplicate dispatch keys. It permits only configured reference aliases. `controller/orchestration.py` invokes this runtime at planning time only when explicitly configured in standalone mode, then lets Verification and Warden make independent decisions. `GET /v1/runs/{run_id}/usage` returns persisted fixture usage with `measurement_source=fixture` for `TST` runs; rule-only runs report no model calls. Tests: `test_budgets.py`, `test_pricing.py`, `test_models.py`, `test_model_runtime.py`, `test_model_pipeline.py`. All are included in the final 75-test local pass; real provider accounting remains untested.
+
+The prior ledger suite included a 20-process SQLite claim test: ten reservations succeeded and ten were rejected at the cap. That is local accounting evidence, not a production provider billing audit. Production dispatch remains disabled until approved spending, verified immutable pricing records, authoritative provider usage reconciliation, and timeout/retry behavior are reviewed. Development compute cost has not been measured.

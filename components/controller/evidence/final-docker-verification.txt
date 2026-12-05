@@ -1,0 +1,48 @@
+Kestrel Controller final Docker verification (synthetic local environment)
+Timestamp: 2026-12-05 13:40-13:44 +05:30
+Working directory: components/controller
+Source: staged controller tree at baseline b8685ca20b8fecefcc6ac31a41576a72ddea6fbe
+
+Source SHA-256 fingerprints (Get-FileHash -Algorithm SHA256):
+Dockerfile 62F4ECAEC62B58D11C261A048F6464675B79F6263C81F89D04DD1F5590241A99
+.dockerignore 3EC2B4DE781C97059BAB89909BA16001A1D47A3332D48A8642580259041E26C9
+requirements.lock 7A9A75379EBDC2CF86AAA28B5B5AB72C46B78D70D1A463DD3D5565A45EDF06FA
+scripts/demo.py 82503871A17FA7206321A36DEF0E1D79935F70453063D739D1BE037888DFDC3B
+controller/api.py 46147A9DC6863F697F6E5A011753F0233B5FF4186BAFD960568DDCE2ABEE1D9F
+controller/budgets.py 49ACADEDD3B6BB5138FCDCFBC5AE49B6F681AF3656769F643EB529991C28EC60
+controller/contracts.py 474C1C3F8E126A2E80C1EB3DF67E9611E5131F53004B29C143A2373EDB819DFF
+controller/doubles.py 53E139D72DB954D35E3F6E8F53BCA4B7AFA93AB47BBFF07CF2FF5EEFFDCAC7AC
+controller/models.py 3972F39155076443BBAE98404F1BBBC9D00828CBCCC5D2CC0FBB5B70C08FC9F5
+controller/model_runtime.py 3244A5A148B10520DFF5C9EAE9110364FF60FED5A125271AF44936BDDBD59339
+controller/orchestration.py 5916BFEBC72B8438B5B81B363BDABC6D90601F142581E9D1763ABF4CE5447835
+controller/peers.py 54CF4BA7529EC728B6C46A5D49E11AF03DA9587A601716AC15F01A592E830BA1
+controller/reconciliation.py BA5D69FABEBEA0B038313179F40A711A22D3A7C93F8983FE88046117B79FE634
+controller/redaction.py 8D227E6DA5E5D359B09ED897C9582125045AE0CD7CB2CB1AF09817B3EE7FEC22
+controller/__init__.py 338C05FE505FFB7D98C570FDB3B6AD54C74DD62DBBE8CC6A4C1D576889D956AA
+
+Command: docker version
+Exit code: 0
+Output: Client 29.8.2, API 1.56, context desktop-linux; Server Docker Desktop 4.95.0, Engine 29.8.2, linux/amd64.
+
+Command: docker build -t kestrel-controller:local .
+Exit code: 0
+Output: base python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34; all seven Dockerfile steps completed (COPY and pip install steps cached); exported manifest sha256:2590af6fea58edd2abe09380f821d352288d6b3c8d467aac7d9ab85483efdf2d; config sha256:4c0b4cdb138546f13d78a9a7c5565cfec33f922801ea1159b0a9a9133ae7a4e1; image index sha256:386ece257269f2eb2fe0aa505d7a367ad6d3ed6b543060b5c27fd56601b1e36c; tagged kestrel-controller:local.
+
+Command: docker image inspect kestrel-controller:local
+Exit code: 0
+Output: Id sha256:386ece257269f2eb2fe0aa505d7a367ad6d3ed6b543060b5c27fd56601b1e36c; RepoDigest kestrel-controller@sha256:386ece257269f2eb2fe0aa505d7a367ad6d3ed6b543060b5c27fd56601b1e36c; Created 2026-12-05T07:22:19.643393644Z; linux/amd64; size 286244296 bytes; Config.User 10001; WorkDir /app; KESTREL_STATE_DIR=/state; exposed 8101/tcp; uvicorn controller.api:app command; HTTP healthcheck. The image was retagged by this build at 2026-12-05T08:10:18.810607594Z. BuildKit used cached source and dependency layers. Runtime verification below was repeated against this exact tag.
+
+Command: docker image inspect kestrel-controller:local --format '{{.Config.User}}'
+Exit code: 0
+Output: 10001
+
+Command: docker run --rm --entrypoint sh kestrel-controller:local -c 'test ! -e /app/.env && test ! -e /app/.venv && test ! -e /app/.tmp/controller.sqlite3 && test ! -e /app/tests'
+Exit code: 0
+Output: none; each forbidden path absent.
+
+Runtime command: powershell -NoProfile -ExecutionPolicy Bypass -File .tmp/final-runtime.ps1 (isolated random controller name, random loopback host port, component-local /state mount, temporary synthetic token/env file removed on exit)
+First exit: 1. Test harness PowerShell array expression split KESTREL_IDENTITIES and KESTREL_LIMITS across lines, so the service rejected empty JSON. Fixed by parenthesizing each concatenation in the env-file array; no component code defect. Second exit: 1. Docker reassigned the ephemeral host port on restart; the harness used the old port. Fixed by querying docker port after restart. Both failed containers were stopped/removed; no unrelated resource was touched.
+Final exit: 0.
+Actual selected output: health ready=True capabilities ready=True; Docker health healthy; uid=10001(kestrel) gid=10001(kestrel); container pip check: No broken requirements found; container scripts/demo.py exit 0 and ended "Fixture-origin records only; no real services or target were contacted." Authenticated synthetic target registered=synthetic-lab; run created=ee4aa765-4f58-48e6-9ed5-f579e03176a6; docker stop returned container name; docker inspect exit code 0; docker start returned container name; authenticated GET after restart returned run persisted=ee4aa765-4f58-48e6-9ed5-f579e03176a6; Docker health healthy. The final harness uses docker stop/rm for only its unique container and deletes its temporary env file.
+
+All peer evidence, findings, model prices and cost values in the demo are synthetic. This verification does not establish live peer integration or real vulnerability findings.
