@@ -7,8 +7,7 @@ observable output. No product claim is `verified` yet: tests pass, reviewer
 pending.
 
 - Baseline SHA: `b8685ca20b8fecefcc6ac31a41576a72ddea6fbe` (`working prototype`)
-- Product code SHA: uncommitted working tree on `feature/product`; fill in the
-  commit SHA after the authorized commit.
+- Product code SHA: `10db7827e1b624f8104c2955c7cc521b35c16042` on `feature/product`.
 - Environment: Windows 11, Python 3.13.5, Node 22.20.0, Microsoft Edge (E2E).
 
 ## A. Audit of the existing prototype (root files, unchanged)

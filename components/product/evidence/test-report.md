@@ -1,7 +1,7 @@
 # Test report — product component
 
 - Date: 2026-12-06 · Branch `feature/product` · Base SHA `b8685ca20b8fecefcc6ac31a41576a72ddea6fbe`
-- Code SHA: uncommitted working tree (fill in after the authorized commit)
+- Code SHA: `10db7827e1b624f8104c2955c7cc521b35c16042` (all results above were produced from this tree)
 - Environment: Windows 11 Home 10.0.26200, Python 3.13.5, Node 22.20.0,
   Microsoft Edge (Playwright channel `msedge`)
 - Classification (per task instructions): tests against the fixture peer are

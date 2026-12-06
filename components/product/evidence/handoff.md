@@ -3,7 +3,7 @@
 ```text
 Owner: Tanishka
 Branch: feature/product
-Base SHA / final SHA: b8685ca20b8fecefcc6ac31a41576a72ddea6fbe / <fill after authorized commit>
+Base SHA / final SHA: b8685ca20b8fecefcc6ac31a41576a72ddea6fbe / 10db7827e1b624f8104c2955c7cc521b35c16042
 Contract: 1.0
 Component run/test commands (from components/product/):
   pip install -r requirements-dev.lock && npm ci
