@@ -1,0 +1,457 @@
+{
+  "origin": "test_fixture",
+  "elapsed_ms": 116.6,
+  "endpoint_matches": 2,
+  "endpoint_labels": 2,
+  "endpoint_predictions": 2,
+  "edge_matches": 3,
+  "edge_labels": 3,
+  "edge_predictions": 3,
+  "snapshots": [
+    {
+      "capability_refs": [],
+      "created_at": "2026-12-06T13:27:32.553860+00:00",
+      "edges": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a2"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "target_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a1"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-6abc6a673d91ce668ead0ee604d3c2215360f20097ac36961643c7e740777665",
+          "target_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a3"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "target_ref": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e"
+        }
+      ],
+      "endpoints": [
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f",
+          "evidence_refs": [
+            "a1",
+            "a2"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "editor",
+            "reader"
+          ],
+          "route_template": "/v1/catalog/{catalogId}",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e",
+          "evidence_refs": [
+            "a3"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "POST",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "editor"
+          ],
+          "route_template": "/v1/catalog",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a1",
+            "a2"
+          ],
+          "id": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a3"
+          ],
+          "id": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a1"
+          ],
+          "id": "role-6abc6a673d91ce668ead0ee604d3c2215360f20097ac36961643c7e740777665",
+          "kind": "role"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "a2",
+            "a3"
+          ],
+          "id": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "kind": "role"
+        }
+      ],
+      "observation_refs": [
+        "observation-60fd68e62823103d9b1451e733fd8e7609ed8f41a9cd093a194b675c62bffaa6",
+        "observation-677f937ee4983ba47f19074556d85348f93e7e2d9f77ec52c40d6476fa78f4bc",
+        "observation-cb328978e01113cceeae268e155347a65d233c14f2cb6ac4462e6f16596b2f62"
+      ],
+      "revision": "rev-a",
+      "snapshot_ref": "snapshot-0c5e3f3354642a6593122d26b39585ea6dac9af2c9f815ebcb792a99821f089a",
+      "target_ref": "catalog"
+    },
+    {
+      "capability_refs": [],
+      "created_at": "2026-12-06T13:27:32.574560+00:00",
+      "edges": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b2"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "target_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b1"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-6abc6a673d91ce668ead0ee604d3c2215360f20097ac36961643c7e740777665",
+          "target_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b4"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-6abc6a673d91ce668ead0ee604d3c2215360f20097ac36961643c7e740777665",
+          "target_ref": "endpoint-0de35be4c214e8560f05e52b52d54269cc02f249766c44aecb385658322c4506"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b3"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "target_ref": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e"
+        }
+      ],
+      "endpoints": [
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f",
+          "evidence_refs": [
+            "b1",
+            "b2"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "editor",
+            "reader"
+          ],
+          "route_template": "/v1/catalog/{catalogId}",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-0de35be4c214e8560f05e52b52d54269cc02f249766c44aecb385658322c4506",
+          "evidence_refs": [
+            "b4"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "reader"
+          ],
+          "route_template": "/v2/catalog/{catalogId}",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e",
+          "evidence_refs": [
+            "b3"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "POST",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "editor"
+          ],
+          "route_template": "/v1/catalog",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b1",
+            "b2"
+          ],
+          "id": "endpoint-fa0e5946176d5ac82390281e3fb5b9aa86ab54c9574648fe7223134fd946104f",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b4"
+          ],
+          "id": "endpoint-0de35be4c214e8560f05e52b52d54269cc02f249766c44aecb385658322c4506",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b3"
+          ],
+          "id": "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b1",
+            "b4"
+          ],
+          "id": "role-6abc6a673d91ce668ead0ee604d3c2215360f20097ac36961643c7e740777665",
+          "kind": "role"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "b2",
+            "b3"
+          ],
+          "id": "role-ab2e428d0da7ac5a1d67ff48edbb15a34330e60611994e86a6e596cb536ac1d2",
+          "kind": "role"
+        }
+      ],
+      "observation_refs": [
+        "observation-22e9bd2d0f7ae5f214c97e996965e70b99a943a4287b361ef43535b3901d9c18",
+        "observation-932abef851a35f963addde4ac1241aa95da542da4023fef1578b699bdb3b677a",
+        "observation-bc3551e54a3b2877c03ce968ae20831acc000c1d356a07f7e12e779fb00c8709",
+        "observation-f18f1cc1d764fdc689f12ed7d42e57fbbcb96da81daf7c10a55b41f66d2ebe01"
+      ],
+      "revision": "rev-b",
+      "snapshot_ref": "snapshot-0f97a17464d94eee6e0b29cb162d734f18835b619a9d44c3ca417f68e4542891",
+      "target_ref": "catalog"
+    },
+    {
+      "capability_refs": [],
+      "created_at": "2026-12-06T13:27:32.594504+00:00",
+      "edges": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x1"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-270efd8003c5ecc6fcb6c1a4c8faa2e67c5b11e337c4badc2ebb789e69a07b56",
+          "target_ref": "endpoint-2e8f2417f78fb9d9bb2a1f1ccf69a72e6e2c25c298207f662027a52b1ad3d32d"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x2"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-270efd8003c5ecc6fcb6c1a4c8faa2e67c5b11e337c4badc2ebb789e69a07b56",
+          "target_ref": "endpoint-2c45cce12a491ef478a94f4e86475acdf9d89cdc04b32b93c0b46f17ea5c0329"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x3"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-0f52195eb59338572ce846fae9ee2cdb03a608f7e923cd641a72e7e6b71d455c",
+          "target_ref": "endpoint-2c45cce12a491ef478a94f4e86475acdf9d89cdc04b32b93c0b46f17ea5c0329"
+        }
+      ],
+      "endpoints": [
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-2e8f2417f78fb9d9bb2a1f1ccf69a72e6e2c25c298207f662027a52b1ad3d32d",
+          "evidence_refs": [
+            "x1"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "curator"
+          ],
+          "route_template": "/collections/{collectionRef}",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-2c45cce12a491ef478a94f4e86475acdf9d89cdc04b32b93c0b46f17ea5c0329",
+          "evidence_refs": [
+            "x2",
+            "x3"
+          ],
+          "first_seen": "2026-12-05T10:00:00Z",
+          "last_seen": null,
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "curator",
+            "visitor"
+          ],
+          "route_template": "/shelves",
+          "sources": [
+            "approved_metadata"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x1"
+          ],
+          "id": "endpoint-2e8f2417f78fb9d9bb2a1f1ccf69a72e6e2c25c298207f662027a52b1ad3d32d",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x2",
+            "x3"
+          ],
+          "id": "endpoint-2c45cce12a491ef478a94f4e86475acdf9d89cdc04b32b93c0b46f17ea5c0329",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x3"
+          ],
+          "id": "role-0f52195eb59338572ce846fae9ee2cdb03a608f7e923cd641a72e7e6b71d455c",
+          "kind": "role"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "x1",
+            "x2"
+          ],
+          "id": "role-270efd8003c5ecc6fcb6c1a4c8faa2e67c5b11e337c4badc2ebb789e69a07b56",
+          "kind": "role"
+        }
+      ],
+      "observation_refs": [
+        "observation-2348c936fc0a2dca47cdf78b35bc119ec092dee33a84fce578886b62f4699661",
+        "observation-5244c9c8a4873465e58e910a767165629b29ab204d9e63da2434f2f076b37398",
+        "observation-c47d6bef2fba889f1d90f2fe22d34222ec4af5a54312e8f1538e3a3d0b26ba6e"
+      ],
+      "revision": "rev-a",
+      "snapshot_ref": "snapshot-89e26cbda7a440a63e9961af8e4e1dbe298c10d556674e4b39fa6c8043989bd5",
+      "target_ref": "archive"
+    }
+  ],
+  "impact": {
+    "target_ref": "catalog",
+    "previous_snapshot_ref": "snapshot-0c5e3f3354642a6593122d26b39585ea6dac9af2c9f815ebcb792a99821f089a",
+    "snapshot_ref": "snapshot-0f97a17464d94eee6e0b29cb162d734f18835b619a9d44c3ca417f68e4542891",
+    "affected_refs": [
+      "endpoint-0c904df666fce5393d855ebe21eb577caa4dc62b7447fce8989a3ab0a67daf2e",
+      "endpoint-0de35be4c214e8560f05e52b52d54269cc02f249766c44aecb385658322c4506"
+    ],
+    "evidence_refs": [
+      "a3",
+      "b3",
+      "b4"
+    ],
+    "completeness": "partial"
+  }
+}

@@ -1,0 +1,252 @@
+{
+  "origin": "read_only_synthetic_asgi_capture",
+  "timings": {
+    "capture_and_normalize_ms": 234.62,
+    "two_snapshot_requests_ms": 96.84,
+    "impact_request_ms": 31.93
+  },
+  "peak_traced_python_bytes": 2229451,
+  "snapshots": [
+    {
+      "capability_refs": [],
+      "created_at": "2026-12-06T13:27:30.498908+00:00",
+      "edges": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "one-1",
+            "one-2"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "target_ref": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "one-3"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "target_ref": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189"
+        }
+      ],
+      "endpoints": [
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a",
+          "evidence_refs": [
+            "one-1",
+            "one-2"
+          ],
+          "first_seen": "2026-12-06T13:27:30.332395Z",
+          "last_seen": "2026-12-06T13:27:30.339423Z",
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "reader"
+          ],
+          "route_template": "/cards/{param1}",
+          "sources": [
+            "traffic"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189",
+          "evidence_refs": [
+            "one-3"
+          ],
+          "first_seen": "2026-12-06T13:27:30.344761Z",
+          "last_seen": "2026-12-06T13:27:30.344761Z",
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "reader"
+          ],
+          "route_template": "/shelves",
+          "sources": [
+            "traffic"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "one-1",
+            "one-2"
+          ],
+          "id": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "one-3"
+          ],
+          "id": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "one-1",
+            "one-2",
+            "one-3"
+          ],
+          "id": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "kind": "role"
+        }
+      ],
+      "observation_refs": [
+        "observation-3886867234d4880becc135905cc89b115ae248562eadac67401bcec9a2c29a22",
+        "observation-7f338d60f6330bed480d1935996ee91f0bf01c9d533ed301f06ff6ed95c684db",
+        "observation-aabd73efc99583652e59566358e50ac6ec06c25815d76429fc9cfb960fb462a0"
+      ],
+      "revision": "one",
+      "snapshot_ref": "snapshot-3571a5baf94067cda4e747361a06f13098358561e379db8425d9bf35240e3a0d",
+      "target_ref": "display"
+    },
+    {
+      "capability_refs": [],
+      "created_at": "2026-12-06T13:27:30.527507+00:00",
+      "edges": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "two-1",
+            "two-2"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "target_ref": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "two-3"
+          ],
+          "relation": "observed_role",
+          "source_ref": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "target_ref": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189"
+        }
+      ],
+      "endpoints": [
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a",
+          "evidence_refs": [
+            "two-1",
+            "two-2"
+          ],
+          "first_seen": "2026-12-06T13:27:30.356280Z",
+          "last_seen": "2026-12-06T13:27:30.360863Z",
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "reader"
+          ],
+          "route_template": "/cards/{param1}",
+          "sources": [
+            "traffic"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        },
+        {
+          "auth_exposure": "unknown",
+          "classification": "unknown",
+          "data_categories": [],
+          "endpoint_ref": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189",
+          "evidence_refs": [
+            "two-3"
+          ],
+          "first_seen": "2026-12-06T13:27:30.365932Z",
+          "last_seen": "2026-12-06T13:27:30.365932Z",
+          "method": "GET",
+          "owner_ref": null,
+          "reachable": null,
+          "recommendation": "Review traffic history, ownership, access policy and data classification.",
+          "roles": [
+            "reader"
+          ],
+          "route_template": "/shelves",
+          "sources": [
+            "traffic"
+          ],
+          "traffic_window_days": null,
+          "version_risk": "unknown"
+        }
+      ],
+      "nodes": [
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "two-1",
+            "two-2"
+          ],
+          "id": "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "two-3"
+          ],
+          "id": "endpoint-4a80ce82dfc8120cb5db5376dd5b85d0882440c5970e23bbae4b4c16a8ae1189",
+          "kind": "endpoint"
+        },
+        {
+          "confidence": null,
+          "evidence_refs": [
+            "two-1",
+            "two-2",
+            "two-3"
+          ],
+          "id": "role-a42e116d84b15a965a3902112bcd85017bbcd7b3db29c665b0252125856e266d",
+          "kind": "role"
+        }
+      ],
+      "observation_refs": [
+        "observation-4cbd521c283776f901622ff513832f490936ff89384c86fa816e3c350697d58d",
+        "observation-55a335502496f6f0f739395a8594055fbae8f2befaccc1a5228f473f776244a0",
+        "observation-8022b784cd2a173447b7554d6390ab329676439943a18ceed378231150933c89"
+      ],
+      "revision": "two",
+      "snapshot_ref": "snapshot-914d0ee1cddf7234bf26f0659677f9e591e44693378ed1de09d3728d29a0be39",
+      "target_ref": "display"
+    }
+  ],
+  "impact": {
+    "target_ref": "display",
+    "previous_snapshot_ref": "snapshot-3571a5baf94067cda4e747361a06f13098358561e379db8425d9bf35240e3a0d",
+    "snapshot_ref": "snapshot-914d0ee1cddf7234bf26f0659677f9e591e44693378ed1de09d3728d29a0be39",
+    "affected_refs": [
+      "endpoint-5af164f0864648fa66adc2a88c8b8c7b4040630a5980e33460d3a32acfb5661a"
+    ],
+    "evidence_refs": [
+      "one-1",
+      "one-2",
+      "two-1",
+      "two-2"
+    ],
+    "completeness": "partial"
+  }
+}

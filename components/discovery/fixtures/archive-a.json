@@ -1,0 +1,39 @@
+{
+  "target_ref": "archive",
+  "revision": "rev-a",
+  "observations": [
+    {
+      "evidence_ref": "x1",
+      "identity_ref": "i-curator",
+      "role": "curator",
+      "method": "GET",
+      "route_template": "/collections/{collectionRef}",
+      "field_names": [
+        "label"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    },
+    {
+      "evidence_ref": "x2",
+      "identity_ref": "i-curator",
+      "role": "curator",
+      "method": "GET",
+      "route_template": "/shelves",
+      "field_names": [
+        "location"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    },
+    {
+      "evidence_ref": "x3",
+      "identity_ref": "i-visitor",
+      "role": "visitor",
+      "method": "GET",
+      "route_template": "/shelves",
+      "field_names": [
+        "location"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    }
+  ]
+}
