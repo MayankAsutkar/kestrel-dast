@@ -1,0 +1,112 @@
+// End-to-end: the real UI in Edge against the product server and the labelled
+// fixture controller. These are fixture-mode tests (STANDALONE FIXTURE — NOT LIVE).
+import { expect, test } from '@playwright/test';
+
+import { E2E_TOKEN } from '../../playwright.config.mjs';
+
+const FIXTURE = 'http://127.0.0.1:8296';
+test.describe.configure({ mode: 'serial' });
+
+let dialogs = [];
+
+test.beforeEach(async ({ page }) => {
+  dialogs = [];
+  page.on('dialog', async (d) => { dialogs.push(d.message()); await d.dismiss(); });
+});
+
+async function signIn(page) {
+  await page.goto('/');
+  await expect(page.locator('#tokenInput')).toHaveAttribute('type', 'password');
+  await page.fill('#tokenInput', E2E_TOKEN);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('#authBox')).toContainText('Signed in');
+}
+
+test('fixture banner, sign-in keeps no credential in the browser', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('#originBanner')).toContainText('STANDALONE FIXTURE — NOT LIVE');
+  await signIn(page);
+  const storage = await page.evaluate(() => ({
+    local: localStorage.length, session: sessionStorage.length, cookie: document.cookie,
+  }));
+  expect(storage.local).toBe(0);
+  expect(storage.session).toBe(0);
+  expect(storage.cookie).not.toContain('kestrel_session'); // HttpOnly
+  expect(await page.content()).not.toContain(E2E_TOKEN);
+});
+
+test('reading pages never starts work', async ({ page, request }) => {
+  await signIn(page);
+  const before = await (await request.get(`${FIXTURE}/fixture/state`)).json();
+  for (const p of ['overview', 'scan', 'graph', 'inventory', 'findings', 'retest', 'warden', 'cost', 'reports']) {
+    await page.goto(`/#/${p}?run=fx-run-9999`);
+    await page.waitForTimeout(150);
+  }
+  const after = await (await request.get(`${FIXTURE}/fixture/state`)).json();
+  expect(after.mutations).toBe(before.mutations);
+  expect(after.runs).toBe(before.runs);
+});
+
+test('onboarding → run → approval → findings → reports, untrusted text inert', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/onboarding');
+  await page.check('#authz');
+  await page.getByRole('button', { name: 'Register target metadata' }).click();
+  await expect(page.getByText('Controller recorded target lab-1')).toBeVisible();
+  await page.getByRole('button', { name: 'Start run' }).click();
+  const accepted = page.getByText(/Controller accepted run (fx-run-\d{4})/);
+  await expect(accepted).toBeVisible();
+  const runId = (await accepted.textContent()).match(/fx-run-\d{4}/)[0];
+
+  await page.getByRole('link', { name: 'Open live scan' }).click();
+  await expect(page.locator('#content')).toContainText('awaiting_approval', { timeout: 15_000 });
+
+  await page.goto(`/#/warden?run=${runId}`);
+  const approve = page.getByRole('button', { name: 'Approve this digest' });
+  await expect(approve).toBeEnabled();
+  await approve.click();
+  await expect(page.getByText('Warden recorded "approve"')).toBeVisible();
+
+  await page.goto(`/#/scan?run=${runId}`);
+  await expect(page.locator('#content')).toContainText('Run is completed', { timeout: 20_000 });
+
+  await page.goto(`/#/findings?run=${runId}`);
+  await expect(page.locator('#content')).toContainText("Quote total mismatch <img src=x onerror=alert('fixture-xss')>");
+  expect(await page.locator('#content img').count()).toBe(0);
+  expect(await page.locator('#content script').count()).toBe(0);
+  await expect(page.locator('#content')).not.toContainText('fixture-should-be-redacted');
+  await page.screenshot({ path: 'evidence/screenshots/fixture-findings.png', fullPage: true });
+
+  await page.goto(`/#/warden?run=${runId}`);
+  await expect(page.locator('#content')).toContainText('Integrity: valid');
+  await expect(page.locator('#content')).toContainText('Completeness: unknown');
+  await page.screenshot({ path: 'evidence/screenshots/fixture-warden.png', fullPage: true });
+
+  await page.goto(`/#/cost?run=${runId}`);
+  await expect(page.locator('#content')).toContainText('Measurement source: fixture');
+
+  await page.goto(`/#/overview?run=${runId}`);
+  await expect(page.locator('#content')).toContainText('completed');
+  await page.screenshot({ path: 'evidence/screenshots/fixture-overview.png', fullPage: true });
+
+  await page.goto(`/#/reports?run=${runId}`);
+  const json = page.locator(`a[href="/api/v1/runs/${runId}/report.json"]`);
+  await expect(json).toBeVisible();
+  const [download] = await Promise.all([page.waitForEvent('download'), json.click()]);
+  expect(download.suggestedFilename()).toBe(`kestrel-report-${runId}.json`);
+  expect(dialogs).toEqual([]);
+});
+
+test('controller outage shows unavailable and substitutes nothing', async ({ page, request }) => {
+  await signIn(page);
+  await request.post(`${FIXTURE}/fixture/scenario/unavailable`);
+  try {
+    await page.waitForTimeout(5500); // product health cache is 5 s
+    await page.goto('/#/findings?run=fx-run-0001');
+    await expect(page.locator('#originBanner')).toContainText('CONTROLLER UNAVAILABLE', { timeout: 20_000 });
+    await expect(page.locator('#content')).toContainText('unavailable');
+    await expect(page.locator('#content')).not.toContainText('Quote total mismatch');
+  } finally {
+    await request.post(`${FIXTURE}/fixture/scenario/valid`);
+  }
+});

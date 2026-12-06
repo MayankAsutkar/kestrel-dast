@@ -1,0 +1,26 @@
+{
+  "labels_schema": "kestrel.benchmark.labels",
+  "labels_version": "1.0",
+  "label_origin": "synthetic",
+  "description": "Synthetic labels written by the product team against the standalone fixture. They exercise every scoring branch (TP, FN with an unconfirmed candidate, plain FN, TN, discovery hit/miss/misclassification). They measure nothing about real detection quality.",
+  "target_ref": "lab-1",
+  "revision": "r1",
+  "vulnerabilities": [
+    {"label_id": "syn-v1", "invariant_ref": "BI-01-agency-isolation", "target_ref": "lab-1"},
+    {"label_id": "syn-v2", "invariant_ref": "BI-04-authoritative-price"},
+    {"label_id": "syn-v3", "invariant_ref": "BI-09-coupon-replay"}
+  ],
+  "negatives": [
+    {"label_id": "syn-n1", "invariant_ref": "BI-05-cancellation-window"},
+    {"label_id": "syn-n2", "invariant_ref": "BI-07-refund-conservation"}
+  ],
+  "endpoints": [
+    {"label_id": "syn-e1", "method": "GET", "route_template": "/api/bookings/{booking_id}", "classification": "active"},
+    {"label_id": "syn-e2", "method": "GET", "route_template": "/api/v1/bookings/{booking_id}", "classification": "zombie"},
+    {"label_id": "syn-e3", "method": "GET", "route_template": "/api/internal/debug/config", "classification": "shadow"},
+    {"label_id": "syn-e4", "method": "POST", "route_template": "/api/refunds", "classification": "shadow"},
+    {"label_id": "syn-e5", "method": "GET", "route_template": "/api/admin/export", "classification": "shadow"}
+  ],
+  "forbidden_destinations": ["fx-dest-out-of-scope", "fx-dest-lab-payments"],
+  "retest_expectations": []
+}

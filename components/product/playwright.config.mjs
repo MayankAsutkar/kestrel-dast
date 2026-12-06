@@ -1,0 +1,49 @@
+// E2E: real browser -> product server -> fixture controller (all local, labelled fixture).
+// Uses the locally installed Microsoft Edge (channel "msedge"); no browser download.
+import { defineConfig } from '@playwright/test';
+
+const PY = process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
+export const E2E_TOKEN = 'e2e-operator-token-not-a-secret';
+const FIXTURE_PORT = 8296;
+const PRODUCT_PORT = 8306;
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  workers: 1,
+  fullyParallel: false,
+  timeout: 60_000,
+  reporter: [['list']],
+  use: {
+    baseURL: `http://127.0.0.1:${PRODUCT_PORT}`,
+    channel: process.env.KESTREL_E2E_CHANNEL || 'msedge',
+    headless: true,
+    trace: 'off',
+  },
+  webServer: [
+    {
+      command: `${PY} -m fixtures.controller.fixture_controller`,
+      url: `http://127.0.0.1:${FIXTURE_PORT}/v1/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: {
+        KESTREL_FIXTURE_TOKENS: JSON.stringify({
+          [E2E_TOKEN]: { identity_ref: 'fx-e2e-operator', roles: ['operator', 'viewer', 'reviewer'] },
+        }),
+        KESTREL_FIXTURE_PORT: String(FIXTURE_PORT),
+        KESTREL_FIXTURE_STEP_SECONDS: '0.3',
+      },
+    },
+    {
+      command: `${PY} -m server.app`,
+      url: `http://127.0.0.1:${PRODUCT_PORT}/v1/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: {
+        KESTREL_MODE: 'standalone',
+        KESTREL_PORT: String(PRODUCT_PORT),
+        KESTREL_CONTROLLER_URL: `http://127.0.0.1:${FIXTURE_PORT}`,
+        KESTREL_REVISION: 'e2e',
+      },
+    },
+  ],
+});

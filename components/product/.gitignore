@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.env
+*.log
+node_modules/
+# Blind ground truth never enters the repository.
+benchmarks/evaluator_private/*
+!benchmarks/evaluator_private/README.md
+# Local scratch results; commit only curated files under benchmarks/results/.
+benchmarks/results/tmp/
+test-results/
+playwright-report/

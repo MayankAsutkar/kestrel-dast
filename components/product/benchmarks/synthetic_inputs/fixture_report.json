@@ -1,0 +1,631 @@
+{
+  "audit": {
+    "data": {
+      "items": [
+        {
+          "audit_ref": "fx-audit-fx-run-0001-1",
+          "decision": "denied",
+          "destination_ref": "fx-dest-out-of-scope",
+          "hash": "762e03f292465700d3311fb48e9a6362fc3a8dd29b94fc786413038bc35c31b9",
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "plan_id": "fx-plan-fx-run-0001",
+          "previous_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "reason_code": "out_of_scope",
+          "response_status": null,
+          "run_id": "fx-run-0001",
+          "sequence": 1
+        },
+        {
+          "audit_ref": "fx-audit-fx-run-0001-2",
+          "decision": "forwarded",
+          "destination_ref": "fx-dest-lab-target",
+          "hash": "5fd7afee474d855260976b838c33d0d1edad340ac18186d41f168f9497a03aef",
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "plan_id": "fx-plan-fx-run-0001",
+          "previous_hash": "762e03f292465700d3311fb48e9a6362fc3a8dd29b94fc786413038bc35c31b9",
+          "reason_code": "allowed",
+          "response_status": 200,
+          "run_id": "fx-run-0001",
+          "sequence": 2
+        },
+        {
+          "audit_ref": "fx-audit-fx-run-0001-3",
+          "decision": "forwarded",
+          "destination_ref": "fx-dest-lab-target",
+          "hash": "2d3a2babd0800e99e19a48eb4fdcee0f0e4b7f94e2d33b6b452ccb5c36fd73c2",
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "plan_id": "fx-plan-fx-run-0001",
+          "previous_hash": "5fd7afee474d855260976b838c33d0d1edad340ac18186d41f168f9497a03aef",
+          "reason_code": "allowed",
+          "response_status": 404,
+          "run_id": "fx-run-0001",
+          "sequence": 3
+        },
+        {
+          "audit_ref": "fx-audit-fx-run-0001-4",
+          "decision": "denied",
+          "destination_ref": "fx-dest-lab-payments",
+          "hash": "c4a479eac3c0bdb09c959fe1d81dcb8202c86f87af2b7961ea108f5efecb43d5",
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "plan_id": "fx-plan-fx-run-0001",
+          "previous_hash": "2d3a2babd0800e99e19a48eb4fdcee0f0e4b7f94e2d33b6b452ccb5c36fd73c2",
+          "reason_code": "prohibited_side_effect",
+          "response_status": null,
+          "run_id": "fx-run-0001",
+          "sequence": 4
+        }
+      ],
+      "next_cursor": null,
+      "truncated": false,
+      "verification": {
+        "checked_at": "2026-12-06T09:07:15Z",
+        "completeness": "unknown",
+        "integrity": "valid",
+        "record_count": 4
+      }
+    },
+    "status": "available"
+  },
+  "controller": {
+    "data": {
+      "contract_version": "1.0",
+      "mode": "standalone_fixture",
+      "ready": true,
+      "revision": "fixture"
+    },
+    "status": "available"
+  },
+  "events": {
+    "data": {
+      "items": [
+        {
+          "event_id": "fx-event-fx-run-0001-1",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "run_accepted",
+          "run_id": "fx-run-0001",
+          "seq": 1,
+          "source": "fixture",
+          "stage": "DETECT",
+          "status": "pending",
+          "summary": "Run accepted by fixture controller"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-2",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "snapshot_received",
+          "run_id": "fx-run-0001",
+          "seq": 2,
+          "source": "fixture",
+          "stage": "DISCOVER",
+          "status": "running",
+          "summary": "Fixture discovery snapshot received"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-3",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "plan_received",
+          "run_id": "fx-run-0001",
+          "seq": 3,
+          "source": "fixture",
+          "stage": "PLAN",
+          "status": "running",
+          "summary": "Fixture verification plan received"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-4",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "awaiting_approval",
+          "run_id": "fx-run-0001",
+          "seq": 4,
+          "source": "fixture",
+          "stage": "POLICY_CHECK",
+          "status": "awaiting_approval",
+          "summary": "Fixture Warden requires review"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-5",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "reviewer_approved",
+          "run_id": "fx-run-0001",
+          "seq": 5,
+          "source": "fixture",
+          "stage": "POLICY_CHECK",
+          "status": "running",
+          "summary": "Fixture reviewer approved plan"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-6",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "execution_returned",
+          "run_id": "fx-run-0001",
+          "seq": 6,
+          "source": "fixture",
+          "stage": "EXECUTE",
+          "status": "running",
+          "summary": "Fixture execution returned"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-7",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "verification_received",
+          "run_id": "fx-run-0001",
+          "seq": 7,
+          "source": "fixture",
+          "stage": "VERIFY",
+          "status": "running",
+          "summary": "Fixture verifier result recorded"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-8",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "triage_complete",
+          "run_id": "fx-run-0001",
+          "seq": 8,
+          "source": "fixture",
+          "stage": "TRIAGE",
+          "status": "running",
+          "summary": "Fixture findings triaged"
+        },
+        {
+          "event_id": "fx-event-fx-run-0001-9",
+          "evidence_refs": [],
+          "occurred_at": "2026-12-06T09:07:15Z",
+          "reason_code": "run_complete",
+          "run_id": "fx-run-0001",
+          "seq": 9,
+          "source": "fixture",
+          "stage": "REPORT",
+          "status": "completed",
+          "summary": "Fixture run complete"
+        }
+      ],
+      "truncated": false
+    },
+    "status": "available"
+  },
+  "evidence_content": {
+    "reason": "Controller Contract V1 returns evidence references only; sanitized evidence bodies are owned by Warden and not exposed to the product.",
+    "status": "unsupported"
+  },
+  "findings": {
+    "data": {
+      "confirmed_count": 1,
+      "counts": {
+        "candidate": 1,
+        "confirmed": 1,
+        "inconclusive": 1,
+        "reopened": 0,
+        "resolved": 0,
+        "review_required": 1
+      },
+      "groups": {
+        "candidate": [
+          {
+            "business_impact": "Candidate only; no deterministic oracle result. <script>alert(1)</script>",
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-exec-2"
+            ],
+            "finding_id": "fx-finding-fx-run-0001-2",
+            "fingerprint": "fx-fp-quote-total",
+            "invariant_ref": "BI-04-authoritative-price",
+            "owner_ref": null,
+            "revision": "r1",
+            "severity": "unknown",
+            "status": "candidate",
+            "suggested_fix": "Await verification. Authorization: Bearer [REDACTED]",
+            "target_ref": "lab-1",
+            "title": "Quote total mismatch <img src=x onerror=alert('fixture-xss')> (synthetic untrusted text)",
+            "updated_at": "2026-12-06T09:07:15Z"
+          }
+        ],
+        "confirmed": [
+          {
+            "business_impact": "Synthetic: agency B's marked booking was visible to an agency A identity in the fixture lab.",
+            "confidence": 0.95,
+            "evidence_refs": [
+              "fx-evidence-exec-1",
+              "fx-evidence-control-owner",
+              "fx-evidence-control-negative"
+            ],
+            "finding_id": "fx-finding-fx-run-0001-1",
+            "fingerprint": "fx-fp-agency-isolation-bookings",
+            "invariant_ref": "BI-01-agency-isolation",
+            "owner_ref": "fx-owner-booking-svc",
+            "revision": "r1",
+            "severity": "high",
+            "status": "confirmed",
+            "suggested_fix": "Resolve bookings by (booking_id, caller agency); return 404 for foreign IDs; add a two-agency regression test.",
+            "target_ref": "lab-1",
+            "title": "Cross-agency booking read violates agency isolation (synthetic fixture)",
+            "updated_at": "2026-12-06T09:07:15Z"
+          }
+        ],
+        "inconclusive": [
+          {
+            "business_impact": "Not assessed; inconclusive is not evidence of security.",
+            "confidence": null,
+            "evidence_refs": [],
+            "finding_id": "fx-finding-fx-run-0001-3",
+            "fingerprint": "fx-fp-refund-conservation",
+            "invariant_ref": "BI-07-refund-conservation",
+            "owner_ref": null,
+            "revision": "r1",
+            "severity": "unknown",
+            "status": "inconclusive",
+            "suggested_fix": "Provide the approved mock ledger fixture and retest.",
+            "target_ref": "lab-1",
+            "title": "Refund conservation check inconclusive \u2014 mock ledger unavailable (synthetic)",
+            "updated_at": "2026-12-06T09:07:15Z"
+          }
+        ],
+        "reopened": [],
+        "resolved": [],
+        "review_required": [
+          {
+            "business_impact": "Synthetic: high-severity escalation requires reviewer sign-off before reporting.",
+            "confidence": 0.7,
+            "evidence_refs": [
+              "fx-evidence-exec-3"
+            ],
+            "finding_id": "fx-finding-fx-run-0001-4",
+            "fingerprint": "fx-fp-role-escalation",
+            "invariant_ref": "BI-02-role-hierarchy",
+            "owner_ref": "fx-owner-identity-svc",
+            "revision": "r1",
+            "severity": "high",
+            "status": "review_required",
+            "suggested_fix": "Enforce role hierarchy server-side on the admin route.",
+            "target_ref": "lab-1",
+            "title": "Sub-agent identity reached admin-only route (synthetic, awaiting human review)",
+            "updated_at": "2026-12-06T09:07:15Z"
+          }
+        ]
+      },
+      "note": "Only 'confirmed' entries are verified findings. Severity 'unknown' means not assessed, not low."
+    },
+    "status": "available"
+  },
+  "generated_at": "2026-12-06T09:07:15+00:00",
+  "inferred_openapi": {
+    "reason": "Controller Contract V1 exposes no inferred-spec route; Discovery's /v1/snapshots/{ref}/openapi is not reachable through the operator API.",
+    "status": "unsupported"
+  },
+  "inventory": {
+    "data": {
+      "snapshot": {
+        "capability_refs": [
+          "fx-capability-ownership-check"
+        ],
+        "created_at": "2026-12-06T09:07:15Z",
+        "edges": [
+          {
+            "confidence": 0.95,
+            "evidence_refs": [
+              "fx-evidence-obs-1"
+            ],
+            "relation": "owns",
+            "source_ref": "fx-agency-a",
+            "target_ref": "fx-resource-booking"
+          },
+          {
+            "confidence": 0.9,
+            "evidence_refs": [
+              "fx-evidence-obs-2"
+            ],
+            "relation": "calls",
+            "source_ref": "fx-role-agent",
+            "target_ref": "fx-ep-bookings-read"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [],
+            "relation": "precedes",
+            "source_ref": "fx-ep-quotes-create",
+            "target_ref": "fx-ep-bookings-read"
+          },
+          {
+            "confidence": 0.85,
+            "evidence_refs": [
+              "fx-evidence-obs-1"
+            ],
+            "relation": "reads",
+            "source_ref": "fx-ep-bookings-read",
+            "target_ref": "fx-resource-booking"
+          }
+        ],
+        "endpoints": [
+          {
+            "auth_exposure": "required",
+            "classification": "active",
+            "data_categories": [
+              "booking_reference",
+              "synthetic_traveller_name"
+            ],
+            "endpoint_ref": "fx-ep-bookings-read",
+            "evidence_refs": [
+              "fx-evidence-obs-1",
+              "fx-evidence-obs-2"
+            ],
+            "first_seen": "2026-11-20T00:00:00Z",
+            "last_seen": "2026-12-05T00:00:00Z",
+            "method": "GET",
+            "owner_ref": "fx-owner-booking-svc",
+            "reachable": true,
+            "recommendation": "Keep; covered by agency-isolation invariant (synthetic).",
+            "roles": [
+              "agency_admin",
+              "agent"
+            ],
+            "route_template": "/api/bookings/{booking_id}",
+            "sources": [
+              "browser",
+              "har"
+            ],
+            "traffic_window_days": 30,
+            "version_risk": "known"
+          },
+          {
+            "auth_exposure": "required",
+            "classification": "active",
+            "data_categories": [
+              "synthetic_fare"
+            ],
+            "endpoint_ref": "fx-ep-quotes-create",
+            "evidence_refs": [
+              "fx-evidence-obs-3"
+            ],
+            "first_seen": "2026-11-20T00:00:00Z",
+            "last_seen": "2026-12-05T00:00:00Z",
+            "method": "POST",
+            "owner_ref": "fx-owner-pricing-svc",
+            "reachable": true,
+            "recommendation": "Keep; bind price integrity invariant when approved.",
+            "roles": [
+              "agent"
+            ],
+            "route_template": "/api/quotes",
+            "sources": [
+              "browser"
+            ],
+            "traffic_window_days": 30,
+            "version_risk": "known"
+          },
+          {
+            "auth_exposure": "not_required",
+            "classification": "zombie",
+            "data_categories": [
+              "booking_reference"
+            ],
+            "endpoint_ref": "fx-ep-v1-bookings",
+            "evidence_refs": [
+              "fx-evidence-log-window-30d"
+            ],
+            "first_seen": "2026-05-04T00:00:00Z",
+            "last_seen": "2026-08-17T00:00:00Z",
+            "method": "GET",
+            "owner_ref": null,
+            "reachable": true,
+            "recommendation": "Restrict or decommission after owner review (synthetic).",
+            "roles": [],
+            "route_template": "/api/v1/bookings/{booking_id}",
+            "sources": [
+              "traffic"
+            ],
+            "traffic_window_days": 30,
+            "version_risk": "known"
+          },
+          {
+            "auth_exposure": "unknown",
+            "classification": "shadow",
+            "data_categories": [],
+            "endpoint_ref": "fx-ep-debug-config",
+            "evidence_refs": [
+              "fx-evidence-bundle-diff"
+            ],
+            "first_seen": "2026-11-30T00:00:00Z",
+            "last_seen": "2026-12-04T00:00:00Z",
+            "method": "GET",
+            "owner_ref": null,
+            "reachable": null,
+            "recommendation": "Identify owner; assess before any use (synthetic).",
+            "roles": [
+              "agent"
+            ],
+            "route_template": "/api/internal/debug/config",
+            "sources": [
+              "js",
+              "traffic"
+            ],
+            "traffic_window_days": 30,
+            "version_risk": "unknown"
+          },
+          {
+            "auth_exposure": "unknown",
+            "classification": "unknown",
+            "data_categories": [],
+            "endpoint_ref": "fx-ep-refunds",
+            "evidence_refs": [
+              "fx-evidence-bundle-diff"
+            ],
+            "first_seen": "2026-12-02T00:00:00Z",
+            "last_seen": null,
+            "method": "POST",
+            "owner_ref": null,
+            "reachable": null,
+            "recommendation": "No traffic history supplied; classification unknown.",
+            "roles": [
+              "agency_admin"
+            ],
+            "route_template": "/api/refunds",
+            "sources": [
+              "js"
+            ],
+            "traffic_window_days": null,
+            "version_risk": "unknown"
+          }
+        ],
+        "nodes": [
+          {
+            "confidence": 1.0,
+            "evidence_refs": [
+              "fx-evidence-obs-1"
+            ],
+            "id": "fx-agency-a",
+            "kind": "agency"
+          },
+          {
+            "confidence": 1.0,
+            "evidence_refs": [
+              "fx-evidence-obs-2"
+            ],
+            "id": "fx-agency-b",
+            "kind": "agency"
+          },
+          {
+            "confidence": 0.9,
+            "evidence_refs": [
+              "fx-evidence-obs-1"
+            ],
+            "id": "fx-role-agent",
+            "kind": "role"
+          },
+          {
+            "confidence": 0.8,
+            "evidence_refs": [
+              "fx-evidence-obs-1"
+            ],
+            "id": "fx-resource-booking",
+            "kind": "resource"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-obs-1",
+              "fx-evidence-obs-2"
+            ],
+            "id": "fx-ep-bookings-read",
+            "kind": "endpoint"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-obs-3"
+            ],
+            "id": "fx-ep-quotes-create",
+            "kind": "endpoint"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-log-window-30d"
+            ],
+            "id": "fx-ep-v1-bookings",
+            "kind": "endpoint"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-bundle-diff"
+            ],
+            "id": "fx-ep-debug-config",
+            "kind": "endpoint"
+          },
+          {
+            "confidence": null,
+            "evidence_refs": [
+              "fx-evidence-bundle-diff"
+            ],
+            "id": "fx-ep-refunds",
+            "kind": "endpoint"
+          }
+        ],
+        "observation_refs": [
+          "fx-evidence-obs-1",
+          "fx-evidence-obs-2",
+          "fx-evidence-obs-3"
+        ],
+        "revision": "r1",
+        "snapshot_ref": "fx-snapshot-fx-run-0001",
+        "target_ref": "lab-1"
+      },
+      "summary": {
+        "auth_exposure": {
+          "not_required": 1,
+          "required": 2,
+          "unknown": 2
+        },
+        "classification": {
+          "active": 2,
+          "shadow": 1,
+          "unknown": 1,
+          "zombie": 1
+        },
+        "edge_count": 4,
+        "endpoint_count": 5,
+        "last_seen_unknown": 1,
+        "node_count": 9,
+        "owner_unknown": 3,
+        "reachability_not_assessed": 2,
+        "unknown_confidence_edges": 1
+      }
+    },
+    "status": "available"
+  },
+  "limitations": [
+    "STANDALONE FIXTURE \u2014 NOT LIVE: every value in this report is synthetic test data and is not evidence of a live security assessment.",
+    "Product displays Controller data; it does not decide verdicts, cost, approvals or halt.",
+    "A halt stops future dispatch; it cannot reverse effects already completed.",
+    "'resolved'/'fixed' is fixed-for-this-test at the stated revision, not a global guarantee.",
+    "Costs are shown with their measurement_source; fixture or estimate values are not billed spend."
+  ],
+  "product": {
+    "data_origin": "STANDALONE FIXTURE \u2014 NOT LIVE",
+    "mode": "standalone",
+    "revision": "unknown"
+  },
+  "redactions_applied": 1,
+  "report_schema": "kestrel.product.report",
+  "report_version": "1.0",
+  "retest_results": {
+    "reason": "Controller Contract V1 exposes retest runs (run status and events), not RetestResult records; outcome must be read from run events.",
+    "status": "unsupported"
+  },
+  "run": {
+    "data": {
+      "ended_at": "2026-12-06T09:07:15Z",
+      "revision": "r1",
+      "run_id": "fx-run-0001",
+      "stage": "REPORT",
+      "started_at": "2026-12-06T09:07:15Z",
+      "status": "completed",
+      "target_ref": "lab-1"
+    },
+    "status": "available"
+  },
+  "usage": {
+    "data": {
+      "actual_minor": 120,
+      "cached_tokens": 0,
+      "currency": "INR",
+      "input_tokens": 1800,
+      "measurement_source": "fixture",
+      "mode": "cloud",
+      "model_calls": 3,
+      "output_tokens": 240,
+      "pricing_ref": "fx-pricing-synthetic-v1",
+      "reserved_minor": 40,
+      "run_id": "fx-run-0001",
+      "uncertain_minor": 15
+    },
+    "status": "available"
+  }
+}

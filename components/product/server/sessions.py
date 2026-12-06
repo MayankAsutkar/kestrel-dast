@@ -1,0 +1,93 @@
+"""Server-side operator sessions.
+
+The operator's Controller bearer token is held only in this process's memory.
+The browser receives an opaque ``HttpOnly; SameSite=Strict`` session cookie
+and a per-session CSRF token that it keeps in JavaScript memory (never in
+``localStorage``/``sessionStorage``). The Controller remains the authority for
+roles and target scope: this product does not decide who may start, halt or
+approve anything.
+"""
+
+from __future__ import annotations
+
+import hmac
+import secrets
+import threading
+import time
+from dataclasses import dataclass, field
+
+TOKEN_MAX_LEN = 4096
+MAX_TRACKED_RUNS = 50
+
+
+@dataclass
+class Session:
+    session_id: str
+    csrf: str
+    token: str
+    created: float
+    expires: float
+    run_ids: list[str] = field(default_factory=list)
+
+    def remember_run(self, run_id: str) -> None:
+        if run_id in self.run_ids:
+            self.run_ids.remove(run_id)
+        self.run_ids.insert(0, run_id)
+        del self.run_ids[MAX_TRACKED_RUNS:]
+
+
+class SessionStore:
+    def __init__(self, ttl_seconds: int, max_sessions: int, clock=time.monotonic):
+        self._ttl = ttl_seconds
+        self._max = max_sessions
+        self._clock = clock
+        self._sessions: dict[str, Session] = {}
+        self._lock = threading.Lock()
+
+    def _purge(self) -> None:
+        now = self._clock()
+        for key in [k for k, s in self._sessions.items() if s.expires <= now]:
+            del self._sessions[key]
+
+    def create(self, token: str) -> Session:
+        if not token or len(token) > TOKEN_MAX_LEN or not token.isprintable():
+            raise ValueError("invalid token")
+        if any(ch.isspace() for ch in token):
+            raise ValueError("invalid token")
+        with self._lock:
+            self._purge()
+            if len(self._sessions) >= self._max:
+                oldest = min(self._sessions.values(), key=lambda s: s.created)
+                del self._sessions[oldest.session_id]
+            now = self._clock()
+            session = Session(
+                session_id=secrets.token_urlsafe(32),
+                csrf=secrets.token_urlsafe(32),
+                token=token,
+                created=now,
+                expires=now + self._ttl,
+            )
+            self._sessions[session.session_id] = session
+            return session
+
+    def get(self, session_id: str | None) -> Session | None:
+        if not session_id or len(session_id) > 128:
+            return None
+        with self._lock:
+            self._purge()
+            return self._sessions.get(session_id)
+
+    def destroy(self, session_id: str | None) -> None:
+        if not session_id:
+            return
+        with self._lock:
+            self._sessions.pop(session_id, None)
+
+    @staticmethod
+    def csrf_ok(session: Session, presented: str | None) -> bool:
+        return bool(presented) and hmac.compare_digest(session.csrf, presented)
+
+    def __len__(self) -> int:
+        with self._lock:
+            self._purge()
+            return len(self._sessions)
