@@ -1,0 +1,11 @@
+{
+  "routes": [
+    "GET /collections/{collectionRef}",
+    "GET /shelves"
+  ],
+  "edges": [
+    "curator GET /collections/{collectionRef}",
+    "curator GET /shelves",
+    "visitor GET /shelves"
+  ]
+}

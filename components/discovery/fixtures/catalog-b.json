@@ -1,0 +1,51 @@
+{
+  "target_ref": "catalog",
+  "revision": "rev-b",
+  "observations": [
+    {
+      "evidence_ref": "b1",
+      "identity_ref": "i-reader",
+      "role": "reader",
+      "method": "GET",
+      "route_template": "/v1/catalog/{catalogId}",
+      "field_names": [
+        "title"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    },
+    {
+      "evidence_ref": "b2",
+      "identity_ref": "i-editor",
+      "role": "editor",
+      "method": "GET",
+      "route_template": "/v1/catalog/{catalogId}",
+      "field_names": [
+        "title"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    },
+    {
+      "evidence_ref": "b3",
+      "identity_ref": "i-editor",
+      "role": "editor",
+      "method": "POST",
+      "route_template": "/v1/catalog",
+      "field_names": [
+        "title",
+        "category"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    },
+    {
+      "evidence_ref": "b4",
+      "identity_ref": "i-reader",
+      "role": "reader",
+      "method": "GET",
+      "route_template": "/v2/catalog/{catalogId}",
+      "field_names": [
+        "title"
+      ],
+      "observed_at": "2026-12-05T10:00:00Z"
+    }
+  ]
+}
