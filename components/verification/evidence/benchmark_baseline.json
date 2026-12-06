@@ -1,0 +1,118 @@
+﻿{
+  "label": "pre-optimization-baseline",
+  "timestamp_utc": "2026-12-06T10:05:35.121510+00:00",
+  "python": "3.13.15",
+  "performance": {
+    "plan_scaling": {
+      "10": {
+        "trials": 15,
+        "p50_ms": 9.855,
+        "p95_ms": 10.362,
+        "mean_ms": 9.877,
+        "ops_per_sec": 101.2
+      },
+      "50": {
+        "trials": 15,
+        "p50_ms": 21.63,
+        "p95_ms": 22.547,
+        "mean_ms": 21.679,
+        "ops_per_sec": 46.1
+      },
+      "100": {
+        "trials": 15,
+        "p50_ms": 25.367,
+        "p95_ms": 26.969,
+        "mean_ms": 25.635,
+        "ops_per_sec": 39.0
+      },
+      "128": {
+        "trials": 15,
+        "p50_ms": 27.529,
+        "p95_ms": 28.538,
+        "mean_ms": 27.586,
+        "ops_per_sec": 36.3
+      }
+    },
+    "db_store_20_plans": {
+      "trials": 20,
+      "p50_ms": 6.622,
+      "p95_ms": 7.267,
+      "mean_ms": 6.575,
+      "ops_per_sec": 152.1
+    },
+    "db_fetch_20_evidence": {
+      "trials": 20,
+      "p50_ms": 6.138,
+      "p95_ms": 7.492,
+      "mean_ms": 6.363,
+      "ops_per_sec": 157.2
+    },
+    "verify_plus_triage": {
+      "trials": 20,
+      "p50_ms": 5.045,
+      "p95_ms": 5.551,
+      "mean_ms": 4.993,
+      "ops_per_sec": 200.3
+    },
+    "retest_plan_plus_result": {
+      "trials": 20,
+      "p50_ms": 24.758,
+      "p95_ms": 26.524,
+      "mean_ms": 24.746,
+      "ops_per_sec": 40.4
+    },
+    "deduplication": {
+      "observations": 50,
+      "unique_findings": 10,
+      "reduction_ratio": 5.0
+    },
+    "peak_memory_kib": 1010.2,
+    "llm_calls": 0,
+    "external_api_cost_minor_inr": 0
+  },
+  "ablation": {
+    "case_count": 20,
+    "truth_distribution": {
+      "violation": 4,
+      "secure": 8,
+      "inconclusive": 8
+    },
+    "kestrel_oracle": {
+      "total_cases": 20,
+      "decisive_predictions": 12,
+      "inconclusive_predictions": 8,
+      "inconclusive_correct": 8,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "tp": 4,
+      "fp": 0,
+      "fp_on_secure": 0,
+      "fp_on_inconclusive": 0,
+      "fn": 0,
+      "tn": 8,
+      "false_secure_on_inconclusive": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "naive_http200_prose_baseline": {
+      "total_cases": 20,
+      "decisive_predictions": 20,
+      "inconclusive_predictions": 0,
+      "inconclusive_correct": 0,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "tp": 4,
+      "fp": 13,
+      "fp_on_secure": 6,
+      "fp_on_inconclusive": 7,
+      "fn": 0,
+      "tn": 2,
+      "false_secure_on_inconclusive": 1,
+      "precision": 0.2353,
+      "recall": 1.0,
+      "f1": 0.381
+    },
+    "note": "Constructed synthetic non-holdout ablation; naive heuristic is not representative of all commercial DAST tools."
+  }
+}
