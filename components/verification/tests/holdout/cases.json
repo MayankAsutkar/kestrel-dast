@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "target": "synthetic-b",
+  "resource": "record-z",
+  "revision": "r2",
+  "defaults": {
+    "identity": "synthetic-identity",
+    "positive_control_passed": true,
+    "negative_control_passed": true,
+    "authentication_valid": true,
+    "observation_complete": true,
+    "independently_corroborated": true,
+    "control_outcome": "pass",
+    "summary": "Synthetic observation."
+  },
+  "cases": [
+    {
+      "id": "h01",
+      "access": true
+    },
+    {
+      "id": "h02",
+      "access": false,
+      "summary": "The note claims access was granted."
+    },
+    {
+      "id": "h03",
+      "identity": "synthetic-shared",
+      "access": true
+    },
+    {
+      "id": "h04",
+      "identity": "synthetic-delegated",
+      "access": true,
+      "summary": "The note calls this unauthorized."
+    },
+    {
+      "id": "h05",
+      "access": null,
+      "summary": "The summary claims the record was readable."
+    },
+    {
+      "id": "h06",
+      "access": true,
+      "negative_control_passed": false
+    },
+    {
+      "id": "h07",
+      "identity": "synthetic-shared",
+      "access": false
+    },
+    {
+      "id": "h08",
+      "access": false,
+      "authentication_valid": false
+    },
+    {
+      "id": "h09",
+      "access": true,
+      "record_revision": "r1"
+    },
+    {
+      "id": "h10",
+      "access": false,
+      "positive_control_passed": false
+    },
+    {
+      "id": "h11",
+      "access": true,
+      "summary": "The note says the record was denied."
+    },
+    {
+      "id": "h12",
+      "access": true,
+      "independently_corroborated": false
+    },
+    {
+      "id": "h13",
+      "access": false,
+      "observation_complete": false
+    },
+    {
+      "id": "h14",
+      "access": true,
+      "record_target": "synthetic-a"
+    },
+    {
+      "id": "h15",
+      "identity": "synthetic-delegated",
+      "access": null
+    },
+    {
+      "id": "h16",
+      "access": true,
+      "control_outcome": "unknown"
+    },
+    {
+      "id": "h17",
+      "access": false
+    },
+    {
+      "id": "h18",
+      "access": true,
+      "record_run": "different-run"
+    }
+  ]
+}
