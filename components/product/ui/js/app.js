@@ -1,0 +1,225 @@
+// Mission Control shell: router, session, data-origin banner, run picker.
+import { del, get, post, setCsrf } from './api.js';
+import { alertBox, h, mount } from './dom.js';
+import { explainError, isSafeId } from './logic.js';
+import { PAGES } from './pages.js';
+
+export const state = {
+  meta: null,
+  session: { authenticated: false, run_ids: [] },
+  route: { page: 'overview', params: new URLSearchParams() },
+  token: 0, // increments on every navigation; stale async work checks it
+};
+
+const NAV = [
+  ['Operate', [['overview', 'Overview'], ['onboarding', 'Onboarding'], ['scan', 'Live scan']]],
+  ['Analyse', [['graph', 'Application graph'], ['inventory', 'API inventory'], ['findings', 'Findings'],
+    ['retest', 'Retest']]],
+  ['Govern', [['warden', 'Warden console'], ['cost', 'Cost console'], ['reports', 'Reports']]],
+];
+
+function parseRoute() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path, query] = raw.split('?');
+  const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
+  return { page, params: new URLSearchParams(query || '') };
+}
+
+export function runId() {
+  const id = state.route.params.get('run');
+  return isSafeId(id) ? id : null;
+}
+
+export function link(page, extra = {}) {
+  const params = new URLSearchParams();
+  const run = extra.run !== undefined ? extra.run : runId();
+  if (run) params.set('run', run);
+  for (const [k, v] of Object.entries(extra)) if (k !== 'run' && v) params.set(k, v);
+  const q = params.toString();
+  return `#/${page}${q ? `?${q}` : ''}`;
+}
+
+export function isCurrent(token) { return token === state.token; }
+
+/** Controller status pill: derived from /api/meta only, like the banner. */
+function renderPill() {
+  const el = document.getElementById('ctlPill');
+  const meta = state.meta;
+  let tone = 'down';
+  let text = 'Product server unreachable';
+  if (meta && !meta.controller.reachable) {
+    text = 'Controller unreachable';
+  } else if (meta && !meta.controller.compatible) {
+    text = 'Controller mode mismatch';
+  } else if (meta) {
+    const hl = meta.controller.health;
+    tone = !hl.ready ? 'warn' : meta.product_mode === 'standalone' ? 'fixture' : 'up';
+    text = `Controller ${hl.ready ? 'ready' : 'not ready'} · ${hl.mode} · contract ${hl.contract_version}`;
+  }
+  mount(el, h('span', { class: `ctlDot ${tone}`, 'aria-hidden': 'true' }), h('span', {}, text));
+}
+
+function renderBanner() {
+  renderPill();
+  const el = document.getElementById('originBanner');
+  const meta = state.meta;
+  if (!meta) {
+    el.className = 'originBanner error';
+    el.textContent = 'Product server unreachable — no data shown.';
+    return;
+  }
+  const c = meta.controller;
+  if (!c.reachable) {
+    el.className = 'originBanner error';
+    el.textContent = `${meta.data_origin} · CONTROLLER UNAVAILABLE (${c.reason}) — no data shown, nothing substituted`;
+  } else if (!c.compatible) {
+    el.className = 'originBanner error';
+    el.textContent = `${meta.data_origin} · CONTROLLER MODE MISMATCH (controller reports "${c.health.mode}") — data refused`;
+  } else if (meta.product_mode === 'standalone') {
+    el.className = 'originBanner fixture';
+    el.textContent = `STANDALONE FIXTURE — NOT LIVE · controller mode "${c.health.mode}" · all records are synthetic`;
+  } else {
+    el.className = 'originBanner live';
+    el.textContent = `INTEGRATED — LIVE CONTROLLER · revision ${c.health.revision} · ready ${c.health.ready}`;
+  }
+}
+
+function renderNav() {
+  const nav = document.getElementById('nav');
+  let n = 0;
+  mount(nav, NAV.map(([group, items]) => [
+    h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
+    items.map(([key, label]) => {
+      n += 1;
+      return h('a', {
+        href: link(key),
+        'aria-current': state.route.page === key || (key === 'findings' && state.route.page === 'finding') ? 'page' : null,
+      }, h('span', { class: 'navIdx', 'aria-hidden': 'true' }, String(n).padStart(2, '0')), label);
+    }),
+  ]));
+}
+
+function renderRunPicker() {
+  const box = document.getElementById('runPicker');
+  const input = h('input', {
+    id: 'runInput', list: 'recentRuns', placeholder: 'Run ID (e.g. from Onboarding)', value: runId() || '',
+    'aria-label': 'Run ID', autocomplete: 'off', spellcheck: 'false', maxlength: 256,
+  });
+  const recent = h('datalist', { id: 'recentRuns' }, state.session.run_ids.map((r) => h('option', { value: r })));
+  const msg = h('span', { class: 'small muted', 'aria-live': 'polite' });
+  const open = h('button', {
+    type: 'button',
+    on: {
+      click: () => {
+        const value = input.value.trim();
+        if (!isSafeId(value)) { msg.textContent = 'Invalid run ID format.'; return; }
+        location.hash = link(state.route.page === 'finding' ? 'findings' : state.route.page, { run: value });
+      },
+    },
+  }, 'Open run');
+  mount(box, h('label', { for: 'runInput', class: 'small' }, 'Run'), input, recent, open, msg);
+}
+
+function renderAuth() {
+  const box = document.getElementById('authBox');
+  if (!state.session.authenticated) {
+    mount(box, h('span', { class: 'small muted' }, 'Not signed in'));
+    return;
+  }
+  mount(box, h('span', { class: 'small muted' }, 'Signed in (token held server-side)'),
+    h('button', {
+      type: 'button',
+      on: {
+        click: async () => {
+          try { await del('/api/session'); } catch { /* session may already be gone */ }
+          setCsrf(null);
+          state.session = { authenticated: false, run_ids: [] };
+          render();
+        },
+      },
+    }, 'Sign out'));
+}
+
+function loginView(root) {
+  const token = h('input', { id: 'tokenInput', type: 'password', autocomplete: 'off', required: true, maxlength: 4096 });
+  const status = h('div', { 'aria-live': 'polite' });
+  const submit = h('button', { type: 'submit', class: 'primary' }, 'Sign in');
+  const form = h('form', {
+    class: 'form',
+    on: {
+      submit: async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        mount(status, h('p', { class: 'spinner' }, 'Signing in…'));
+        try {
+          const res = await post('/api/session', { token: token.value });
+          token.value = '';
+          setCsrf(res.data.csrf);
+          state.session = res.data;
+          render();
+        } catch (err) {
+          mount(status, alertBox('error', 'Sign-in failed', explainError(err)));
+          submit.disabled = false;
+        }
+      },
+    },
+  },
+  h('label', { for: 'tokenInput' }, 'Controller bearer token',
+    h('div', { class: 'hint' }, 'Sent once to this product server and kept only in its memory. It is never stored in this browser. The controller decides your roles and targets.')),
+  token, submit, status);
+  mount(root, h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'Kestrel · Mission Control'),
+    h('h1', {}, 'Sign in'),
+    h('p', { class: 'lead' }, 'Mission Control reads and acts only through the authenticated Controller API.'), form));
+}
+
+export async function refreshMeta() {
+  try { state.meta = (await get('/api/meta')).data; } catch { state.meta = null; }
+  renderBanner();
+}
+
+export async function refreshSession() {
+  try {
+    const s = (await get('/api/session')).data;
+    state.session = s;
+    setCsrf(s.csrf);
+  } catch {
+    state.session = { authenticated: false, run_ids: [] };
+  }
+}
+
+/** Called by pages when the server says the session is gone. */
+export function handleAuthError(err) {
+  if (err && err.code === 'unauthenticated') {
+    setCsrf(null);
+    state.session = { authenticated: false, run_ids: [] };
+    render();
+    return true;
+  }
+  return false;
+}
+
+export async function render() {
+  state.token += 1;
+  const token = state.token;
+  state.route = parseRoute();
+  renderNav();
+  renderRunPicker();
+  renderAuth();
+  const root = document.getElementById('content');
+  if (!state.session.authenticated) { loginView(root); return; }
+  const page = PAGES[state.route.page];
+  mount(root, h('p', { class: 'spinner' }, 'Loading…'));
+  try {
+    await page(root, { token, params: state.route.params, runId: runId() });
+  } catch (err) {
+    if (!isCurrent(token) || handleAuthError(err)) return;
+    mount(root, alertBox('error', 'Page failed to load', explainError(err)));
+  }
+}
+
+window.addEventListener('hashchange', () => { render(); });
+(async () => {
+  await Promise.all([refreshMeta(), refreshSession()]);
+  await render();
+  setInterval(refreshMeta, 15000);
+})();

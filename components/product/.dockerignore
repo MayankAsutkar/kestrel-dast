@@ -1,0 +1,12 @@
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.env
+tests
+evidence
+docs
+benchmarks/evaluator_private
+benchmarks/synthetic_inputs
+benchmarks/results
+node_modules

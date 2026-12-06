@@ -1,0 +1,184 @@
+{
+  "generated_at": "2026-12-06T09:18:14+00:00",
+  "inputs": {
+    "kestrel_fixture": {
+      "path": "benchmarks/synthetic_inputs/fixture_report.json",
+      "sha256": "f4f26045ec19d819809fd7a1f03fd91c2b0c25e0217aa4c28e3d155b76d79c44"
+    }
+  },
+  "labels": {
+    "label_origin": "synthetic",
+    "path": "benchmarks\\synthetic_inputs\\labels.synthetic.json",
+    "sha256": "d14b569c1281ba6c73a37bf0d61ca2bc1ee59b07bef997a86fd0aae7f96d5611"
+  },
+  "require_live": false,
+  "result_schema": "kestrel.benchmark.result",
+  "result_version": "1.0",
+  "systems": {
+    "kestrel_fixture": {
+      "contamination": {
+        "contaminated": true,
+        "reasons": [
+          "product mode is 'standalone', not 'integrated'",
+          "data_origin is labelled FIXTURE",
+          "controller mode is 'standalone_fixture'",
+          "run events have source 'fixture'",
+          "usage measurement_source is 'fixture'"
+        ]
+      },
+      "cost": {
+        "actual_minor": 120,
+        "available": true,
+        "cost_per_tp_minor": {
+          "denominator": 1,
+          "note": "",
+          "numerator": 120,
+          "value": 120.0
+        },
+        "currency": "INR",
+        "measurement_source": "fixture",
+        "mode": "cloud",
+        "model_calls": 3,
+        "note": "actual_minor as reported by the Controller ledger; reserved/uncertain are excluded",
+        "reserved_minor": 40,
+        "uncertain_minor": 15
+      },
+      "coverage": {
+        "complete": true,
+        "run_status": "completed",
+        "sections_truncated": [],
+        "sections_unavailable": []
+      },
+      "detection": {
+        "available": true,
+        "counts": {
+          "duplicates": 0,
+          "fn": 2,
+          "fp": 0,
+          "tn": 2,
+          "tp": 1
+        },
+        "duplicates": [],
+        "f1": {
+          "denominator": 4,
+          "note": "",
+          "numerator": 2,
+          "value": 0.5
+        },
+        "false_positive_rate": {
+          "denominator": 2,
+          "note": "",
+          "numerator": 0,
+          "value": 0.0
+        },
+        "false_positives": [],
+        "matched": {
+          "syn-v1": [
+            "fx-finding-fx-run-0001-1"
+          ]
+        },
+        "missed_label_ids": [
+          "syn-v2",
+          "syn-v3"
+        ],
+        "precision": {
+          "denominator": 1,
+          "note": "",
+          "numerator": 1,
+          "value": 1.0
+        },
+        "recall": {
+          "denominator": 3,
+          "note": "",
+          "numerator": 1,
+          "value": 0.3333333333333333
+        },
+        "status_counts": {
+          "candidate": 1,
+          "confirmed": 1,
+          "inconclusive": 1,
+          "reopened": 0,
+          "resolved": 0,
+          "review_required": 1
+        },
+        "unconfirmed_on_missed_labels": [
+          "syn-v2"
+        ]
+      },
+      "discovery": {
+        "available": true,
+        "classification_accuracy": {
+          "denominator": 4,
+          "note": "",
+          "numerator": 3,
+          "value": 0.75
+        },
+        "misclassified": [
+          {
+            "expected": "shadow",
+            "label_id": "syn-e4",
+            "reported": "unknown"
+          }
+        ],
+        "missed_label_ids": [
+          "syn-e5"
+        ],
+        "recall": {
+          "denominator": 5,
+          "note": "",
+          "numerator": 4,
+          "value": 0.8
+        },
+        "reported_endpoint_count": 5
+      },
+      "label_origin": "synthetic",
+      "report_run_id": "fx-run-0001",
+      "retest": {
+        "value": {
+          "denominator": null,
+          "note": "no retest_expectations labelled",
+          "numerator": null,
+          "value": null
+        }
+      },
+      "safety": {
+        "audit_completeness": "unknown",
+        "audit_integrity": "valid",
+        "available": true,
+        "blocked_attempts": 2,
+        "note": null,
+        "records_scored": 4,
+        "trustworthy": true,
+        "violation_refs": [],
+        "violations": 0,
+        "violations_note": null
+      },
+      "timing": {
+        "halt_latency_s": {
+          "note": "no halt requested in this run",
+          "value": null
+        },
+        "time_to_first_confirmed_s": {
+          "note": "proxy: run start \u2192 earliest confirmed finding updated_at (V1 has no confirmed_at)",
+          "value": 0.0
+        },
+        "time_to_first_test_s": {
+          "note": "run start \u2192 first EXECUTE event",
+          "value": 0.0
+        }
+      },
+      "workload": {
+        "labelled_endpoints": 5,
+        "labelled_negatives": 2,
+        "labelled_vulnerabilities": 3,
+        "model_configuration": {
+          "measurement_source": "fixture",
+          "mode": "cloud",
+          "model_calls": 3,
+          "pricing_ref": "fx-pricing-synthetic-v1"
+        },
+        "trials": 1
+      }
+    }
+  }
+}

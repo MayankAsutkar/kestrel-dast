@@ -1,0 +1,13 @@
+{
+  "name": "kestrel-product-ui-tests",
+  "private": true,
+  "type": "module",
+  "description": "Dev-only tooling: UI unit tests (node --test) and E2E (Playwright, local Edge). The UI itself has no build step and no runtime npm dependencies.",
+  "scripts": {
+    "test": "node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

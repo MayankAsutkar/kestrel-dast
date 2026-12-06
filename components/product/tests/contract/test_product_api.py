@@ -1,0 +1,491 @@
+"""Product backend tests (real product logic, fixture peer = contract test)."""
+
+from __future__ import annotations
+
+import json
+import re
+
+from tests.conftest import OPERATOR, TARGET, VIEWER, Harness
+
+RUN_GETS = [
+    "/api/v1/runs/{run}",
+    "/api/v1/runs/{run}/events",
+    "/api/v1/runs/{run}/inventory",
+    "/api/v1/runs/{run}/findings",
+    "/api/v1/runs/{run}/usage",
+    "/api/v1/runs/{run}/audit",
+    "/api/v1/runs/{run}/approvals",
+    "/api/v1/runs/{run}/report.json",
+    "/api/v1/runs/{run}/report.md",
+]
+
+
+# ---------------------------------------------------------------- T-T01
+
+
+def test_static_ui_and_health_served(harness):
+    page = harness.client.get("/")
+    assert page.status_code == 200
+    assert "Kestrel Mission Control" in page.text
+    for asset in ("/js/app.js", "/js/pages.js", "/js/logic.js", "/css/app.css"):
+        assert harness.client.get(asset).status_code == 200
+    health = harness.client.get("/v1/health").json()
+    assert health["schema_version"] == "1.0"
+    assert health["data"] == {
+        "mode": "standalone",
+        "revision": "unknown",
+        "contract_version": "1.0",
+        "ready": True,
+    }
+    caps = harness.client.get("/v1/capabilities").json()["data"]
+    assert "mission_control_ui" in caps["capabilities"]
+    assert "inferred_openapi" in caps["unsupported"]
+
+
+def test_static_root_does_not_expose_source(harness):
+    for path in ("/server/app.py", "/../server/app.py", "/app.py", "/.env", "/tests/conftest.py"):
+        res = harness.client.get(path)
+        assert res.status_code == 404, path
+        assert "create_app" not in res.text
+
+
+def test_meta_labels_fixture_data(harness):
+    meta = harness.client.get("/api/meta").json()["data"]
+    assert meta["data_origin"] == "STANDALONE FIXTURE — NOT LIVE"
+    assert meta["controller"]["health"]["mode"] == "standalone_fixture"
+    assert meta["controller"]["compatible"] is True
+
+
+def test_security_headers(harness):
+    res = harness.client.get("/")
+    csp = res.headers["content-security-policy"]
+    assert "script-src 'self'" in csp and "unsafe-inline" not in csp
+    assert "frame-ancestors 'none'" in csp
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert harness.client.get("/v1/health").headers["cache-control"] == "no-store"
+
+
+# ------------------------------------------------------- auth / session
+
+
+def test_requires_session(harness):
+    res = harness.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 401
+    assert res.json()["error"]["code"] == "unauthenticated"
+
+
+def test_login_cookie_flags_and_token_never_returned(harness):
+    res = harness.login()
+    cookie = res.headers["set-cookie"].lower()
+    assert "httponly" in cookie and "samesite=strict" in cookie
+    assert OPERATOR not in res.text
+    info = harness.client.get("/api/session")
+    assert info.json()["data"]["authenticated"] is True
+    assert OPERATOR not in info.text
+
+
+def test_login_rejects_bad_payloads(harness):
+    for body in ({"token": ""}, {"token": "a b"}, {"token": 5}, {"token": "x", "extra": 1}, []):
+        assert harness.client.post("/api/session", json=body).status_code == 400
+
+
+def test_mutation_requires_csrf_and_idempotency(harness):
+    harness.login()
+    no_csrf = harness.post("/api/v1/targets", TARGET, csrf=False)
+    assert no_csrf.status_code == 403 and no_csrf.json()["error"]["code"] == "csrf_failed"
+    bad = harness.client.post(
+        "/api/v1/targets",
+        json={"data": TARGET},
+        headers={"X-Kestrel-CSRF": harness.csrf},
+    )
+    assert bad.status_code == 400
+    assert harness.state.mutations == 0
+
+
+def test_cross_origin_post_refused(harness):
+    harness.login()
+    res = harness.post("/api/v1/targets", TARGET, headers={"Origin": "http://evil.example"})
+    assert res.status_code == 403
+    assert harness.state.mutations == 0
+
+
+def test_logout_requires_csrf_and_clears_session(harness):
+    harness.login()
+    assert harness.client.delete("/api/session").status_code == 403
+    res = harness.client.delete("/api/session", headers={"X-Kestrel-CSRF": harness.csrf})
+    assert res.status_code == 200
+    assert harness.client.get("/api/v1/runs/x").status_code == 401
+
+
+def test_upstream_401_destroys_session(harness):
+    harness.client.post("/api/session", json={"token": "not-a-real-token"})
+    res = harness.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 401
+    assert harness.client.get("/api/session").json()["data"]["authenticated"] is False
+
+
+# --------------------------------------------- T-T02 explicit start, GETs
+
+
+def test_get_requests_are_side_effect_free(harness):
+    harness.login()
+    run = harness.start_run()
+    before = harness.state.mutations
+    runs_before = len(harness.state.runs)
+    for path in RUN_GETS:
+        assert harness.client.get(path.format(run=run)).status_code in {200, 404}
+    harness.client.get("/api/meta")
+    harness.client.get("/v1/health")
+    assert harness.state.mutations == before
+    assert len(harness.state.runs) == runs_before
+
+
+def test_start_requires_explicit_authenticated_post(harness):
+    assert harness.client.get("/api/v1/runs").status_code in {404, 405}
+    harness.login()
+    run = harness.start_run()
+    assert re.fullmatch(r"fx-run-\d{4}", run)
+    assert harness.client.get("/api/session").json()["data"]["run_ids"] == [run]
+
+
+def test_idempotent_replay_does_not_duplicate_run(harness):
+    harness.login()
+    harness.post("/api/v1/targets", TARGET)
+    body = {"target_ref": "lab-1", "revision": "r1", "limits_ref": "lab-limits"}
+    first = harness.post("/api/v1/runs", body, key="same-key-123")
+    second = harness.post("/api/v1/runs", body, key="same-key-123")
+    assert first.json()["data"] == second.json()["data"]
+    assert len(harness.state.runs) == 1
+
+
+def test_viewer_cannot_start_runs(harness):
+    harness.login(VIEWER)
+    res = harness.post("/api/v1/targets", TARGET)
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "denied"
+
+
+def test_invalid_request_bodies_never_forwarded(harness):
+    harness.login()
+    cases = [
+        ("/api/v1/targets", {**TARGET, "authorized": "yes"}),
+        ("/api/v1/targets", {**TARGET, "extra": 1}),
+        ("/api/v1/targets", {**TARGET, "expires_at": "2099-01-01T00:00:00+05:30"}),
+        ("/api/v1/runs", {"target_ref": "lab-1"}),
+        ("/api/v1/runs/fx-run-0001/halt", {"reason_code": ""}),
+        ("/api/v1/approvals/a1/decision", {"decision": "maybe", "plan_digest": "0" * 64, "reason_code": "x"}),
+    ]
+    for path, data in cases:
+        res = harness.post(path, data)
+        assert res.status_code == 400, (path, res.text)
+        assert res.json()["error"]["code"] == "invalid_schema"
+    assert harness.state.mutations == 0
+
+
+def test_path_parameters_validated(harness):
+    harness.login()
+    for path in ("/api/v1/runs/..%2Fhealth", "/api/v1/runs/a%20b/events", "/api/v1/findings/%3Cx%3E"):
+        assert harness.client.get(path).status_code in {400, 404}
+    assert harness.client.get("/api/v1/runs/r1/findings?cursor=%0A").status_code == 400
+
+
+# ----------------------------------------------- T-T03 events & failures
+
+
+def test_events_ordered_and_fixture_labelled(harness):
+    harness.login()
+    run = harness.start_run()
+    page = harness.client.get(f"/api/v1/runs/{run}/events").json()
+    assert page["meta"]["data_origin"] == "STANDALONE FIXTURE — NOT LIVE"
+    seqs = [e["seq"] for e in page["data"]["items"]]
+    assert seqs == sorted(seqs) and seqs[0] == 1
+    assert {e["source"] for e in page["data"]["items"]} == {"fixture"}
+    status = harness.client.get(f"/api/v1/runs/{run}").json()["data"]["status"]
+    assert status == "awaiting_approval"
+    later = harness.client.get(f"/api/v1/runs/{run}/events?after_seq={seqs[-1]}").json()
+    assert later["data"]["items"] == []
+
+
+def test_scenario_denied(make_harness):
+    h = make_harness(scenario="denied")
+    h.login()
+    res = h.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 403 and res.json()["error"]["code"] == "denied"
+
+
+def test_scenario_unavailable_shows_no_data(make_harness):
+    h = make_harness(scenario="unavailable")
+    h.login()
+    res = h.client.get("/api/v1/runs/fx-run-0001/findings")
+    assert res.status_code == 503
+    body = res.json()
+    assert "data" not in body and body["error"]["code"] == "dependency_unavailable"
+    assert h.client.get("/v1/health").json()["data"]["ready"] is False
+    meta = h.client.get("/api/meta").json()["data"]
+    assert meta["controller"]["reachable"] is False
+
+
+def test_scenario_malformed_rejected(make_harness):
+    h = make_harness()
+    h.login()
+    run = h.start_run()
+    h.state.scenario = "malformed"
+    for path in RUN_GETS[:7]:
+        res = h.client.get(path.format(run=run))
+        assert res.status_code == 502, path
+        assert res.json()["error"]["code"] == "invalid_upstream"
+        assert "data" not in res.json()
+
+
+def test_scenario_stale_version_rejected(make_harness):
+    h = make_harness(scenario="stale_version")
+    h.login()
+    res = h.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 503  # health also stale -> controller not compatible
+    meta = h.client.get("/api/meta").json()["data"]
+    assert meta["controller"]["reachable"] is False
+    assert meta["controller"]["reason"] == "version_mismatch"
+
+
+def test_scenario_empty_is_truthful(make_harness):
+    h = make_harness(scenario="empty")
+    h.login()
+    run = h.start_run()
+    assert h.client.get(f"/api/v1/runs/{run}/findings").json()["data"]["items"] == []
+    inv = h.client.get(f"/api/v1/runs/{run}/inventory")
+    assert inv.status_code == 404
+    audit = h.client.get(f"/api/v1/runs/{run}/audit").json()["data"]
+    assert audit["verification"]["integrity"] == "unknown"
+    assert audit["items"] == []
+
+
+def test_scenario_delayed_times_out_truthfully(make_harness):
+    h = make_harness(scenario="delayed", delay=0.5, env={"KESTREL_UPSTREAM_TIMEOUT_MS": "150"})
+    h.login()
+    res = h.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code in {503, 504}
+    assert res.json()["error"]["code"] == "dependency_unavailable"
+
+
+def test_out_of_order_events_rejected(harness):
+    harness.login()
+    run = harness.start_run()
+    events = harness.fixture.state.fixture.runs[run].events
+    events[0], events[1] = events[1], events[0]
+    res = harness.client.get(f"/api/v1/runs/{run}/events")
+    assert res.status_code == 502
+
+
+# ----------------------------------------------- T-T04 inventory / graph
+
+
+def test_inventory_unknowns_preserved(harness):
+    harness.login()
+    run = harness.start_run()
+    snap = harness.client.get(f"/api/v1/runs/{run}/inventory").json()["data"]
+    unknown = [e for e in snap["endpoints"] if e["classification"] == "unknown"]
+    assert unknown and unknown[0]["last_seen"] is None and unknown[0]["reachable"] is None
+    assert any(edge["confidence"] is None for edge in snap["edges"])
+
+
+# ------------------------------------------ T-T05 findings and reports
+
+
+def test_findings_paginated_and_statuses_preserved(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    first = harness.client.get(f"/api/v1/runs/{run}/findings").json()["data"]
+    assert first["next_cursor"] == "2"
+    second = harness.client.get(f"/api/v1/runs/{run}/findings?cursor=2").json()["data"]
+    statuses = [f["status"] for f in first["items"] + second["items"]]
+    assert statuses == ["confirmed", "candidate", "inconclusive", "review_required"]
+
+
+def test_untrusted_text_returned_as_data_not_markup(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    raw = harness.client.get(f"/api/v1/runs/{run}/findings?cursor=0")
+    assert raw.headers["content-type"].startswith("application/json")
+    title = raw.json()["data"]["items"][1]["title"]
+    assert "<img" in title  # preserved as data; the UI renders it via textContent
+
+
+def test_report_json_sections_and_redaction(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    res = harness.client.get(f"/api/v1/runs/{run}/report.json")
+    assert res.status_code == 200
+    assert "attachment" in res.headers["content-disposition"]
+    report = res.json()
+    assert report["report_schema"] == "kestrel.product.report"
+    assert report["product"]["data_origin"] == "STANDALONE FIXTURE — NOT LIVE"
+    groups = report["findings"]["data"]["groups"]
+    assert len(groups["confirmed"]) == 1 and len(groups["candidate"]) == 1
+    assert report["inferred_openapi"]["status"] == "unsupported"
+    text = json.dumps(report)
+    assert "fixture-should-be-redacted" not in text
+    assert report["redactions_applied"] >= 1
+    assert OPERATOR not in text
+
+
+def test_report_marks_unavailable_sections(make_harness):
+    h = make_harness(scenario="empty")
+    h.login()
+    run = h.start_run()
+    report = h.client.get(f"/api/v1/runs/{run}/report.json").json()
+    assert report["inventory"]["status"] == "unavailable"
+    assert report["inventory"]["reason_code"] == "not_found"
+    assert report["usage"]["status"] == "available"
+
+
+def test_markdown_report_escapes_untrusted(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    md = harness.client.get(f"/api/v1/runs/{run}/report.md").text
+    assert "<img" not in md and "<script>" not in md
+    assert "&lt;img src=x onerror=alert" in md
+    assert "STANDALONE FIXTURE" in md
+    assert "This entry is **not** a confirmed vulnerability." in md
+
+
+def test_ticket_download(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    fid = f"fx-finding-{run}-2"
+    res = harness.client.get(f"/api/v1/findings/{fid}/ticket.md")
+    assert res.status_code == 200
+    assert "fixture-should-be-redacted" not in res.text
+    assert "REDACTED" in res.text
+    assert "<script>" not in res.text
+
+
+# --------------------------------------- T-T06 approvals and cost fields
+
+
+def test_approval_binds_exact_digest(harness):
+    harness.login()
+    run = harness.start_run()
+    approval = harness.client.get(f"/api/v1/runs/{run}/approvals").json()["data"]["items"][0]
+    wrong = harness.post(
+        f"/api/v1/approvals/{approval['approval_id']}/decision",
+        {"decision": "approve", "plan_digest": "f" * 64, "reason_code": "x"},
+    )
+    assert wrong.status_code == 409
+    ok = harness.approve(run)
+    assert ok.status_code == 200
+    data = ok.json()["data"]
+    assert data["reviewer_ref"] == "fx-operator-1"  # from auth, not the client
+    again = harness.approve(run)
+    assert again.status_code == 409
+
+
+def test_viewer_cannot_approve(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.login(VIEWER)
+    res = harness.approve(run)
+    assert res.status_code == 403
+
+
+def test_usage_fields_passed_with_measurement_source(harness):
+    harness.login()
+    harness.post("/api/v1/targets", TARGET)
+    run = harness.post(
+        "/api/v1/runs", {"target_ref": "lab-1", "revision": "r1", "limits_ref": "fixture-model-limits"}
+    ).json()["data"]["run_id"]
+    usage = harness.client.get(f"/api/v1/runs/{run}/usage").json()["data"]
+    assert usage["measurement_source"] == "fixture"
+    assert (usage["actual_minor"], usage["reserved_minor"], usage["uncertain_minor"]) == (120, 40, 15)
+
+
+# ------------------------------------------------------ T-T07 halt/retest
+
+
+def test_halt_before_execution_confirmed(harness):
+    harness.login()
+    run = harness.start_run()
+    res = harness.post(f"/api/v1/runs/{run}/halt", {"reason_code": "operator_stop"})
+    assert res.json()["data"]["status"] == "halted"
+    assert res.json()["data"].get("in_flight_count") is None
+
+
+def test_halt_during_execution_uncertain(make_harness):
+    h = make_harness(step_seconds=1000)
+    h.login()
+    run = h.start_run()
+    # Advance fixture time to the approval gate deterministically.
+    h.fixture.state.fixture.runs[run].created -= 1000 * 4
+    h.client.get(f"/api/v1/runs/{run}")
+    h.approve(run)
+    status = h.client.get(f"/api/v1/runs/{run}").json()["data"]["stage"]
+    assert status == "EXECUTE"
+    res = h.post(f"/api/v1/runs/{run}/halt", {"reason_code": "operator_stop"})
+    assert res.json()["data"]["status"] == "uncertain"
+
+
+def test_retest_requires_new_revision(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    fid = f"fx-finding-{run}-1"
+    same = harness.post(f"/api/v1/findings/{fid}/retest", {"revision": "r1", "limits_ref": "lab-limits"})
+    assert same.status_code == 409
+    # The CI deployer moves the target to r2 (not the product UI).
+    before = harness.state.mutations
+    deploy = harness.client.post("/v1/events/deploy", json={})  # no product route
+    assert deploy.status_code in {404, 405}
+    assert harness.state.mutations == before
+    harness.fixture.state.fixture.targets["lab-1"]["revision"] = "r2"
+    ok = harness.post(f"/api/v1/findings/{fid}/retest", {"revision": "r2", "limits_ref": "lab-limits"})
+    assert ok.status_code == 200
+    assert ok.json()["data"]["run_id"] in harness.client.get("/api/session").json()["data"]["run_ids"]
+
+
+# ----------------------------------------------------- T-T09 mode switch
+
+
+def test_integrated_mode_refuses_fixture_controller():
+    h = Harness(
+        env={
+            "KESTREL_MODE": "integrated",
+            "KESTREL_CONTROLLER_URL": "https://controller.internal.example",
+            "KESTREL_COOKIE_SECURE": "1",
+        }
+    )
+    with h.client:
+        meta = h.client.get("/api/meta").json()["data"]
+        assert meta["data_origin"] == "INTEGRATED — LIVE CONTROLLER"
+        assert meta["controller"]["compatible"] is False
+        assert meta["controller"]["reason"] == "controller_mode_mismatch"
+        assert h.client.get("/v1/health").json()["data"]["ready"] is False
+        # Session cookies are Secure in integrated mode, so use a fresh store directly.
+        session = h.app.state.sessions.create(OPERATOR)
+        h.client.cookies.set("kestrel_session", session.session_id)
+        res = h.client.get("/api/v1/runs/fx-run-0001")
+        assert res.status_code == 503
+        assert res.json()["error"]["code"] == "controller_mode_mismatch"
+        assert "data" not in res.json()
+        assert h.state.reads == 0  # no fixture data was even requested
+
+
+def test_unknown_api_route_404(harness):
+    harness.login()
+    assert harness.client.get("/api/v1/warden/approvals").status_code == 404
+    assert harness.client.get("/api/v1/events/deploy").status_code == 404
+
+
+def test_finding_display_responses_are_redacted(harness):
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    page = harness.client.get(f"/api/v1/runs/{run}/findings?cursor=0").text
+    one = harness.client.get(f"/api/v1/findings/fx-finding-{run}-2").text
+    for text in (page, one):
+        assert "fixture-should-be-redacted" not in text
+        assert "Bearer [REDACTED]" in text
+        assert "<img" in text  # markup is preserved as data; the UI renders it as text

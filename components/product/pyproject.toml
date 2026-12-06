@@ -1,0 +1,36 @@
+[project]
+name = "kestrel-product"
+version = "0.1.0"
+description = "Kestrel Mission Control: product BFF, UI, reports and independent benchmark scoring (Contract V1.0)"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi==0.165.1",
+  "starlette==1.10.0",
+  "pydantic==2.14.4",
+  "httpx==0.29.0",
+  "uvicorn==0.55.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+filterwarnings = [
+  "ignore::DeprecationWarning:fastapi.*",
+  "ignore:Using `httpx` with `starlette.testclient`",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106", "E501", "B023"]  # S104: tests assert 0.0.0.0 is refused
+"fixtures/**" = ["S105", "E501"]  # long synthetic data literals
