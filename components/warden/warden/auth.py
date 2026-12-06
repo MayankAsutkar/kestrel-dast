@@ -1,0 +1,80 @@
+"""Bearer-token authentication with role and target scoping. Only token SHA-256 digests are
+configured; plaintext tokens are issued once by `python -m warden.admin new-principal`."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+ROLES = {"service", "operator", "reviewer", "viewer"}
+
+
+class AuthError(Exception):
+    def __init__(self, status: int, code: str):
+        super().__init__(code)
+        self.status = status
+        self.code = code
+
+
+@dataclass(frozen=True)
+class Principal:
+    principal_id: str
+    roles: frozenset[str]
+    targets: frozenset[str]
+
+    def has_role(self, *roles: str) -> bool:
+        return bool(self.roles & set(roles))
+
+    def may_access_target(self, target_ref: str) -> bool:
+        return target_ref in self.targets
+
+
+class Authenticator:
+    def __init__(self, principals_file: str | Path | None):
+        self._entries: list[tuple[bytes, Principal]] = []
+        self.error: str | None = None
+        if not principals_file:
+            self.error = "principals file not configured"
+            return
+        try:
+            raw = json.loads(Path(principals_file).read_text(encoding="utf-8"))
+            for p in raw["principals"]:
+                roles = frozenset(p["roles"])
+                if not roles <= ROLES or not roles:
+                    raise ValueError("unknown role")
+                digest = bytes.fromhex(p["token_sha256"])
+                if len(digest) != 32:
+                    raise ValueError("bad digest")
+                targets = frozenset(p["targets"])
+                if "*" in targets:
+                    raise ValueError("wildcard targets are not permitted")
+                self._entries.append((digest, Principal(p["principal_id"], roles, targets)))
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            self._entries = []
+            self.error = f"principals file invalid: {type(exc).__name__}"
+
+    @property
+    def ready(self) -> bool:
+        return self.error is None and bool(self._entries)
+
+    def authenticate(self, authorization: str | None) -> Principal:
+        if not self.ready:
+            raise AuthError(503, "AUTH_UNAVAILABLE")
+        if not authorization or not authorization.startswith("Bearer "):
+            raise AuthError(401, "UNAUTHENTICATED")
+        presented = hashlib.sha256(authorization[7:].strip().encode()).digest()
+        found: Principal | None = None
+        for digest, principal in self._entries:  # no early exit: constant work per request
+            if hmac.compare_digest(digest, presented):
+                found = principal
+        if found is None:
+            raise AuthError(401, "UNAUTHENTICATED")
+        return found
+
+
+def require(principal: Principal, *roles: str) -> None:
+    if not principal.has_role(*roles):
+        raise AuthError(403, "FORBIDDEN_ROLE")

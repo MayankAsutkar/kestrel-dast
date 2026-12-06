@@ -1,0 +1,126 @@
+"""Minimal, schema-bound evidence. Raw response bodies are never stored: only reviewed structured
+measurements (status, size, allow-listed top-level field names) plus a digest."""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from datetime import timedelta
+from typing import Any
+
+from .capabilities import FIELD_NAME_RE, Capability, Oracle
+from .contracts import canonical_json, iso, parse_ts, sha256_hex, utcnow
+from .gateway import GatewayResult
+from .storage import Storage
+
+SCHEMA_ID = "http-observation.v1"
+ALLOWED_CTYPES = ("application/json", "text/plain", "text/html")
+SECRET_PATTERNS = [
+    re.compile(r"bearer\s+[A-Za-z0-9._\-]{8,}", re.I),
+    re.compile(r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
+]
+
+
+def _top_level_fields(body: bytes) -> list[str]:
+    try:
+        data = json.loads(body.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return []
+    if isinstance(data, list):
+        data = data[0] if data else {}
+    return [k for k in data if isinstance(k, str)] if isinstance(data, dict) else []
+
+
+def contains_secret(text: str, secrets: list[str]) -> bool:
+    if any(s and s in text for s in secrets):
+        return True
+    return any(p.search(text) for p in SECRET_PATTERNS)
+
+
+def measure(cap: Capability, res: GatewayResult) -> dict[str, Any]:
+    present = _top_level_fields(res.body)
+    allowed = [f for f in cap.evidence_fields if f in present and FIELD_NAME_RE.match(f)]
+    ctype = res.content_type.split(";", 1)[0].strip().lower()
+    return {
+        "schema_id": SCHEMA_ID,
+        "status_code": res.status_code,
+        "content_type": ctype if ctype in ALLOWED_CTYPES else "other",
+        "body_bytes": len(res.body),
+        "truncated": res.truncated,
+        "redirect_blocked": res.redirect_blocked,
+        "allowlisted_fields_present": sorted(allowed),
+    }
+
+
+def judge(oracle: Oracle, status_code: int) -> str:
+    """Reviewed, declarative oracle: never derived from prose or model output."""
+    if status_code in oracle.insecure_status:
+        return "fail"
+    if status_code in oracle.secure_status:
+        return "pass"
+    return "unknown"
+
+
+class EvidenceStore:
+    def __init__(self, store: Storage):
+        self.store = store
+
+    def save(
+        self,
+        run_id: str,
+        plan_id: str,
+        target_ref: str,
+        revision: str,
+        oracle_ref: str,
+        outcome: str,
+        measurements: dict[str, Any],
+        provenance_refs: list[str],
+        audit_refs: list[str],
+        source: str,
+        secrets: list[str],
+    ) -> str:
+        summary = (
+            f"status={measurements['status_code']} bytes={measurements['body_bytes']} "
+            f"fields={','.join(measurements['allowlisted_fields_present']) or '-'} outcome={outcome}"
+        )[:200]
+        blob = canonical_json(measurements).decode()
+        if contains_secret(summary + blob, secrets):
+            raise ValueError("secret material detected in evidence; refusing to store")
+        ref = f"ev-{uuid.uuid4().hex}"
+        record = {
+            "evidence_ref": ref,
+            "run_id": run_id,
+            "target_ref": target_ref,
+            "revision": revision,
+            "plan_id": plan_id,
+            "oracle_ref": oracle_ref,
+            "observed_at": iso(utcnow()),
+            "control_outcome": outcome,
+            "result_summary": summary,
+            "provenance_refs": provenance_refs,
+            "audit_refs": audit_refs,
+            "artifact_digest": sha256_hex(blob.encode()),
+            "source": source,
+        }
+        with self.store.tx() as c:
+            c.execute(
+                "INSERT INTO evidence(evidence_ref,run_id,target_ref,created_at,record_json,"
+                "measurements_json) VALUES(?,?,?,?,?,?)",
+                (ref, run_id, target_ref, record["observed_at"], json.dumps(record), blob),
+            )
+        return ref
+
+    def get(self, ref: str) -> tuple[dict[str, Any], dict[str, Any]] | None:
+        row = self.store.one("SELECT * FROM evidence WHERE evidence_ref=?", (ref,))
+        if row is None:
+            return None
+        return json.loads(row["record_json"]), json.loads(row["measurements_json"])
+
+    def purge_older_than(self, days: int) -> int:
+        cutoff = iso(utcnow() - timedelta(days=days))
+        with self.store.tx() as c:
+            return c.execute("DELETE FROM evidence WHERE created_at<?", (cutoff,)).rowcount
+
+
+__all__ = ["EvidenceStore", "measure", "judge", "contains_secret", "parse_ts"]

@@ -1,0 +1,25 @@
+INFO:     Started server process [2020]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:51933 (Press CTRL+C to quit)
+INFO:     127.0.0.1:51946 - "GET /v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51947 - "GET /v1/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51949 - "POST /v1/observe HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51952 - "POST /v1/execute HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51954 - "GET /v1/evidence/ev-579091a995cb4f0481fe15c7a81272ea HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51955 - "POST /v1/execute HTTP/1.1" 403 Forbidden
+INFO:     127.0.0.1:51956 - "POST /v1/execute HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:51957 - "POST /v1/runs/run-demo-1/halt HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51958 - "POST /v1/execute HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:51959 - "GET /v1/runs/run-demo-1/audit/verification HTTP/1.1" 200 OK
+health: True
+direct target access without gateway key -> 403
+observe -> 200 ['ep-me', 'ep-bookings']
+execute read_booking -> 200 control_outcome: fail
+execute payment_charge -> 403 DENIED
+execute high-risk without approval -> 409 AWAITING_APPROVAL
+halt -> {'halt_ref': 'halt-d9d405228a484f4b95e452c39558bd55', 'status': 'halted', 'in_flight_count': 0}
+execute after halt -> 409 HALTED
+audit verification -> {'integrity': 'valid', 'record_count': 10, 'checked_at': '2026-12-05T17:52:15.291Z', 'completeness': 'verified'}
+target-side counters -> {'gateway_requests': 4, 'direct_denied': 1}
+external stub hits -> {'hits': 0}
