@@ -1,0 +1,84 @@
+# Final V4 audit checkpoint
+
+As of 2026-12-07, working branch `feature/integration-v1`, starting HEAD
+`492dfabb1425fb91eede864ff106c41ce5044f91`. Audit is **incomplete**; this is not
+an approval or release recommendation. Dispatch remains blocked by
+`controller.compatibility.INTEGRATION_BLOCKERS`.
+
+GitHub API on this date listed no `integration/discovery` branch. Issues #5–#8
+were open with zero comments. Git fetch could not update `.git/FETCH_HEAD`
+(permission denied); Git's default HTTPS backend also reported
+`SEC_E_NO_CREDENTIALS`. GitHub API branch listing succeeded. Docker Engine
+connection to `dockerDesktopLinuxEngine` was denied; `docker compose config
+--quiet` passed. Do not represent earlier recorded Docker or namespace evidence
+as a current independent review of the final topology.
+
+## Findings and next work
+
+* #5: Discovery `api.py:77` requires standalone mode and loads fixtures only
+  there. Integrated observation and deployment event paths remain missing;
+  Mayank's delivery and D01/D05/D07 agreement are needed.
+* #6: Warden `service.py` now emits singular `measurement`, but its
+  `http-observation.v1` is not Verification's ownership proof. See Warden
+  `docs/integration-decisions.md` D05 and Verification
+  `evidence/interface-compatibility-report.md`; agree controls, provenance,
+  digest, revision, capability and canonical plan binding before activation.
+* #7: Warden has scoped principals, pinned limits, binding and receipts, plus
+  lab and namespace evidence from its owner. Reviewer delegation, receipt
+  protocol integration, end-to-end limits binding and final independent
+  containment review remain pending. Warden documents post-send transport
+  errors classified as errors rather than uncertain; this must be addressed
+  before mutating capabilities. No automatic uncertain-operation replay.
+* #8: Product `server/app.py` propagates Controller readiness; owner exercised
+  actual Controller in standalone mode. Joint topology and all requested
+  connected paths are not yet verified.
+* D01–D05 and D07 require affected owner and independent safety review;
+  D06 requires Prem, Tanishka and Yasharth agreement. No approvals inferred.
+
+Controller's Warden readiness adapter was updated to accept the merged
+Warden's `readiness` field with strict boolean/conflicting-alias rejection.
+The targeted regression passed. It does not remove the activation gate.
+
+## Current execution evidence
+
+* Product API contract tests: 42 passed; Product Node UI tests: 20 passed.
+* Targeted Controller readiness regression: 1 passed.
+* Full suites could not be validated: Python temporary directories encounter
+  Windows access denied; Verification also lacks `hypothesis` in the default
+  interpreter. Initial Product full run: 123 passed, 3 setup errors; initial
+  integration run: 8 passed, 6 setup errors. Discovery and Controller runs also
+  failed with temporary filesystem access errors. These are not clean passes.
+* Review PRs #9, #11, #12, #13 further against actual code and tests. Complete
+  the requirement-by-requirement matrix and exact issue-comment drafts; verify
+  actual producer/consumer DTOs, Warden security, Product, and Discovery
+  without target operations. Run suites under a functioning writable temp
+  environment and dependencies; then build/run the final deny-all deployment
+  when Docker access is available. Obtain independent safety evidence and explicit
+  owner approvals; do not close issues prematurely.
+
+No issue comments have been posted and no issue has been closed.
+
+## Resume results, 2026-12-07
+
+The workspace-local `.audit-tmp` directory resolved temp-file failures. A local
+`.audit-venv` was populated from `components/verification/requirements.lock`.
+Controller: 75 passed and 7 subtests passed; Discovery: 11 passed;
+Verification: 134 passed; Product: 126 passed; integration: 14 passed; Product
+Node UI: 20 passed (previous session). Warden: 86 passed, 1 failed, 2 skipped;
+the lab revision transition reaches its configured rate limit on the sixth
+read (reproduced separately). Linux namespace tests skipped on Windows. The
+benchmark suite produced 2 passed, 1 failed because the test expects temporary
+private labels outside the repository while this sandbox's writable temp path
+is inside it. A rerun using the explicitly permitted gitignored
+`benchmarks/evaluator_private/` location passed all 3 tests. No assertion was
+weakened. Ruff passed for the two changed
+Python files; format check passed. Verification used CPython 3.14, not 3.12.
+
+Fetch still fails on `.git/FETCH_HEAD`; Docker daemon pipe is denied, and
+`docker compose build` failed opening the Docker buildx lock. No images or
+combined runtime were validated in this session. API branch listing still has
+no `integration/discovery`; issues #5–#8 remain open and have no comments.
+Read `FINAL_V4_AUDIT.md` for the working requirement/decision matrix and
+unposted issue comment drafts. It is incomplete as a full independent review.
+The Warden test writes a tracked measurements file; the test-generated change
+was restored to its clean starting contents.
