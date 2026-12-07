@@ -1,0 +1,13 @@
+{
+  "contract_version": "1.0",
+  "limitations": [
+    "Variants preserve baseline producer spellings; not a single agreed freeze.",
+    "Authorization, UTC validation, expiry and binding require runtime tests.",
+    "No owner or independent safety approvals recorded."
+  ],
+  "ratified": false,
+  "schema_count": 46,
+  "schemas_sha256": "92c52038147024af8a6ee5b1acd09d9a4412e49e307a79415c2b51e6b7572811",
+  "status": "REVIEW_CANDIDATE",
+  "v3_text_sha256": "1df4c2bcc08c6b95dfa9953a60c10558d7ea01ef1d1beca0ed59e41b351f4892"
+}

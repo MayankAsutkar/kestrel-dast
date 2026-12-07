@@ -1,0 +1,150 @@
+name: kestrel-v4-prem
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+  pids_limit: 128
+  mem_limit: 512m
+  cpus: 1.0
+  init: true
+  restart: "no"
+  healthcheck:
+    test: ["CMD", "python", "/integration/healthcheck.py"]
+    interval: 10s
+    timeout: 5s
+    start_period: 10s
+    retries: 2
+
+x-environment: &environment
+  KESTREL_MODE: integrated
+  KESTREL_CONTRACT_VERSION: "1.0"
+  KESTREL_REVISION: "${KESTREL_REVISION:-d8ee9d1-integration-candidate}"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+services:
+  controller:
+    <<: *hardening
+    build: ./components/controller
+    entrypoint: ["python", "/integration/entrypoint.py"]
+    command: ["python", "-m", "uvicorn", "controller.api:app", "--host", "0.0.0.0", "--port", "8101"]
+    environment:
+      <<: *environment
+      KESTREL_PORT: "8101"
+      KESTREL_STATE_DIR: /state
+      KESTREL_DISCOVERY_URL: http://discovery:8102
+      KESTREL_VERIFICATION_URL: http://verification:8103
+      KESTREL_WARDEN_URL: http://warden:8104
+    secrets: [{source: controller_runtime, target: runtime}]
+    volumes: ["controller_state:/state", "./integration:/integration:ro"]
+    networks: [product_api, services]
+
+  discovery:
+    <<: *hardening
+    build: ./components/discovery
+    entrypoint: ["python", "/integration/entrypoint.py"]
+    command: ["python", "-m", "uvicorn", "discovery.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8102"]
+    environment:
+      <<: *environment
+      KESTREL_PORT: "8102"
+      KESTREL_STATE_DIR: /home/kestrel/.state
+    secrets: [{source: discovery_runtime, target: runtime}]
+    volumes: ["discovery_state:/home/kestrel", "./integration:/integration:ro"]
+    networks: [services]
+
+  verification:
+    <<: *hardening
+    build: ./components/verification
+    entrypoint: ["python", "/integration/entrypoint.py"]
+    command: ["python", "-m", "uvicorn", "verification.api:create_app", "--factory", "--host", "0.0.0.0", "--port", "8103"]
+    environment:
+      <<: *environment
+      KESTREL_PORT: "8103"
+      KESTREL_STATE_DIR: /var/lib/kestrel
+      KESTREL_WARDEN_URL: http://warden:8104
+      KESTREL_INTEGRATED_POLICY_APPROVED: "false"
+      KESTREL_ENABLE_P1_MOCK: "false"
+    secrets: [{source: verification_runtime, target: runtime}]
+    volumes: ["verification_state:/var/lib/kestrel", "./integration:/integration:ro"]
+    networks: [services]
+
+  warden:
+    <<: *hardening
+    build:
+      context: ./components/warden
+      dockerfile: ../../integration/Dockerfile.warden
+    entrypoint: ["python", "/integration/entrypoint.py"]
+    command: ["python", "-m", "warden"]
+    environment:
+      <<: *environment
+      KESTREL_PORT: "8104"
+      KESTREL_BIND: 0.0.0.0
+      KESTREL_STATE_DIR: /state
+      KESTREL_WARDEN_ANCHOR_DIR: /anchor
+      KESTREL_WARDEN_PRINCIPALS_FILE: /run/secrets/principals
+      KESTREL_WARDEN_POLICY_FILE: /config/policy-not-enrolled.json
+    secrets:
+      - {source: warden_runtime, target: runtime}
+      - {source: warden_principals, target: principals}
+    volumes: ["warden_state:/state", "warden_anchor:/anchor", "./integration:/integration:ro"]
+    networks: [services, target_zone]
+
+  product:
+    <<: *hardening
+    build: ./components/product
+    entrypoint: ["python", "/integration/entrypoint.py"]
+    command: ["python", "-m", "server.app"]
+    environment:
+      <<: *environment
+      KESTREL_PORT: "8105"
+      KESTREL_CONTROLLER_URL: http://controller:8101
+      KESTREL_COOKIE_SECURE: "1"
+    secrets: [{source: product_runtime, target: runtime}]
+    volumes: ["./integration:/integration:ro"]
+    networks: [product_api]
+
+  ingress:
+    <<: *hardening
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    user: "101:101"
+    entrypoint: ["nginx", "-c", "/etc/nginx/nginx.conf", "-g", "daemon off;"]
+    volumes: ["./integration/nginx.conf:/etc/nginx/nginx.conf:ro"]
+    secrets:
+      - {source: tls_cert, target: tls_cert}
+      - {source: tls_key, target: tls_key}
+    networks: [ingress, product_api]
+    ports:
+      - "127.0.0.1:${KESTREL_CONTROLLER_PORT:-8101}:8441"
+      - "127.0.0.1:${KESTREL_PRODUCT_PORT:-8105}:8445"
+    depends_on:
+      controller: {condition: service_started}
+      product: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 2
+
+# No target service is started. Ojayit must supply the reviewed lab overlay.
+# Only Warden is attached to its reserved target zone.
+networks:
+  ingress: {}
+  product_api: {internal: true}
+  services: {internal: true}
+  target_zone: {internal: true}
+volumes:
+  controller_state: {}
+  discovery_state: {}
+  verification_state: {}
+  warden_state: {}
+  warden_anchor: {}
+secrets:
+  tls_cert: {file: ./.integration-local/localhost.crt}
+  tls_key: {file: ./.integration-local/localhost.key}
+  controller_runtime: {file: ./.integration-local/controller.json}
+  discovery_runtime: {file: ./.integration-local/discovery.json}
+  verification_runtime: {file: ./.integration-local/verification.json}
+  warden_runtime: {file: ./.integration-local/warden.json}
+  warden_principals: {file: ./.integration-local/principals.json}
+  product_runtime: {file: ./.integration-local/product.json}

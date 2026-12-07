@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -9,6 +10,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+
+from .compatibility import wire_payload
 
 _ROUTES = {
     "discovery": (
@@ -185,7 +188,29 @@ class PeerClient:
             or any(ord(char) < 32 or ord(char) == 127 for char in cursor)
         ):
             raise PeerError("INVALID_REQUEST")
-        request_id = str(uuid.uuid4())
+        if method == "POST" and self.mode == "integrated":
+            try:
+                data = wire_payload(service, path, data)
+            except ValueError as exc:
+                raise PeerError("INVALID_REQUEST") from exc
+        try:
+            binding = json.dumps(
+                data, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise PeerError("INVALID_REQUEST") from exc
+        # Stable correlation also permits a peer's durable idempotent replay to
+        # return the original envelope without weakening response validation.
+        request_id = (
+            str(
+                uuid.uuid5(
+                    uuid.NAMESPACE_URL,
+                    f"{service}:{method}:{path}:{idempotency_key}:{binding}",
+                )
+            )
+            if method == "POST"
+            else str(uuid.uuid4())
+        )
         payload = {"schema_version": "1.0", "request_id": request_id, "data": data}
         if (
             method == "POST"
@@ -193,6 +218,7 @@ class PeerClient:
         ):
             raise PeerError("INVALID_REQUEST")
         headers = {"Idempotency-Key": idempotency_key} if idempotency_key else {}
+        headers["X-Request-ID"] = request_id
         if reviewer_ref is not None:
             if (
                 self.mode != "standalone"
@@ -207,13 +233,16 @@ class PeerClient:
             headers["X-Local-Reviewer"] = reviewer_ref
         uncertain = service == "warden" and path == "/v1/execute" and method == "POST"
         try:
-            async with self._clients[service].stream(
-                method,
-                path,
-                json=payload if method == "POST" else None,
-                params={"cursor": cursor} if cursor is not None else None,
-                headers=headers,
-            ) as response:
+            async with (
+                asyncio.timeout(self._timeout),
+                self._clients[service].stream(
+                    method,
+                    path,
+                    json=payload if method == "POST" else None,
+                    params={"cursor": cursor} if cursor is not None else None,
+                    headers=headers,
+                ) as response,
+            ):
                 chunks, length = [], 0
                 async for chunk in response.aiter_bytes():
                     length += len(chunk)
@@ -222,7 +251,7 @@ class PeerClient:
                     chunks.append(chunk)
                 raw = b"".join(chunks)
                 status = response.status_code
-        except httpx.TimeoutException as exc:
+        except (httpx.TimeoutException, TimeoutError) as exc:
             raise PeerError(
                 "DEPENDENCY_TIMEOUT", retryable=not uncertain, uncertain=uncertain
             ) from exc
@@ -249,6 +278,7 @@ class PeerClient:
                     or not isinstance(error, dict)
                     or set(error) != {"code", "message", "retryable"}
                     or not isinstance(error["code"], str)
+                    or not isinstance(error["message"], str)
                     or type(error["retryable"]) is not bool
                 ):
                     raise ValueError("invalid error")

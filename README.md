@@ -1,3 +1,39 @@
+# Kestrel V4 integration
+
+The five component sources are merged, but real integrated scanning is **blocked**
+pending owner compatibility decisions and independent safety review. The root Compose
+deployment starts the actual services in deny-all mode. No lab target or paid provider
+is configured, and unavailable services never fall back to fixtures.
+
+See [the integration runbook](docs/integration/RUNBOOK.md),
+[decision register](docs/integration/DECISIONS.md), and
+[Prem's handoff](docs/integration/HANDOFF.md) for current evidence and limitations.
+The controller has independently tested durable orchestration, bounded peer transport,
+authenticated control APIs, a conservative budget ledger and a fixture-only model gateway.
+
+From the repository root, after installing Python and Docker Desktop:
+
+```powershell
+python integration/setup.py
+python integration/tls.py
+docker compose build
+docker compose up -d
+python integration/smoke.py --output components/controller/evidence/v4-runtime.json
+```
+
+TLS ingress binds only `https://localhost:8101` (Controller) and
+`https://localhost:8105` (Product). Provision/trust a local certificate before browser
+use; setup does not modify OS trust. Service readiness remains false until integration
+blockers are resolved. Product's baseline API currently overstates readiness; the root
+health check also checks Controller readiness and this is tracked for its owner.
+Stop only this project with `docker compose stop`. Preserve volumes for recovery.
+
+## Historical prototype documentation
+
+The following describes the earlier root prototype and its historical claims.
+Those claims were not reverified by the V4 workstream. The prototype is not started by
+V4 Compose and is not the approved integrated execution path.
+
 # Kestrel — Mission Control (prototype)
 
 A professional, multi-page security dashboard for the Kestrel agentic-DAST

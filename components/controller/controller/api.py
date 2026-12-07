@@ -23,6 +23,7 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from controller.budgets import BudgetGovernor
+from controller.compatibility import dispatch_allowed, peer_is_ready
 from controller.contracts import (
     ApprovalRequest,
     ApprovalSummary,
@@ -96,9 +97,25 @@ def create_app(config: dict | None = None) -> FastAPI:
         CREATE TABLE IF NOT EXISTS api_idempotency (caller TEXT NOT NULL, operation TEXT NOT NULL,
           key TEXT NOT NULL, body TEXT NOT NULL, response TEXT NOT NULL,
           PRIMARY KEY(caller, operation, key));
+        CREATE TABLE IF NOT EXISTS controller_limits_registry (
+          limits_ref TEXT PRIMARY KEY, document TEXT NOT NULL);
         """)
         if db.execute("SELECT version FROM controller_schema").fetchall() != [(1,)]:
             raise ValueError("unsupported controller schema")
+        for ref, value in limits.items():
+            document = encode(value.model_dump())
+            previous = db.execute(
+                "SELECT document FROM controller_limits_registry WHERE limits_ref=?",
+                (ref,),
+            ).fetchone()
+            if previous and previous[0] != document:
+                raise ValueError(
+                    "limits references are immutable; issue a new reference"
+                )
+            db.execute(
+                "INSERT OR IGNORE INTO controller_limits_registry VALUES (?,?)",
+                (ref, document),
+            )
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -204,6 +221,8 @@ def create_app(config: dict | None = None) -> FastAPI:
             app.state.scheduler = None
 
     async def peer_ready() -> bool:
+        if not dispatch_allowed(mode):
+            return False
         if app.state.scheduler is None or app.state.peers is None:
             return False
         worker = app.state.worker_task
@@ -216,11 +235,7 @@ def create_app(config: dict | None = None) -> FastAPI:
                 capability = await app.state.peers.call(
                     service, "GET", "/v1/capabilities"
                 )
-                if (
-                    capability.get("contract_version") != "1.0"
-                    or capability.get("ready") is not True
-                    or capability.get("mode") != "integrated"
-                ):
+                if not peer_is_ready(service, capability):
                     return False
             return True
         except PeerError:

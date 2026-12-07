@@ -1,0 +1,136 @@
+{
+  "observed_at": "2026-12-07T02:05:49.218410+00:00",
+  "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "provenance": "local controller + non-forwarding fixture peers; actual peer DTOs and unavailable ASGI health",
+  "base_sha": "d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9",
+  "checks": [
+    {
+      "command": [
+        "D:\\TBO\\Prem-Workspace-20261204-194823\\Kestrel\\components\\controller\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--tb=short",
+        "components/controller/tests",
+        "integration/tests"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 16.922,
+      "log": "components/controller/evidence/v4-check-1.txt"
+    },
+    {
+      "command": [
+        "D:\\TBO\\Prem-Workspace-20261204-194823\\Kestrel\\components\\controller\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "check",
+        "components/controller/controller",
+        "components/controller/tests",
+        "integration",
+        "contracts"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.21,
+      "log": "components/controller/evidence/v4-check-2.txt"
+    },
+    {
+      "command": [
+        "D:\\TBO\\Prem-Workspace-20261204-194823\\Kestrel\\components\\controller\\.venv\\Scripts\\python.exe",
+        "-m",
+        "ruff",
+        "format",
+        "--check",
+        "components/controller/controller",
+        "components/controller/tests",
+        "integration",
+        "contracts"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.169,
+      "log": "components/controller/evidence/v4-check-3.txt"
+    },
+    {
+      "command": [
+        "D:\\TBO\\Prem-Workspace-20261204-194823\\Kestrel\\components\\controller\\.venv\\Scripts\\python.exe",
+        "contracts/export.py",
+        "--check"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.777,
+      "log": "components/controller/evidence/v4-check-4.txt"
+    },
+    {
+      "command": [
+        "D:\\TBO\\Prem-Workspace-20261204-194823\\Kestrel\\components\\controller\\.venv\\Scripts\\python.exe",
+        "-m",
+        "pip",
+        "check"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 1.638,
+      "log": "components/controller/evidence/v4-check-5.txt"
+    },
+    {
+      "command": [
+        "docker",
+        "compose",
+        "config",
+        "--quiet"
+      ],
+      "exit_code": 0,
+      "duration_seconds": 0.592,
+      "log": "components/controller/evidence/v4-check-6.txt"
+    }
+  ],
+  "source_sha256": {
+    "components/controller/controller/__init__.py": "338c05fe505ffb7d98c570fdb3b6ad54c74dd62dbbe8cc6a4c1d576889d956aa",
+    "components/controller/controller/api.py": "d6eeb67d0d4967a48cb6b65961768dc1df8ecc25d3d646959138f332d7062312",
+    "components/controller/controller/budgets.py": "49acadedd3b6bb5138fcdcfbc5ae49b6f681af3656769f643eb529991c28ec60",
+    "components/controller/controller/compatibility.py": "9f840ab57324a2db6ab0ff2d838aa342d5a6ece7c68371d2f58f6f9ac1a02bf4",
+    "components/controller/controller/contracts.py": "474c1c3f8e126a2e80c1eb3df67e9611e5131f53004b29c143a2373edb819dff",
+    "components/controller/controller/doubles.py": "53e139d72db954d35e3f6e8f53bca4b7afa93ab47bbff07cf2ff5eeffdcac7ac",
+    "components/controller/controller/model_runtime.py": "3244a5a148b10520dff5c9eae9110364ff60fed5a125271af44936bddbd59339",
+    "components/controller/controller/models.py": "3972f39155076443bbae98404f1bbbc9d00828cbccc5d2cc0fbb5b70c08fc9f5",
+    "components/controller/controller/orchestration.py": "fc7a5bfd32fe778a7f7dad32c303d162341f4fcbba874e88e23e120bb37c02ec",
+    "components/controller/controller/peers.py": "08c0177912c642cef289b1e05e86f20ec3ab605bbce847393cc61ace15e29690",
+    "components/controller/controller/reconciliation.py": "ba5d69fabebea0b038313179f40a711a22d3a7c93f8983fe88046117b79fe634",
+    "components/controller/controller/redaction.py": "8d227e6da5e5d359b09ed897c9582125045ae0cd7cb2cb1af09817b3ee7fec22",
+    "components/controller/tests/conftest.py": "aacab9efcf650eb4db28a3f1ddc2ce82a02d3ead878d4b867a1effa5480b96d6",
+    "components/controller/tests/test_acceptance_api.py": "26824eb20dd081ba121f5f7d3dd8e82c41351e6048f0ba96b828ab128b69d94d",
+    "components/controller/tests/test_api.py": "31f60e2bf8caf4426201a3a262aeaf611463ab7668b94ff0269a8d61624e0eec",
+    "components/controller/tests/test_approvals.py": "df4ab031b70a72c74667822b8176286586158f0a202062b65db5310ddf18a181",
+    "components/controller/tests/test_budgets.py": "784a8dc0885373f641b952a76b1a8afad3e7f41af7871d8a34faa0fd344a3a6c",
+    "components/controller/tests/test_contract_coverage.py": "30e2afa682717ce0b134fce52c05328fcd522a48c153549aa946287c7f3cb092",
+    "components/controller/tests/test_durable_approval.py": "699678a8e32ed4da9973090ca654129daeeb555ca6e0629302f0b2c44c32defe",
+    "components/controller/tests/test_model_pipeline.py": "7e3a70ce62c3207b77a5c0494089518cc4ffa12bab8ec3d527a071311b11ce05",
+    "components/controller/tests/test_model_runtime.py": "4c94bdeeed45e1bb207e3e2048c8f2b9a7cde3cf8c70f664203f28e8b155e0b1",
+    "components/controller/tests/test_models.py": "6ee0b2ce39dd6f7ce2b03f717aab2c17abae3169aed38638edc6516394ebd1b7",
+    "components/controller/tests/test_orchestration.py": "5c5db12c7e003bb55e3f2469fe466c24c8b77436992f7cccd5145a3baf76ec66",
+    "components/controller/tests/test_peers.py": "6cf63bf49f757df0460bd9686db0912af4deb338c2b4f181694cfd8957c78338",
+    "components/controller/tests/test_pricing.py": "c149ca90ba8ebffb818e426e89c6ae5b007c529a314251b3bbff13f07d7d007f",
+    "components/controller/tests/test_reconciliation.py": "765c0ebb9bf1430e66e5c28a8f5466527cd7f73a80ac51d583a3e89f3d43536a",
+    "components/controller/tests/test_redaction.py": "37e2c03e549b97d906e271c2603d3f93ab1e7119024ecc74aea79370a0d4e27f",
+    "compose.yaml": "c9f45d62c5890dd8f8dd97587500d76cc08d6c6dede5e39961e728f492f60e80",
+    "contracts/additions.py": "1202d11f36222cda45ff4641f0630ce1a70a7be774693dc2e8bc7f833c6493a4",
+    "contracts/export.py": "43c9a3bce7667decce4be39a01b737321bccea7394d643583c83c52fac30ccfb",
+    "contracts/manifest.json": "0a68e778fa9bdb59d436eba77ec429f1c16b01cd7855c2757097d58f08fef08a",
+    "contracts/schemas.json": "826f2fec76ee671f8b487dd33bd9fb1146eb217ffa5c051514e34e4cafea72f5",
+    "integration/audit_interfaces.py": "a0dbf577c67fdda766b044816d8e3fe1a36f972d43610c8edc5680aa14c61487",
+    "integration/check.py": "b0b8a573ec864c342419493306aabb94e7fbc5c4459417557dcd9f4e2e2722aa",
+    "integration/entrypoint.py": "78cd6a60b438e4404413f411bd63f14c119d7cf0f472eabaa57fabfc9fd26c98",
+    "integration/healthcheck.py": "7d0c0143b8dd3ad1001d84c203e81a84d39953ec7aac12b2642fff6e66358717",
+    "integration/measure.py": "40d4783d4cff435edabe68d7f10cdc1010b9f90c023d39d2ae1d4aa337737ac3",
+    "integration/nginx.conf": "8fe4d442b8a2f3aa818eaf053d477b36c557a6474452149bdc14215b8bf743c6",
+    "integration/probe.py": "9add6947bd768490b5cf34733c9b3839e8e0134c527b0df292c145ccb5a3717b",
+    "integration/setup.py": "54936d5ec618cfdfc547539e0078f0053c49e7a8e765dcb21b2d3773ea960739",
+    "integration/smoke.py": "11ecd77826ef41df03286743e5426dd858b71c3be205a758b713de022eb86901",
+    "integration/tests/conftest.py": "4268d8e50c2d9816847136c1a5bfe2dc2f0d4afe9fe4063878782cf3311db106",
+    "integration/tests/test_compatibility.py": "c0a19ee1deb86f82c2ff864ba472300405fe0d776aaee9e79221ef82a7ea83ff",
+    "integration/tests/test_orchestration_v4.py": "cc25295bb414cbf04753dd16e06c9e4e782d373e32aee2cc0f07e4a98cf1b185",
+    "integration/tls.py": "1e4453d58212d9b1175f191f51718d5b1830dd21263061604cd9c877f86e9496"
+  },
+  "result": "PASS_LOCAL_GATES"
+}
