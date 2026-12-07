@@ -31,13 +31,22 @@ class Capture(Strict):
 
 def normalize(capture: Capture):
     groups = defaultdict(list)
+    observations_by_ref = {}
     for row in capture.requests:
+        if row.path.startswith("//") or any(ord(char) < 32 or ord(char) == 127 for char in row.path):
+            raise ValueError("Expected a relative synthetic request path")
         parsed = urlsplit(row.path)
         if parsed.scheme or parsed.netloc or parsed.fragment or not parsed.path.startswith("/"):
             raise ValueError("Expected a relative synthetic request path")
         parts = tuple(parsed.path[1:].split("/")) if parsed.path != "/" else ()
         if any(not (STATIC.fullmatch(part) or NUMERIC.fullmatch(part)) for part in parts):
             raise ValueError("Unsupported synthetic path segment")
+        signature = (parts, row.model_dump(exclude={"path"}))
+        if row.evidence_ref in observations_by_ref:
+            if observations_by_ref[row.evidence_ref] != signature:
+                raise ValueError("Conflicting captured evidence reference")
+            continue
+        observations_by_ref[row.evidence_ref] = signature
         shape = tuple(None if NUMERIC.fullmatch(part) else part for part in parts)
         groups[row.method, shape].append((row, parts))
 
