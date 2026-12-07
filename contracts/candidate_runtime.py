@@ -7,6 +7,8 @@ import hashlib
 import hmac
 import json
 import os
+import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .candidate_transport import register_candidate, unique
@@ -47,7 +49,7 @@ def configure_candidate(app, service, backend=None):
         "state_path",
     }
     if (
-        set(document) not in (fields, fields | {"observation_service"})
+        set(document) - {"observation_service", "generation"} != fields
         or document["schema_version"] != "1.1"
         or document["service"] != service
     ):
@@ -58,6 +60,47 @@ def configure_candidate(app, service, backend=None):
     contexts = [
         ReviewedRunContext.model_validate(item) for item in document["contexts"]
     ]
+    if len({context.run_id for context in contexts}) != len(contexts) or any(
+        datetime.fromisoformat(context.expires_at) <= datetime.now(UTC)
+        for context in contexts
+    ):
+        raise ValueError("duplicate or expired candidate context")
+    generation = document.get("generation", 1)
+    if type(generation) is not int or generation < 1:
+        raise ValueError("invalid configuration generation")
+    with sqlite3.connect(document["state_path"] + ".configuration") as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS configuration (generation INTEGER PRIMARY KEY, digest TEXT NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS reviewed_contexts (run_id TEXT PRIMARY KEY, body TEXT NOT NULL)"
+        )
+        db.execute("BEGIN IMMEDIATE")
+        fingerprint = hashlib.sha256(canonical(document)).hexdigest()
+        previous = db.execute(
+            "SELECT generation,digest FROM configuration ORDER BY generation DESC LIMIT 1"
+        ).fetchone()
+        if previous and (
+            generation < previous[0]
+            or generation == previous[0]
+            and fingerprint != previous[1]
+        ):
+            raise ValueError("candidate configuration rollback or mutation")
+        for context in contexts:
+            encoded_context = canonical(context.model_dump()).decode()
+            prior_context = db.execute(
+                "SELECT body FROM reviewed_contexts WHERE run_id=?", (context.run_id,)
+            ).fetchone()
+            if prior_context and prior_context[0] != encoded_context:
+                raise ValueError("candidate reviewed run context is immutable")
+            db.execute(
+                "INSERT OR IGNORE INTO reviewed_contexts VALUES (?,?)",
+                (context.run_id, encoded_context),
+            )
+        db.execute(
+            "INSERT OR IGNORE INTO configuration VALUES (?,?)",
+            (generation, fingerprint),
+        )
     batches = (
         {
             run: ReviewedObservationBatch.model_validate(batch)
@@ -128,6 +171,20 @@ def configure_candidate(app, service, backend=None):
         state = CandidateController(document["state_path"], None, "")
 
         class ControllerBackend:
+            def project(self, bearer, run_id, after=""):
+                context = next((c for c in contexts if c.run_id == run_id), None)
+                if context is None:
+                    raise ValueError("unknown candidate run")
+                identities.require(
+                    bearer,
+                    role="controller",
+                    run_id=run_id,
+                    target_ref=context.target_ref,
+                )
+                return state.project(
+                    run_id=run_id, target_ref=context.target_ref, after=after
+                )
+
             async def refresh(self, bearer, *, run_id, target_ref):
                 identities.require(
                     bearer, role="controller", run_id=run_id, target_ref=target_ref
@@ -139,8 +196,6 @@ def configure_candidate(app, service, backend=None):
 
         backend = ControllerBackend()
     elif service == "verification":
-        from datetime import UTC, datetime
-
         from verification.review_v11 import validate_candidate_evidence
 
         class VerificationBackend:
@@ -170,3 +225,31 @@ def configure_candidate(app, service, backend=None):
             "candidate runtime registration is not implemented for this service"
         )
     register_candidate(app, backend)
+    if service == "controller":
+        from fastapi import Request
+        from fastapi.responses import JSONResponse
+
+        @app.get("/v1/candidate/runs/{run_id}")
+        async def projection(request: Request, run_id: str, after: str = ""):
+            try:
+                data = backend.project(
+                    request.headers.get("Authorization", ""), run_id, after
+                )
+                return {
+                    "schema_version": "1.0",
+                    "request_id": "candidate-projection",
+                    "data": data,
+                }
+            except (ValueError, PermissionError):
+                return JSONResponse(
+                    {
+                        "schema_version": "1.0",
+                        "request_id": "candidate-projection",
+                        "error": {
+                            "code": "denied",
+                            "message": "Candidate projection unavailable in scope",
+                            "retryable": False,
+                        },
+                    },
+                    status_code=403,
+                )

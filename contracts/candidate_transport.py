@@ -108,6 +108,15 @@ def create_candidate_app(discovery):
                 {"schema_version": "1.1", "request_id": request_id, "error": "denied"},
                 status_code=403,
             )
+        except httpx.HTTPError:
+            return JSONResponse(
+                {
+                    "schema_version": "1.1",
+                    "request_id": request_id,
+                    "error": "dependency_unavailable",
+                },
+                status_code=503,
+            )
         except (ValueError, TypeError, ValidationError):
             return JSONResponse(
                 {
