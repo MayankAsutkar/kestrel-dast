@@ -75,6 +75,9 @@ function renderBanner() {
   } else if (!c.compatible) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER MODE MISMATCH (controller reports "${c.health.mode}") — data refused`;
+  } else if (c.ready === false) {
+    el.className = 'originBanner error';
+    el.textContent = `${meta.data_origin} · CONTROLLER NOT READY (controller reports ready=false) — results may be unavailable`;
   } else if (meta.product_mode === 'standalone') {
     el.className = 'originBanner fixture';
     el.textContent = `STANDALONE FIXTURE — NOT LIVE · controller mode "${c.health.mode}" · all records are synthetic`;

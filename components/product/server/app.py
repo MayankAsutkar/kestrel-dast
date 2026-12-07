@@ -164,14 +164,29 @@ def create_app(
                 compatible = mode == "integrated"
             else:
                 compatible = mode in STANDALONE_UPSTREAM_MODES
+            # Product readiness requires the Controller's own V1 `ready` flag (D06):
+            # reachable and compatible is not enough.
+            ready = compatible and health["ready"] is True
+            reason = None
+            if not compatible:
+                reason = "controller_mode_mismatch"
+            elif not ready:
+                reason = "controller_not_ready"
             value = {
                 "reachable": True,
                 "compatible": compatible,
+                "ready": ready,
                 "health": health,
-                "reason": None if compatible else "controller_mode_mismatch",
+                "reason": reason,
             }
         except UpstreamError as exc:
-            value = {"reachable": False, "compatible": False, "health": None, "reason": exc.code}
+            value = {
+                "reachable": False,
+                "compatible": False,
+                "ready": False,
+                "health": None,
+                "reason": exc.code,
+            }
         health_cache.update(at=now, value=value)
         return value
 
@@ -294,7 +309,7 @@ def create_app(
                 "mode": settings.mode,
                 "revision": settings.revision,
                 "contract_version": "1.0",
-                "ready": bool(status["reachable"] and status["compatible"]),
+                "ready": status["ready"],
             },
         )
 
@@ -307,7 +322,7 @@ def create_app(
                 "mode": settings.mode,
                 "revision": settings.revision,
                 "contract_version": "1.0",
-                "ready": bool(status["reachable"] and status["compatible"]),
+                "ready": status["ready"],
                 "capabilities": capability_list(),
                 "unsupported": sorted(reports.UNSUPPORTED),
             },

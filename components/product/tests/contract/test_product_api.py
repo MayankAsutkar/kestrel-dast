@@ -213,6 +213,23 @@ def test_scenario_denied(make_harness):
     assert res.status_code == 403 and res.json()["error"]["code"] == "denied"
 
 
+def test_controller_not_ready_propagates_to_product_readiness(make_harness):
+    """D06 / Prem's request: reachable + compatible is not enough; the Controller's
+    own V1 `ready` flag must be honoured, and nothing is converted to success."""
+    h = make_harness(scenario="not_ready")
+    for path in ("/v1/health", "/v1/capabilities"):
+        data = h.client.get(path).json()["data"]
+        assert data["ready"] is False, path
+    meta = h.client.get("/api/meta").json()["data"]["controller"]
+    assert meta["reachable"] is True and meta["compatible"] is True
+    assert meta["ready"] is False and meta["reason"] == "controller_not_ready"
+    assert meta["health"]["ready"] is False
+
+    ok = make_harness(scenario="valid")
+    assert ok.client.get("/v1/health").json()["data"]["ready"] is True
+    assert ok.client.get("/api/meta").json()["data"]["controller"]["reason"] is None
+
+
 def test_scenario_unavailable_shows_no_data(make_harness):
     h = make_harness(scenario="unavailable")
     h.login()

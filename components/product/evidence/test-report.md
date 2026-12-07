@@ -12,7 +12,7 @@
 
 | Check | Command (from `components/product/`) | Result |
 |---|---|---|
-| Python contract + unit | `python -m pytest -q` | **125 passed** |
+| Python contract + unit | `python -m pytest -q` | **126 passed** (V4: added the readiness test) |
 | Lint | `python -m ruff check .` | **All checks passed** |
 | Format | `python -m ruff format --check .` | **all files formatted** |
 | UI unit + DOM safety | `npm test` | **20 passed, 0 failed** |
@@ -21,7 +21,8 @@
 | Live processes (T-T01) | fixture `python -m fixtures.controller.fixture_controller` + product `python -m server.app` + `scripts/demo_flow.py` | **pass**: run `fx-run-0001` completed after explicit approval; 9 ordered fixture events; audit 4 records `valid`/`unknown`; report.json 200 and report.md 200 |
 | Controller outage (live processes) | killed fixture process, then `GET /api/meta`, `/v1/health` | **pass**: `reachable:false`, `ready:false`, no data |
 | Docker build + container smoke | `docker build -t kestrel-product:local .` (Docker 29.8.2), then run with the fixture started inside the container | **pass**: image built; runs as uid 10001; `GET /` 200 with CSP + nosniff; `/api/meta` 200 `no-store`, fixture reachable/compatible, labelled STANDALONE FIXTURE — NOT LIVE; `KESTREL_MODE=bogus` and integrated without a Controller URL both exit 1 |
-| Integrated run vs real Controller (T-T12) | — | **not run**: pending integration (task marks it "later") |
+| Real Controller, standalone mode (V4) | Controller `integration/core` `51644fa` on 127.0.0.1:8101 + `scripts/real_controller_check.py` + `scripts/real_controller_browser.mjs` | **pass**: 20/20 API checks, 18/18 browser checks (`evidence/real-controller/`) |
+| Joint five-service topology (T-T12 remainder) | — | **not run**: needs the team's Compose deployment |
 
 ## Acceptance matrix
 
@@ -38,7 +39,7 @@
 | T-T09 | Integrated failure never shows fixture as live | `test_integrated_mode_refuses_fixture_controller`, `test_config_fails_closed` | pass |
 | T-T10 | Benchmark counts, undefined denominators, duplicates | `tests/unit/test_benchmarks.py` (27 tests incl. denied scan, missing timestamps, partial coverage, contamination) | pass (synthetic) |
 | T-T11 | Claim register / demo explicit about fixture vs actual | `docs/claim-register.md`, `docs/demo-runbook.md` | done (reviewer pending) |
-| T-T12 | Same UI with real Controller; actual benchmark evidence | — | **pending integration** |
+| T-T12 | Same UI with real Controller; actual benchmark evidence | `evidence/real-controller/` (real Controller, standalone peers) | **partial**: UI verified against the real Controller code; joint topology and benchmark pending |
 
 ## Artifacts
 
@@ -60,6 +61,20 @@ earlier stages are labelled "reported", not "succeeded" (`stageTrail` unit
 test). After the restyle: `npm test` 20 passed, `pytest` 125 passed, ruff
 clean, E2E 4 passed. Screenshots in `evidence/screenshots/` were regenerated
 by that E2E run.
+
+## V4 integration (`integration/product`, 2026-12-07)
+
+- Readiness (D06, Prem's request): the product reported ready whenever the
+  Controller was reachable and compatible, ignoring its `ready` flag. Fixed in
+  `server/app.py`. Verified with a new fixture scenario `not_ready`, and against
+  the real Controller with empty identities: Controller `ready:false` now gives
+  product `ready:false`, reason `controller_not_ready`
+  (`evidence/real-controller/readiness-check.txt`).
+- Real Controller compatibility: all projections decode with the product's
+  strict DTOs. No mismatch found. Role denials (viewer 403), rejected-token 401
+  and unchanged-revision retest 409 were all observed.
+- Table headers no longer break mid-word.
+- Docker image not rebuilt on this tree (engine not running).
 
 ## Bugs found and fixed while testing
 

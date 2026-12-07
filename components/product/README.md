@@ -75,6 +75,17 @@ npm test                        # UI logic + DOM-safety tests (node --test)
 npm run test:e2e                # Playwright in Edge; starts its own servers on 8296/8306
 ```
 
+Against a real Controller (synthetic data only; product already running and
+pointed at it; tokens are the Controller's test-only identities):
+
+```sh
+KESTREL_OPERATOR_TOKEN=... KESTREL_VIEWER_TOKEN=... python scripts/real_controller_check.py
+KESTREL_OPERATOR_TOKEN=... KESTREL_VIEWER_TOKEN=... node scripts/real_controller_browser.mjs test-results/real-controller
+```
+
+Both exit non-zero on any failed check. Results from 2026-12-07 are in
+`evidence/real-controller/`.
+
 Benchmark (offline):
 
 ```sh
@@ -152,7 +163,8 @@ Unsupported through Contract V1, shown as such in the UI and reports:
   NaN, >2 MB bodies, redirects and wrong versions are all rejected, and no
   data is shown.
 - Sessions are in-memory (single instance).
-- All evidence so far is fixture/synthetic. See `docs/claim-register.md`
+- All evidence so far is fixture or synthetic. The real-Controller checks used the
+  Controller's own standalone mode with synthetic peers, not a live assessment. See `docs/claim-register.md`
   and `evidence/test-report.md`.
 
 ## Layout
@@ -163,7 +175,7 @@ ui/          static UI (index.html, css/, js/)
 fixtures/    labelled controller double
 benchmarks/  protocol.md, scoring/, runner/, synthetic_inputs/, results/, evaluator_private/ (README only)
 tests/       contract/, unit/, ui/, e2e/
-scripts/     demo_flow.py
+scripts/     demo_flow.py, real_controller_check.py, real_controller_browser.mjs
 docs/        claim-register.md, demo-runbook.md, submission-checklist.md
 evidence/    test-report.md, handoff.md, security-review.md, contract-coverage.md, current-blockers.md, screenshots/
 ```

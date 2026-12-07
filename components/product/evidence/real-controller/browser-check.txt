@@ -1,0 +1,19 @@
+PASS  banner states data origin
+PASS  pill shows controller ready
+PASS  run started via UI  c4245887-7815-4dfe-ad38-e44eaf58e69a
+PASS  live scan reached terminal state  Run is completed
+PASS  stage track rendered from real events  7 stages
+PASS  Overview page loads without failure
+PASS  Findings page loads without failure
+PASS  Application graph page loads without failure
+PASS  API inventory page loads without failure
+PASS  Warden console page loads without failure
+PASS  Cost console page loads without failure
+PASS  audit integrity shown as reported (not faked valid)  Integrity: unknown
+PASS  finding detail opens
+PASS  report.json downloads with run binding
+PASS  report states its mode
+PASS  viewer start-run denied in UI
+PASS  no browser storage used
+PASS  no page script errors
+run_id c4245887-7815-4dfe-ad38-e44eaf58e69a; 0 failure(s)

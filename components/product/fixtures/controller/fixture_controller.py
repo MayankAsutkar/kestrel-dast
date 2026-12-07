@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
-SCENARIOS = {"valid", "empty", "delayed", "denied", "malformed", "unavailable", "stale_version"}
+SCENARIOS = {"valid", "empty", "delayed", "denied", "malformed", "unavailable", "stale_version", "not_ready"}
 STAGES = [
     ("DETECT", "pending", "run_accepted", "Run accepted by fixture controller"),
     ("DISCOVER", "running", "snapshot_received", "Fixture discovery snapshot received"),
@@ -541,7 +541,12 @@ def create_fixture_app(
             return resp
         return ok(
             request,
-            {"mode": "standalone_fixture", "revision": "fixture", "contract_version": "1.0", "ready": True},
+            {
+                "mode": "standalone_fixture",
+                "revision": "fixture",
+                "contract_version": "1.0",
+                "ready": state.scenario != "not_ready",
+            },
         )
 
     @app.get("/v1/capabilities")
@@ -554,7 +559,7 @@ def create_fixture_app(
                 "mode": "standalone_fixture",
                 "revision": "fixture",
                 "contract_version": "1.0",
-                "ready": True,
+                "ready": state.scenario != "not_ready",
                 "capabilities": ["fixture_controller", "synthetic_data_only"],
             },
         )
