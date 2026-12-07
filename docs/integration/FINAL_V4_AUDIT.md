@@ -1,5 +1,17 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Discovery delivery update
+
+Mayank's `integration/discovery` commit `275222de8f352c5a341bf7a67df61f3696432365`
+was merged into this integration branch. GitHub PR #15 merged it separately
+into `feature/controller`. It adds reviewed **offline fixture** inventory
+classification and capture normalization; it does not implement integrated
+Warden observation or authenticated deployment events. Integrated Discovery
+still fails closed and issue #5 remains open. Discovery's existing 11 tests and
+the merged integration suite passed; synthetic checks exercised the new
+inventory and Product DTO. The previously recorded Docker preflight used images
+built before this merge and does not validate the updated Discovery image.
+
 ## Operator deny-all runtime preflight
 
 The operator's 2026-12-07 08:07:36 UTC report records

@@ -196,3 +196,16 @@ but does not attest their source commit. `target_operations: 0` is a smoke-scrip
 field, not an independent traffic observation. This preflight does not prove
 egress/effect containment, persistence, restart or independent safety review.
 D01–D07 approvals and activation blockers remain unchanged.
+
+## Discovery delivery
+
+Mayank published `integration/discovery` at
+`275222de8f352c5a341bf7a67df61f3696432365` (PR #15 merged to
+`feature/controller`). It was reviewed and merged locally into the integration
+branch at `c67e9b4dab855ed5224a4c860c5de9211684b879`. This is offline synthetic
+inventory work, not the missing integrated Warden-mediated Discovery service;
+issue #5 remains open. Discovery's existing 11 tests, the integration suite and
+candidate-schema drift check passed on the merged tree. The prior successful
+Docker preflight predates this code merge; it must not be presented as testing
+the new image. Two additional offline inventory/Product compatibility tests
+passed. Dispatch remains disabled.
