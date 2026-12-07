@@ -1,5 +1,35 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Final Discovery delivery review
+
+Issue #5 was re-read from GitHub: open, no comments. Commit `275222d` is an
+offline fixture inventory delivery, not an integrated Discovery delivery.
+The prior `test_discovery_offline_inventory.py` and review notes were already
+committed at `e57ff44`; no tracked work was overwritten. Classifications below
+are scoped to the stated behavior, not a claim of release readiness.
+
+| Requirement | Status | Actual code and verification |
+|---|---|---|
+| Reviewed offline inventory | PASS | `discovery/inventory.py:4`, `contracts.py:86` and `catalog.py:16` classify synthetic fixtures using recorded window/review refs. `test_discovery_offline_inventory.py` checks shadow/active and missing registry evidence. This is not evidence of live review. |
+| Authenticated target/run-scoped integrated Discovery (D01) | MISSING | `api.py:77` makes integrated mode unready; no service principal authentication is implemented. No claim of an authorization-denial implementation is made. |
+| Warden-mediated observation (D05/D07) | MISSING | `api.py:163` accepts fixture refs only in standalone; there is no Warden client, observation capability or integrated producer. |
+| Immutable snapshot/revision binding | PARTIAL | `catalog.py:16` hashes target, revision, run, observations and optional inventory context; `api.py:187` stores by ref with `INSERT OR IGNORE`. New actual-ASGI test validates persisted replay and refuses fixture refs from another revision. No reviewed integrated binding exists. |
+| Observation provenance/evidence references | PARTIAL | `catalog.py:22` labels records `test_fixture`; `inventory.py:28` includes window, fixture and review refs in endpoint evidence. New test checks these refs survive the actual API and Controller DTO. Reviewed live provenance and capability semantics require D05 owner and safety approval. |
+| Authenticated deployment events | MISSING | `api.py:173` explicitly rejects live change events; `api.py:194` impact accepts fixture metadata, without service authentication. |
+| Conservative change impact | PARTIAL | `catalog.py:92` returns `partial` with prior snapshot and `unknown` without; `api.py:200` checks target/revision and event-id conflicts. Existing tests cover both. No authenticated integrated event source or complete impact proof exists. |
+| Controller–Discovery contract compatibility | PARTIAL | `controller/compatibility.py:24` maps aliases with conflict rejection; new test submits mapped request to actual Discovery ASGI and validates its output with the actual Controller DTO and Verification `PlanInput`. The graph has no reviewed capability refs and is not evidence of a usable Verification plan. Fixture transport only; integrated interoperability is absent. |
+| No unauthorized networking or integrated fixture fallback | PARTIAL | Integrated `api.py:77` skips `load_fixtures` and every operational endpoint returns 503; new test makes fixture loading fail if called. Source inspection finds no target/Warden HTTP client. This is not independent network containment proof (D07). |
+| Positive and negative tests | PARTIAL | New actual-ASGI tests cover full reviewed fixture, subset degradation to unknown, revision mismatch, persisted snapshot and no integrated fixture loading; prior tests cover classification and missing review evidence. Genuine integrated authorization/observation examples do not exist. |
+
+No authorization, delegation or dispatch gate changed. Owner decisions D01,
+D05 and D07 and an independent containment review remain required. The original
+V4 package text is not present in this checkout; this review uses issue #5,
+the available V4 integration requests, decision register and handoffs.
+Focused results: Discovery suite 11 passed; integration suite 55 passed before
+the final additional Verification DTO assertion, then all four focused
+Discovery compatibility tests passed with that assertion. Candidate export
+drift, Ruff and formatting checks passed. These are synthetic local tests.
+
 ## Discovery delivery update
 
 Mayank's `integration/discovery` commit `275222de8f352c5a341bf7a67df61f3696432365`

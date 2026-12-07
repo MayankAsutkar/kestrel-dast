@@ -9,7 +9,7 @@ decision state: [DECISIONS.md](DECISIONS.md). Contract review candidate:
 | Gate | Required evidence | Current state |
 |---|---|---|
 | D01–D07 | Affected owners approve identity, limits, binding, receipts, evidence, Product and topology decisions; independent reviewer approves safety-critical decisions | PENDING |
-| Discovery | Mayank's authenticated run/target-scoped Warden observation and deployment-event implementation; positive, negative and revision examples | Offline inventory commit `275222d` merged; integrated implementation and examples still missing |
+| Discovery | Mayank's authenticated run/target-scoped Warden observation and deployment-event implementation; positive, negative and revision examples | Offline inventory commit `275222d` merged and its actual fixture API/Controller DTO reviewed; integrated authentication, Warden mediation, event ingestion and live examples remain missing. See Discovery matrix in `FINAL_V4_AUDIT.md` |
 | Contract | Ratified version negotiation, actual cross-service producer/consumer validation, digest canonicalization, scope and evidence provenance | REVIEW_CANDIDATE, not active |
 | Runtime | Five actual images, deny-all startup, authenticated health, persistence, restart and dependency-failure behavior | PARTIAL: operator report `PASS_DENY_ALL_PREFLIGHT` at 2026-12-07 08:07:36 UTC predates the Discovery merge; [runtime evidence](evidence/operator-deny-all-runtime.json). Rebuild/retest updated Discovery; persistence, restart and broader failure handling remain unverified |
 | Product | Connected TLS browser, role denials, readiness, event, inventory, finding, audit, approval, usage, pagination and report flows | Prior owner standalone evidence; joint browser NOT RUN |

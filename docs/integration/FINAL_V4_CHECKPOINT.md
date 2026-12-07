@@ -209,3 +209,18 @@ candidate-schema drift check passed on the merged tree. The prior successful
 Docker preflight predates this code merge; it must not be presented as testing
 the new image. Two additional offline inventory/Product compatibility tests
 passed. Dispatch remains disabled.
+
+## Discovery issue #5 focused review
+
+Re-read GitHub issue #5 and reviewed merged `275222d`. The reviewed fixture
+inventory path is locally functional; integrated service authentication,
+Warden observations and authenticated deployment events are missing. Added
+actual-ASGI regression coverage for Controller alias adaptation, fixture
+evidence refs, persisted snapshot/revision binding, conservative subset
+classification and rejection of wrong revisions; integrated mode is verified
+not to load fixture corpora and remains unready. See the ten-row matrix in
+`FINAL_V4_AUDIT.md`. No owner approvals or dispatch-gate changes were made.
+Discovery: 11 passed. Integration: 55 passed before a final Verification DTO
+assertion; the four focused Discovery tests passed afterward. Contract export
+drift, lint and formatting checks passed. The fixture graph has no reviewed
+capability references, so DTO decoding is not an integrated plan approval.
