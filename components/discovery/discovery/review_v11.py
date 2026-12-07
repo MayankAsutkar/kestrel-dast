@@ -215,6 +215,7 @@ class CandidateDiscovery:
         target_ref: str,
         snapshot_ref: str,
         previous_snapshot_ref: str | None,
+        previous_run_id: str | None = None,
     ) -> dict:
         current = self.snapshot(
             bearer, run_id=run_id, target_ref=target_ref, snapshot_ref=snapshot_ref
@@ -223,7 +224,7 @@ class CandidateDiscovery:
         if previous_snapshot_ref is not None:
             previous = self.snapshot(
                 bearer,
-                run_id=run_id,
+                run_id=previous_run_id or run_id,
                 target_ref=target_ref,
                 snapshot_ref=previous_snapshot_ref,
             )
@@ -232,6 +233,17 @@ class CandidateDiscovery:
                 and previous_snapshot_ref != snapshot_ref
             ):
                 raise ValueError("ambiguous same-revision history")
+            context = self._context(run_id, target_ref)
+            with sqlite3.connect(self.database) as db:
+                event = db.execute(
+                    "SELECT body FROM revision_events WHERE event_id=? AND run_id=?",
+                    (context.revision_event_ref, run_id),
+                ).fetchone()
+            if (
+                event is None
+                or json.loads(event[0])["previous_revision"] != previous["revision"]
+            ):
+                raise ValueError("previous revision is not authenticated history")
         before = (
             {item["endpoint_ref"]: item for item in previous["endpoints"]}
             if previous
