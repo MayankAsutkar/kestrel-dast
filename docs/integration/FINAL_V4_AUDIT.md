@@ -1,5 +1,123 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Final Discovery delivery review
+
+Issue #5 was re-read from GitHub: open, no comments. Commit `275222d` is an
+offline fixture inventory delivery, not an integrated Discovery delivery.
+The prior `test_discovery_offline_inventory.py` and review notes were already
+committed at `e57ff44`; no tracked work was overwritten. Classifications below
+are scoped to the stated behavior, not a claim of release readiness.
+
+| Requirement | Status | Actual code and verification |
+|---|---|---|
+| Reviewed offline inventory | PASS | `discovery/inventory.py:4`, `contracts.py:86` and `catalog.py:16` classify synthetic fixtures using recorded window/review refs. `test_discovery_offline_inventory.py` checks shadow/active and missing registry evidence. This is not evidence of live review. |
+| Authenticated target/run-scoped integrated Discovery (D01) | MISSING | `api.py:77` makes integrated mode unready; no service principal authentication is implemented. No claim of an authorization-denial implementation is made. |
+| Warden-mediated observation (D05/D07) | MISSING | `api.py:163` accepts fixture refs only in standalone; there is no Warden client, observation capability or integrated producer. |
+| Immutable snapshot/revision binding | PARTIAL | `catalog.py:16` hashes target, revision, run, observations and optional inventory context; `api.py:187` stores by ref with `INSERT OR IGNORE`. New actual-ASGI test validates persisted replay and refuses fixture refs from another revision. No reviewed integrated binding exists. |
+| Observation provenance/evidence references | PARTIAL | `catalog.py:22` labels records `test_fixture`; `inventory.py:28` includes window, fixture and review refs in endpoint evidence. New test checks these refs survive the actual API and Controller DTO. Reviewed live provenance and capability semantics require D05 owner and safety approval. |
+| Authenticated deployment events | MISSING | `api.py:173` explicitly rejects live change events; `api.py:194` impact accepts fixture metadata, without service authentication. |
+| Conservative change impact | PARTIAL | `catalog.py:92` returns `partial` with prior snapshot and `unknown` without; `api.py:200` checks target/revision and event-id conflicts. Existing tests cover both. No authenticated integrated event source or complete impact proof exists. |
+| Controller–Discovery contract compatibility | PARTIAL | `controller/compatibility.py:24` maps aliases with conflict rejection; new test submits mapped request to actual Discovery ASGI and validates its output with the actual Controller DTO and Verification `PlanInput`. The graph has no reviewed capability refs and is not evidence of a usable Verification plan. Fixture transport only; integrated interoperability is absent. |
+| No unauthorized networking or integrated fixture fallback | PARTIAL | Integrated `api.py:77` skips `load_fixtures` and every operational endpoint returns 503; new test makes fixture loading fail if called. Source inspection finds no target/Warden HTTP client. This is not independent network containment proof (D07). |
+| Positive and negative tests | PARTIAL | New actual-ASGI tests cover full reviewed fixture, subset degradation to unknown, revision mismatch, persisted snapshot and no integrated fixture loading; prior tests cover classification and missing review evidence. Genuine integrated authorization/observation examples do not exist. |
+
+No authorization, delegation or dispatch gate changed. Owner decisions D01,
+D05 and D07 and an independent containment review remain required. The original
+V4 package text is not present in this checkout; this review uses issue #5,
+the available V4 integration requests, decision register and handoffs.
+Focused results: Discovery suite 11 passed; integration suite 55 passed before
+the final additional Verification DTO assertion, then all four focused
+Discovery compatibility tests passed with that assertion. Candidate export
+drift, Ruff and formatting checks passed. These are synthetic local tests.
+
+## Discovery delivery update
+
+Mayank's `integration/discovery` commit `275222de8f352c5a341bf7a67df61f3696432365`
+was merged into this integration branch. GitHub PR #15 merged it separately
+into `feature/controller`. It adds reviewed **offline fixture** inventory
+classification and capture normalization; it does not implement integrated
+Warden observation or authenticated deployment events. Integrated Discovery
+still fails closed and issue #5 remains open. Discovery's existing 11 tests and
+the merged integration suite passed; synthetic checks exercised the new
+inventory and Product DTO. The previously recorded Docker preflight used images
+built before this merge and does not validate the updated Discovery image.
+
+## Operator deny-all runtime preflight
+
+The operator's 2026-12-07 08:07:36 UTC report records
+`PASS_DENY_ALL_PREFLIGHT` for the five real services and ingress. A reviewed
+copy is [operator-deny-all-runtime.json](evidence/operator-deny-all-runtime.json).
+The original file's SHA-256 is
+`13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`; Git
+normalizes its line endings, producing committed-blob SHA-256
+`8c51f7e77e368b64b38a3ba7a991e7beac1a12cb17526e1ee0bbe3d24862a2fa`.
+The report's Compose configuration digest matches the configuration rendered
+locally; the service set and recorded network memberships match that config.
+All five report V1, unready and non-root; ingress reports localhost-only binding
+and user `101:101`. All five container health checks are `unhealthy`, consistent
+with the intended unready state. Image IDs and exact HTTP statuses are in the
+report. The operator also reports successful builds and six running containers.
+
+This is operator-provided evidence, not a signed build attestation: the report
+does not identify a source commit or independently prove image-to-source
+correspondence. Its `target_operations: 0` is set by the smoke script, not an
+independent network observation. The smoke checks configured and inspected
+topology but does not test egress or prohibited effects. Independent containment,
+owner decisions, connected browser flows, persistence/restart and the joint
+synthetic acceptance remain outstanding. Dispatch and integrated approvals stay
+disabled.
+
+## Final integration work, 2026-12-07
+
+Warden now treats HTTP transport errors during outbound operations as unknown,
+persists an uncertain receipt and denies replay after restart; unknowns also
+count toward its circuit breaker. This conservative choice may require operator
+reconciliation even if a request never reached the target. Warden regression:
+95 passed, two Linux namespace skips. This does not ratify D04 or establish
+independent safety acceptance.
+
+Fresh deny-all `integration/setup.py` credentials use Warden's integrated
+`controller` and `verifier` roles and Verification's target/run-scoped token
+configuration, each with empty scopes. Previously generated files are not
+overwritten or migrated. A regression validates the actual principal parsers.
+Preflight smoke now rejects Product reporting ready while dispatch is gated;
+`probe.py` rejects missing or conflicting readiness data instead of silently
+converting a successful malformed response to unready. Integration tests:
+24 passed, including actual DTO/candidate, readiness and setup checks. The Option B schema
+has a separate unratified manifest, a proposed full VerifyInput data shape and
+tests using actual Warden measurement output. Runtime support, authority and
+complete wire negotiation remain pending.
+
+Product: 126 Python and 20 UI tests passed. A local actual-process integrated
+Controller/Product check observed both unready with empty scopes, and Product
+reported Controller unreachable after shutdown. Fixture Controller browser
+tests: 4 passed. Against the actual current Controller with standalone synthetic
+peers, Product's API script passed 20/20 checks and its browser script passed
+18/18 over loopback HTTP. These are not combined Docker, TLS, mobile or
+independent acceptance.
+Docker configuration passes but access to the engine/buildx remains denied
+inside this sandbox. `RELEASE_ACCEPTANCE.md` and `RUNBOOK.md` record remaining
+gates and exact operator commands. All issue closure recommendations stay open.
+
+## Joint-merge update
+
+Warden `b66e343` and Verification `e4e5ed7` are present in the integration
+branch through `e535924` and `e4bccae`; prior local test pacing is preserved.
+On this merged tree, Warden 94 passed / 2 Linux skips, Verification 149 passed,
+Controller 76 passed / 7 subtests, Discovery 11 passed, Product 126 passed,
+integration 18 passed and benchmark 4 passed. These are local component and
+fixture tests, not a joint deployment or safety acceptance. Warden's owner
+change adds request correlation, strict JSON/body handling and idempotency
+hardening; Verification adds integrated evidence-loader and fail-closed tests.
+
+The offline Option B candidate is in `contracts/v1_1_option_b.candidate.schema.json`
+and `contracts/v1_1_option_b.REVIEW.md`. It separates the existing planning
+digest from Warden's authorization digest, and explicitly leaves provenance,
+scope, evidence truth and all runtime gates for joint review. The real V1
+consumer rejects the proposed extra field, so version negotiation is required.
+No owner or independent reviewer has approved the candidate. Docker access is
+still denied in this environment; final topology containment remains untested.
+
 ## Remaining-blocker review, 2026-12-07
 
 The revision test failure was a test pacing defect, not a shared test database:
@@ -56,7 +174,7 @@ when checked. `FINAL_V4_CHECKPOINT.md` records execution restrictions.
 | #6 compatible evidence, legitimate/inconclusive, fresh retest, unsupported-schema rejection | PARTIALLY_IMPLEMENTED | Verification tests cover fixture proofs and rejections; 134 passed | Actual Warden ownership producer does not exist; jointly review live examples and retest |
 | #7 scoped principals and independently resolved immutable limits matching references, expiry and caps | PARTIALLY_IMPLEMENTED | `components/warden/warden/auth.py`, `limits.py`, `service.py`; `tests/policy/test_v4_hardening.py` | Prem/Ojayit + independent reviewer must verify shared resolution and cross-service binding |
 | #7 canonical binding and authenticated reviewer delegation | OWNER_DECISION_REQUIRED | Warden `policy.py`, `approvals.py`; relay disabled; Controller integrated approval disabled | Agree authenticated delegation; never trust caller-asserted reviewer |
-| #7 durable receipts, uncertain reconciliation, correlation and no automatic retry | PARTIALLY_IMPLEMENTED | Warden `service.py`, `gateway.py`, `storage.py`; Controller `peers.py`; see Warden decision D04 | Ratify endpoints and reconciliation; post-send transport errors currently not always classified uncertain |
+| #7 durable receipts, uncertain reconciliation, correlation and no automatic retry | PARTIALLY_IMPLEMENTED | Warden `service.py`, `gateway.py`, `storage.py`; Controller `peers.py`; transport errors now become uncertain and block replay | Ratify cross-service receipt endpoints and reconciliation; independent review required |
 | #7 reviewed observation outputs and structured measurements | OWNER_DECISION_REQUIRED | Singular wire shape implemented; ownership semantics still incompatible; Verification rejects unsupported schema | D05 review by backend owners and independent reviewer |
 | #7 isolated synthetic lab, separate observer, capabilities, controlled revisions, reset and prohibited effects | PARTIALLY_IMPLEMENTED | `components/warden/docs/lab-scope-register.md`, `lab/app.py`, isolation tests and historical namespace evidence | Final Compose topology and independent review not performed; revision test now paces reads within the unchanged rate limit |
 | #7 authorize/halt immutable idempotency, duplicate JSON rejection, bounded streaming | IMPLEMENTED_BUT_UNVERIFIED | `components/warden/warden/api.py`, `service.py`, `tests/policy/test_v4_hardening.py` | Complete final topology and independent safety assessment; no authority on replay |
@@ -85,7 +203,7 @@ Discovery remains standalone-only at `discovery/api.py:77`; its 11 local tests p
 The merged Warden now emits the singular `measurement` envelope. Its `http-observation.v1` still lacks the ownership controls and corroboration required by Verification; the latter must reject it as unsupported. Verification's 134 local tests passed. Please jointly review a versioned ownership capability/schema and canonical binding with Ojayit and Prem, then supply actual producer examples and fresh retest evidence. Keep integrated policy disabled and this issue open.
 
 ### #7
-Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. A post-send transport error can be classified as error rather than uncertain. The lab revision test now paces the sixth read to honor the unchanged five-per-second limit; 87 Warden tests pass and two Linux tests are skipped on Windows. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
+Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. HTTP transport failures now produce uncertain receipts that block replay, including across restart; Warden's current suite reports 95 passed and two Linux tests skipped. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
 
 ### #8
 Product now propagates Controller readiness. Product's 126 Python tests and 20 UI tests passed locally; the owner handoff records real Controller testing in standalone mode with synthetic peers, not joint deployment. Docker access prevented a fresh combined check. Please review D06 and provide joint TLS browser/report, pagination, role-denial and unavailable-dependency evidence. Keep this issue open.

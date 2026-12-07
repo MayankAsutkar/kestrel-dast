@@ -1,0 +1,16 @@
+{
+  "status": "REVIEW_CANDIDATE",
+  "ratified": false,
+  "active": false,
+  "scope": "VerifyInput data and ownership measurement only; no proof validation or complete wire protocol",
+  "schema_sha256": "02df5ac8d8b2ef66f158b0c4cfd3f0f1e442d5f9488da92f25dd9fc8e9df72ea",
+  "baseline_contract_manifest": "manifest.json",
+  "required_approvals": [
+    "Prem",
+    "Yasharth",
+    "Ojayit",
+    "Mayank",
+    "independent safety reviewer"
+  ],
+  "hash_basis": "UTF-8 JSON sorted keys, no insignificant whitespace"
+}

@@ -87,7 +87,11 @@ class Dispatcher:
                 "ORDER BY id DESC LIMIT ?",
                 (target_ref, h.window),
             ).fetchall()
-            bad = [r for r in recent if r["result_class"] in ("server_error", "timeout", "error")]
+            bad = [
+                r
+                for r in recent
+                if r["result_class"] in ("server_error", "timeout", "error", "unknown")
+            ]
             if len(bad) >= h.failure_threshold and bad[0]["ended_ms"] is not None:
                 if t - bad[0]["ended_ms"] < h.cooldown_seconds * 1000:
                     return Reservation(False, "denied", "circuit_open")

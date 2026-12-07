@@ -117,4 +117,6 @@ class Gateway:
         except httpx.TimeoutException as exc:
             raise GatewayError("timeout", "timeout") from exc
         except httpx.HTTPError as exc:
-            raise GatewayError("transport_error", "error") from exc
+            # The request may have reached the target before the connection failed.
+            # Without authoritative evidence of no effect, prohibit replay.
+            raise GatewayError("transport_error", "unknown") from exc

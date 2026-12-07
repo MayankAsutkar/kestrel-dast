@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:kestrel:review-candidate:v1.1:option-b",
+  "title": "Unratified Option B extension fragments",
+  "description": "Offline review only. Not an authorization, evidence validation, or complete V1.1 wire schema.",
+  "$defs": {
+    "ref": {"type": "string", "minLength": 1, "maxLength": 200, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"},
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "stamp": {"type": "string", "format": "date-time", "pattern": "Z$"},
+    "verify_extension": {
+      "description": "Optional Option B member on V1 VerifyInput, absent for legacy callers; required by any future approved live path.",
+      "type": "object", "additionalProperties": false,
+      "properties": {"authorization_digest": {"$ref": "#/$defs/digest"}}
+    },
+    "test_plan": {
+      "description": "Verification V1 TestPlan shape. Runtime UTC validation remains mandatory.",
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_version", "plan_id", "target_ref", "snapshot_ref", "policy_ref", "invariant_ref", "capability_ref", "fixture_ref", "oracle_ref", "limits_ref", "expires_at", "evidence_requirements_ref"],
+      "properties": {
+        "schema_version": {"const": "1.0"},
+        "plan_id": {"$ref": "#/$defs/ref"}, "target_ref": {"$ref": "#/$defs/ref"},
+        "snapshot_ref": {"$ref": "#/$defs/ref"}, "policy_ref": {"$ref": "#/$defs/ref"},
+        "invariant_ref": {"$ref": "#/$defs/ref"}, "capability_ref": {"$ref": "#/$defs/ref"},
+        "fixture_ref": {"$ref": "#/$defs/ref"}, "oracle_ref": {"$ref": "#/$defs/ref"},
+        "limits_ref": {"$ref": "#/$defs/ref"}, "expires_at": {"type": "string"},
+        "evidence_requirements_ref": {"$ref": "#/$defs/ref"}
+      }
+    },
+    "verify_input_v11": {
+      "description": "Proposed full VerifyInput data shape; authorization_digest stays optional only for V1 compatibility and must be required by any future approved live profile.",
+      "type": "object", "additionalProperties": false,
+      "required": ["run_id", "test_plan", "evidence_refs", "revision"],
+      "properties": {
+        "run_id": {"$ref": "#/$defs/ref"}, "test_plan": {"$ref": "#/$defs/test_plan"},
+        "evidence_refs": {"type": "array", "maxItems": 20, "items": {"$ref": "#/$defs/ref"}},
+        "revision": {"$ref": "#/$defs/ref"}, "authorization_digest": {"$ref": "#/$defs/digest"}
+      }
+    },
+    "ownership_measurement": {
+      "description": "Proposed Warden-origin measurement; shape validation alone cannot establish provenance or a verdict.",
+      "type": "object", "additionalProperties": false,
+      "required": ["schema_ref", "resource_ref", "identity_ref", "snapshot_ref", "authorization_digest", "positive_control_passed", "negative_control_passed", "authentication_valid", "observation_complete", "primary_source_ref", "primary_observed_at", "observed_access", "readback_source_ref", "readback_observed_at", "readback_access"],
+      "properties": {
+        "schema_ref": {"const": "ownership-corroborated.v1"},
+        "resource_ref": {"$ref": "#/$defs/ref"}, "identity_ref": {"$ref": "#/$defs/ref"}, "snapshot_ref": {"$ref": "#/$defs/ref"},
+        "authorization_digest": {"$ref": "#/$defs/digest"},
+        "positive_control_passed": {"type": "boolean"}, "negative_control_passed": {"type": "boolean"}, "authentication_valid": {"type": "boolean"}, "observation_complete": {"type": "boolean"},
+        "primary_source_ref": {"$ref": "#/$defs/ref"}, "primary_observed_at": {"$ref": "#/$defs/stamp"}, "observed_access": {"type": ["boolean", "null"]},
+        "readback_source_ref": {"$ref": "#/$defs/ref"}, "readback_observed_at": {"$ref": "#/$defs/stamp"}, "readback_access": {"type": ["boolean", "null"]}
+      }
+    }
+  }
+}

@@ -100,15 +100,14 @@ No trust change in this document is active until an independent security reviewe
 * Tests: `test_uncertain_outcome_is_listed_blocks_replay_and_needs_operator_reconcile`,
   `test_confirmed_effect_keeps_replay_blocked`,
   `test_restart_marks_in_flight_uncertain_and_blocks_replay`, `test_receipts_are_scoped_to_the_callers_target`.
-* **Request to Prem:** the Controller's Warden route allow-list does not include these routes;
-  add `receipts` (GET) if the Controller should surface uncertain operations. Replay of an
-  uncertain `execute` must stay disabled in the Controller (it already marks Warden execute as
-  `uncertain`).
-* **Known gaps (honest):** (1) a transport error *after* the request was sent (e.g. connection
-  reset mid-response) is classed `error`, not uncertain, so it does not block replay; harmless for
-  GET-only capabilities, **must be tightened before any mutating capability exists**. (2) For
-  `observe`, the operation key is the synthetic `obs-<run>-<capability>` id, so one interrupted
-  observation blocks that capability for that run until reconciled.
+* Controller's peer transport allows the scoped receipt-list GET; it does not expose a public
+  receipt projection or reconciliation endpoint. The integrated recovery protocol is unratified.
+* HTTP transport errors during the gateway request are now classified as `unknown`: the
+  target may have received the request, so the receipt blocks replay. A local simulated
+  post-send read failure verifies the block survives restart. The conservative classification
+  can also block a request that never arrived. This is not independent safety acceptance.
+* **Known gap:** for `observe`, the operation key is the synthetic `obs-<run>-<capability>` id,
+  so one interrupted observation blocks that capability for that run until reconciled.
 * Known cost: a plan that timed out is blocked until an operator reconciles it, even though the
   current capabilities are GET-only. Deliberate (the rule must hold when mutating capabilities
   exist).

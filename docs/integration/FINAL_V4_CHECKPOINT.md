@@ -96,3 +96,131 @@ risks. Controller suite: 76 passed and 7 subtests passed; integration suite:
 again failed to write `.git/FETCH_HEAD`; the GitHub API lists
 no `integration/discovery`. Docker daemon access remains denied; no new build,
 deployment or independent containment verification was possible.
+
+## Joint candidate after teammate merges
+
+HEAD `e4bccaebeb4fe8048dfcf23a19bcb5ce4be70f80` contains Warden
+`b66e3431515ef8b8897e3ab9c4da2539cd298962` via merge `e535924` and
+Verification `e4e5ed74d62bd26c9b27d8bee77c006ff4994541` via merge `e4bccae`.
+The prior Warden timing fix and read-only receipt route are retained. The
+merges were performed externally after an attempted local merge failed to lock
+`ORIG_HEAD`. API branch listing still has no `integration/discovery`.
+
+On the merged code: Controller 76 passed plus 7 subtests; Warden 94 passed,
+2 Linux namespace skips; Verification 149 passed; Discovery 11 passed; Product
+126 passed; integration 18 passed including four candidate tests; benchmark
+4 passed. Component suites are separate local tests, not combined deployment
+acceptance. Verification ran with the documented lock in a local Python 3.14
+environment. Docker daemon named-pipe access remains denied inside this session;
+Compose configuration validated but build failed on the Docker buildx lock.
+No new runtime, Product connectivity or containment checks were possible.
+
+`contracts/v1_1_option_b.candidate.schema.json` and `v1_1_option_b.REVIEW.md`
+are offline review fragments, not a complete or ratified V1.1 protocol. Tests
+exercise schema shapes and the actual V1 consumer's rejection of the additional
+member. Runtime gates and existing contracts remain unchanged. D01–D07 owner
+decisions and independent containment acceptance remain outstanding.
+
+## Master integration work
+
+Fresh deny-all setup now generates scoped Verification credentials and Warden
+controller/verifier roles with empty targets; existing files are untouched.
+Warden treats ambiguous HTTP transport errors as unknown and prevents replay
+after restart. Full Warden suite: 95 passed, two Linux namespace skips.
+Integration suite: 24 passed. Candidate schema/manifest remain inactive and
+unratified. Product 126 Python + 20 Node tests and 4 fixture-browser tests
+passed; actual local Controller/Product processes correctly showed unready and
+dependency unavailability, without target traffic. Docker engine and buildx
+access remain denied in this sandbox; see RUNBOOK for operator commands. Full
+end-to-end, Product combined browser and independent containment remain blocked.
+The actual Controller standalone synthetic-peer Product API and browser scripts
+passed 20/20 and 18/18, respectively, over loopback HTTP; this is not the
+integrated TLS deployment. Product test-generated screenshots were restored.
+
+## Operator Docker preflight and health-probe correction
+
+The operator reports that at source checkpoint `360f9d0` all five images built,
+Compose configuration validated, and all six containers started in normal
+PowerShell. Observed health HTTP statuses: Controller 200, Discovery 503,
+Verification 200, Warden 503, Product 200. The smoke test did **not** pass:
+the Warden probe rejected its 503 data envelope as a missing error envelope.
+
+Warden's actual health endpoint returns a V1 data envelope with
+`readiness=false` and HTTP 503 when unready; Discovery instead returns a 503
+`dependency_unavailable` error envelope. The probe now explicitly validates
+both shapes, rejects other errors and contradictory or malformed readiness,
+and smoke rejects unexpectedly ready services. Focused tests use the actual
+Warden and Discovery ASGI health producers. The Docker daemon is inaccessible
+inside this sandbox, so the corrected real-container smoke has not been rerun.
+The operator-reported container start does not establish independent isolation.
+Focused verification: 17 probe/smoke tests passed, two Warden health-contract
+tests passed, and one integrated Discovery health test passed; Ruff and format
+checks passed. These are not a replacement for the operator's container rerun.
+
+An earlier Nginx read-only filesystem error was not provided in current logs
+and could not be inspected here. Current `integration/nginx.conf` directs PID
+and temporary paths to `/tmp`, and Compose supplies `/tmp` tmpfs; the reported
+current failure is the Warden probe exception. Check timestamped operator-side
+ingress logs if a current Nginx failure appears; do not infer its absence from
+historical logs or from this source inspection.
+
+## Operator Product health response
+
+The operator reports that all six containers remain running and Nginx ingress
+is healthy. The smoke test progressed to Product and failed because Product's
+successful V1 envelope includes `meta` alongside `data`. The actual Product
+producer emits precisely `mode` and `data_origin` in this metadata. The probe
+now accepts that shape only for Product, requires the integrated mode and its
+matching origin label, and continues to reject extra or malformed envelopes,
+duplicates, conflicting readiness and unauthenticated Verification responses.
+Verification retains its existing scoped credential in the probe request.
+
+Focused regression: 31 tests passed, including health responses produced by
+all five actual service apps, a scoped Verification authentication check and
+negative metadata/envelope/readiness checks. Ruff and formatting passed.
+These in-process tests are not a successful Docker smoke: the operator must rerun
+the bind-mounted probe and smoke script before the runtime result can be claimed.
+
+## Operator runtime preflight passed
+
+The operator subsequently supplied `.audit-tmp/operator-deny-all-runtime.json`,
+recorded at 2026-12-07 08:07:36 UTC and reporting `PASS_DENY_ALL_PREFLIGHT`.
+A reviewed copy is `docs/integration/evidence/operator-deny-all-runtime.json`.
+Original file SHA-256: `13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`;
+committed blob SHA-256 after Git line-ending normalization:
+`8c51f7e77e368b64b38a3ba7a991e7beac1a12cb17526e1ee0bbe3d24862a2fa`.
+The current rendered Compose configuration digest and recorded service/network
+sets match; each of the five services reports V1 unready and a non-root UID.
+Ingress reports localhost-only bindings. The report lists the service image IDs
+but does not attest their source commit. `target_operations: 0` is a smoke-script
+field, not an independent traffic observation. This preflight does not prove
+egress/effect containment, persistence, restart or independent safety review.
+D01–D07 approvals and activation blockers remain unchanged.
+
+## Discovery delivery
+
+Mayank published `integration/discovery` at
+`275222de8f352c5a341bf7a67df61f3696432365` (PR #15 merged to
+`feature/controller`). It was reviewed and merged locally into the integration
+branch at `c67e9b4dab855ed5224a4c860c5de9211684b879`. This is offline synthetic
+inventory work, not the missing integrated Warden-mediated Discovery service;
+issue #5 remains open. Discovery's existing 11 tests, the integration suite and
+candidate-schema drift check passed on the merged tree. The prior successful
+Docker preflight predates this code merge; it must not be presented as testing
+the new image. Two additional offline inventory/Product compatibility tests
+passed. Dispatch remains disabled.
+
+## Discovery issue #5 focused review
+
+Re-read GitHub issue #5 and reviewed merged `275222d`. The reviewed fixture
+inventory path is locally functional; integrated service authentication,
+Warden observations and authenticated deployment events are missing. Added
+actual-ASGI regression coverage for Controller alias adaptation, fixture
+evidence refs, persisted snapshot/revision binding, conservative subset
+classification and rejection of wrong revisions; integrated mode is verified
+not to load fixture corpora and remains unready. See the ten-row matrix in
+`FINAL_V4_AUDIT.md`. No owner approvals or dispatch-gate changes were made.
+Discovery: 11 passed. Integration: 55 passed before a final Verification DTO
+assertion; the four focused Discovery tests passed afterward. Contract export
+drift, lint and formatting checks passed. The fixture graph has no reviewed
+capability references, so DTO decoding is not an integrated plan approval.

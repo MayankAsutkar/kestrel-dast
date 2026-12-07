@@ -39,6 +39,15 @@ def main():
         "discovery": {"KESTREL_SERVICE_TOKEN": discovery},
         "verification": {
             "KESTREL_SERVICE_TOKEN": verification,
+            "KESTREL_SERVICE_TOKENS": json.dumps(
+                {
+                    verification: {
+                        "principal_id": "controller",
+                        "targets": [],
+                        "runs": [],
+                    }
+                }
+            ),
             "KESTREL_WARDEN_TOKEN": verifier_warden,
         },
         "warden": {"KESTREL_WARDEN_ANCHOR_KEY": secrets.token_hex(32)},
@@ -52,8 +61,8 @@ def main():
                     "token_sha256": hashlib.sha256(token.encode()).hexdigest(),
                 }
                 for name, token, roles in (
-                    ("controller", warden, ["service"]),
-                    ("verification", verifier_warden, ["viewer"]),
+                    ("controller", warden, ["controller"]),
+                    ("verification", verifier_warden, ["verifier"]),
                 )
             ]
         },

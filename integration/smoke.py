@@ -14,6 +14,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVICES = {"controller", "discovery", "verification", "warden", "product"}
 
 
+def require_unready(service, result):
+    if result.get("ready") is not False:
+        raise ValueError(f"{service}: unreviewed service unexpectedly ready or invalid")
+
+
 def command(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True, timeout=45).strip()
 
@@ -61,12 +66,7 @@ def main():
         )
         assert result["uid"] != 0
         assert result["schema_version"] == "1.0"
-        if service != "product":
-            assert result["ready"] is False, "Unreviewed service unexpectedly ready"
-        elif result["ready"] is True:
-            result["known_mismatch"] = (
-                "D06: Product readiness ignores Controller ready=false"
-            )
+        require_unready(service, result)
         report["services"][service] = {
             **result,
             "networks": networks,

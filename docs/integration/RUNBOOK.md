@@ -4,7 +4,7 @@ This branch runs the five actual component services in a **deny-all integration 
 
 ## Prerequisites and first start
 
-Use the repository root on `integration/core`, Python with the controller dependencies installed, Docker Engine and Compose. The checked local environment used Python 3.11.9 for V4 acceptance and Docker Engine 29.8.2 / Compose 5.6.0. The existing controller lock is in `components/controller/`.
+Use the repository root on `feature/integration-v1`, Python with the controller dependencies installed, Docker Engine and Compose. The checked local environment used Python 3.11.9 for V4 acceptance and Docker Engine 29.8.2 / Compose 5.6.0. The existing controller lock is in `components/controller/`.
 
 ```powershell
 python integration/setup.py
@@ -19,9 +19,31 @@ python integration/smoke.py --output components/controller/evidence/v4-runtime.j
 
 The Controller, Discovery, Verification, Warden and Product each run their actual source and have separate durable storage where applicable. The service and product networks are internal. Only Warden joins the reserved internal `target_zone`; no lab target is attached. The ingress bridge reaches only Controller and Product. All service containers run without root, privileged mode or a Docker socket, with read-only root filesystems and dropped capabilities. The local smoke script checks configured topology and actual container state, not independent egress containment.
 
-Expect Controller, Discovery, Verification and Warden to be unready until owners resolve D01–D07. Product currently returns `ready=true` when Controller returns `ready=false`; its Compose health check detects this upstream mismatch and reports unhealthy. This is tracked in [Tanishka's request](REQUEST_TANISHKA.md). An unhealthy preflight is intentional and must never be interpreted as permission to remove the controller gate.
+Expect Controller, Discovery, Verification, Warden and Product to be unready until owners resolve D01–D07. Product now propagates Controller readiness; the smoke check fails if any service reports ready in this deny-all preflight. An unhealthy preflight is intentional and must never be interpreted as permission to remove the controller gate. Existing local secret files are not migrated by `setup.py`: inspect their roles and scopes privately and reprovision through an operator-controlled process if they use legacy credentials; never overwrite existing credentials or state automatically.
 
 ## Local acceptance and inspection
+
+If the Codex process cannot access Docker but the operator's PowerShell can,
+run the following from the repository root in that operator session. Use only
+the root `compose.yaml` (no target or lab overlay). The setup/TLS commands
+are needed only when their respective files do not already exist; both refuse
+to overwrite existing material. Inspect existing files and scopes privately,
+without printing credentials. Do not reset volumes or enroll a target.
+
+```powershell
+Set-Location 'D:\TBO\Prem-Workspace-20261204-194823\Kestrel'
+docker version
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml build
+docker compose -f compose.yaml up -d
+docker compose -f compose.yaml ps -a
+python integration/smoke.py --output .audit-tmp/operator-deny-all-runtime.json
+```
+
+If `.integration-local` has not been provisioned, first run `python
+integration/setup.py` and `python integration/tls.py` once. Stop and report any
+error; never change the readiness or authorization gates to make a preflight
+pass. The output is local runtime evidence, not independent containment proof.
 
 ```powershell
 .\components\controller\.venv\Scripts\python.exe integration/check.py
