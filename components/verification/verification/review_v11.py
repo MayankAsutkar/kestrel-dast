@@ -64,7 +64,16 @@ class ReviewEvidence(Strict):
     measurement: ReviewOwnershipMeasurement
 
 
-def validate_candidate_evidence(value, *, expected, now):
+class SyntheticReviewEvidenceRecord(ReviewEvidenceRecord):
+    source: Literal["test_fixture"]
+
+
+class SyntheticReviewEvidence(Strict):
+    record: SyntheticReviewEvidenceRecord
+    measurement: ReviewOwnershipMeasurement
+
+
+def validate_candidate_evidence(value, *, expected, now, synthetic_only=False):
     """Offline binding validator. Expected values must come from reviewed state.
 
     This returns evidence eligibility, never a vulnerability verdict. It is not
@@ -74,7 +83,9 @@ def validate_candidate_evidence(value, *, expected, now):
     import json
     from datetime import datetime
 
-    evidence = ReviewEvidence.model_validate(value)
+    evidence = (
+        SyntheticReviewEvidence if synthetic_only else ReviewEvidence
+    ).model_validate(value)
     record, measurement = evidence.record, evidence.measurement
     for name in ("run_id", "target_ref", "revision", "plan_id", "oracle_ref"):
         if getattr(record, name) != expected[name]:
