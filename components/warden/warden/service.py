@@ -154,9 +154,9 @@ class WardenService:
             c.execute(
                 "UPDATE idempotency SET state='done', status_code=502, response_json=? "
                 "WHERE state='pending'",
-                (
-                    '{"status":"failed","reason_code":"interrupted_outcome_unknown",'
-                    '"evidence_refs":[],"audit_refs":[]}',
+                (  # a full error ENVELOPE (request_id is rewritten on replay)
+                    '{"schema_version":"1.0","request_id":"","error":{"code":"FAILED",'
+                    '"message":"interrupted_outcome_unknown; audit_refs=","retryable":false}}',
                 ),
             )
         try:

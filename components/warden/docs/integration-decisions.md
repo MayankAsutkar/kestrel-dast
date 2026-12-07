@@ -9,6 +9,30 @@ against strict mirrors of the peers' parsers (`tests/contract/peer_mirrors.py`),
 No trust change in this document is active until an independent security reviewer has signed it
 (none has; see `evidence/handoff.md`). Where a feature widens trust it is **off by default**.
 
+## Response to issue #7 (Prem's request list)
+
+| Issue #7 item | Status | Where |
+|---|---|---|
+| D01/D02 scoped principals, immutable limits with revision/expiry/caps | done (Warden side). Limits are resolved from the pinned policy bundle; Controller `limits_ref` must equal a Warden limits ref (`lim-lab` in the lab) | D01, D02 |
+| D03 canonical binding, reviewer delegation, Controller cannot assert reviewer | binding done; relay by reviewer's **own credential** implemented, off by default; Controller still 503s (their side) | D03 |
+| D04 uncertain receipts; startup stub was not an envelope; replayed envelopes carried old request IDs | **fixed (W-D11)**: startup stub is now a full error envelope; every replay rewrites `request_id` to the current call; request id = envelope `request_id`, else `X-Request-ID`, echoed even on 400/401/413; receipts + operator reconcile | D04, W-D11 |
+| D05 `record+measurements` vs `record+measurement` — "review, don't just rename" | reviewed: shape renamed **and** field-by-field compared. Verification's `OwnershipMeasurement` needs controls/auth/two-source fields that `http-observation.v1` does not and cannot carry. Result: Verification safely classes it *unsupported*. Real proof needs the ownership schema (Yasharth + Ojayit) | D05 |
+| D07 owned lab overlay with exact scope, denied effects, observer, capabilities, fresh revisions, reset | done: `docs/lab-scope-register.md`, lab `/__lab/patch`, `/__lab/reset`, ledgers, source-IP observer; Linux namespace evidence. Compose still unverified | D07 |
+| `/authorize` and `/halt` immutable idempotency; duplicate JSON fields; body streaming bounds | **fixed (W-D11)**, below | W-D11 |
+
+## W-D11 request integrity — IMPLEMENTED
+
+* `/authorize`, `/halt`, receipt reconcile now bind the `Idempotency-Key` to the first request body:
+  same key + different body → `409 IDEMPOTENCY_CONFLICT`. A replay with the same body is **always
+  re-evaluated, never answered from cache**, so a replayed authorize can never turn into authority
+  (tested: allowed → run halted → replay returns `halted`, new `decision_id`). Halt is naturally
+  idempotent (same `halt_ref`). `execute`/`observe`/approval decisions keep cached replay
+  (`request_id` rewritten) and never re-dispatch.
+* POST bodies are read as a **stream** and aborted at 64 KiB (declared `Content-Length` over the
+  limit rejected first); duplicate JSON keys (top level or nested) and `NaN`/`Infinity` → `400`.
+* Tests: `tests/contract/test_request_integrity.py` (7).
+* Not covered: HTTP/2, slow-loris style timeouts (left to the ASGI server / proxy).
+
 ## D01 service identity and scoped credentials — IMPLEMENTED (Warden side)
 
 * Original: one `service` role for every peer (authorize, execute, observe, halt, read all).

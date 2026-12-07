@@ -52,13 +52,13 @@ stub hit counter, the mock ledgers. Re-run: `bash scripts/netns/setup_deps.sh` o
 ## Commands and results
 
 ```
-Windows host:  python -m pytest              -> 89 collected: 87 passed, 2 skipped (Linux-only), exit 0
+Windows host:  python -m pytest              -> 96 collected: 94 passed, 2 skipped (Linux-only), exit 0
 WSL2 Linux:    pytest tests/isolation/test_netns_topology.py -> 2 passed (real namespaces)
                bash scripts/netns/run_isolation.sh   -> ALL PASSED (13/13 checks), exit 0
                KESTREL_NETNS_NEGATIVE_CONTROL=1 ...  -> FAILED as intended (O-T01 + forwarding), exit 1
 python -m ruff check . -> All checks passed;  python -m ruff format --check . -> clean
 ```
-Baseline before V4: 70 tests. V4 added 19 (5 peer-contract, 10 hardening, 2 lab-revision, 2 Linux-only).
+Baseline before V4: 70 tests. V4 added 26 (5 peer-contract, 7 request-integrity, 10 hardening, 2 lab-revision, 2 Linux-only).
 `evidence/demo-output.txt` and the "mutation spot-check" below are V3-era and were **not** redone.
 
 Mutation spot-check (done by hand, mutated line then restored): removing redirect-refusal,

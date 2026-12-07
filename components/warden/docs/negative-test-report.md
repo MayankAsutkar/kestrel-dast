@@ -26,6 +26,9 @@ in-process ASGI transport; the Linux namespace run uses real sockets. Results ar
 | Audit | audit store unavailable | `test_ot08_audit_unavailable_*` | denied and latched fail-closed |
 | Secrets/PII | canary scan of DB, WAL, anchor, logs, responses | `test_ot10_*` | none found |
 | Input | bad envelope/version/types, oversize body, unknown fields, both `plan` and `test_plan` | `test_envelope_validation_*`, `test_controller_plan_field_spelling_*` | 400/413/409, no side effects |
+| Idempotency | key reused with a different body (authorize/halt/execute); replayed authorize after halt; replay after crash | `test_authorize_key_is_immutable_*`, `test_halt_key_is_immutable_*`, `test_interrupted_pending_execute_*` | 409 / re-evaluated `halted` / error envelope; no re-dispatch |
+| Input | duplicate JSON keys, NaN, oversize streamed body, lying Content-Length | `test_duplicate_json_keys_*`, `test_body_size_is_bounded_*` | 400 / 413 before any action |
+| Correlation | request_id echoed on success, 400, 401, replay | `test_envelope_request_id_*`, `test_replayed_response_*` | current id always |
 | Read-only | GET routes mutate nothing | `test_get_routes_are_side_effect_free` | state unchanged |
 | Lab | secure variant, legit sharing, inconclusive, patch transition, reset, mock ledgers | `tests/isolation/test_lab_revisions.py` | expected outcomes; ledgers 0 |
 
