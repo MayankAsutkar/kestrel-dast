@@ -67,7 +67,7 @@ def load_fixtures(path):
             if row.evidence_ref in rows and rows[row.evidence_ref] != row:
                 raise ValueError("Conflicting fixture evidence reference")
             rows[row.evidence_ref] = row
-        corpora[key] = rows
+        corpora[key] = (rows, corpus.inventory_context)
     return corpora
 
 
@@ -172,14 +172,18 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES):
                 raise Problem(422, "expired", "Profile or request deadline has expired")
             if payload.event:
                 raise Problem(422, "unsupported", "Live change events are unsupported")
-            corpus = corpora.get((profile.target_ref, profile.revision), {})
+            corpus, inventory_context = corpora.get((profile.target_ref, profile.revision), ({}, None))
             selected = set(payload.approved_observation_refs)
             if not selected or not selected <= corpus.keys():
                 raise Problem(422, "insufficient_evidence", "Fixture references are missing or outside the revision")
             rows = [corpus[key] for key in sorted(selected)]
             if not {row.identity_ref for row in rows} <= set(profile.identity_refs):
                 raise Problem(403, "denied", "Fixture identity outside the profile")
-            record = build_snapshot(profile.target_ref, profile.revision, payload.run_id, rows)
+            # A caller-selected subset cannot establish absence across the reviewed window.
+            record = build_snapshot(
+                profile.target_ref, profile.revision, payload.run_id, rows,
+                inventory_context=inventory_context if selected == corpus.keys() else None,
+            )
             result = record["snapshot"]
             conn.execute("INSERT OR IGNORE INTO snapshots VALUES (?, ?)", (result["snapshot_ref"], canonical(record)))
             return snapshot(conn, result["snapshot_ref"])["snapshot"]
