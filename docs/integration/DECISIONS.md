@@ -1,5 +1,9 @@
 # Compatibility decisions and activation blockers
 
+Current owner requests and final operator evidence are consolidated in
+[FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md). D01-D07
+remain pending; Docker deny-all acceptance grants no dispatch or reviewer authority.
+
 ## Current integration addendum
 
 This register's table below describes the original baseline mismatches and

@@ -1,5 +1,45 @@
 # Joint release and synthetic acceptance checklist
 
+## Final operator evidence review - 2026-12-07
+
+Implementation checkout: `ecb4f4296d289658f5f9f0ee2da61fa6f450286a`;
+local HEAD and the existing remote-tracking integration/final ref matched.
+Operator associates the build/run with this checkout. The JSON does not record
+source SHA, dirty status or source labels, so it is not image-source attestation.
+Reviewed report: [operator-final-technical-deny-all.json](evidence/operator-final-technical-deny-all.json),
+observed 2026-12-07 14:08:49 UTC, PASS_DENY_ALL_PREFLIGHT. All five services
+report ready=false, non-root UIDs, expected network memberships and localhost
+only ingress. All backend Docker healthchecks were `starting` at capture.
+Operator confirms Engine 29.8.2 / Compose 5.6.0, combined root+candidate config
+validation, five successful image builds and six containers started/remained
+running. The focused network/browser/persistence rerun reports **3 passed,
+1 non-blocking Starlette warning in 16.72 s**. No builds/tests were repeated for
+this evidence update.
+
+Smoke's default `docker compose config` call has no explicit -f list; absent
+COMPOSE_FILE it hashes root only. Its recorded digest equals the historical
+root-only digest. Combined-overlay validation/build is operator-confirmed;
+the JSON does not attest the combined overlay hash or candidate mount state.
+`target_operations: 0` is a smoke constant, not independent traffic evidence.
+Raw SHA256: `7ffedb5ca96b17c8c1a64beb01c10361bc48472c37c3710dbd3c1cc7407bd561`.
+Committed blob SHA256 (Git newline normalization):
+`85da7edcca5061ae0ed174f93b2a190c464d6d1e40f6f8aac67ba20773151247`.
+
+Historical Nginx read-only errors are not a current reported failure. Current
+process/ingress checks pass; no fresh timestamped Nginx logs were supplied.
+The Starlette warning is a deprecation warning, not a test failure.
+
+**Completed:** local non-dispatching candidate, isolated configured services,
+actual Controller-backed Product mobile TLS view, persistent attestations and
+receipts, and operator-confirmed final Docker deny-all packaging checks.
+**Pending:** combined-overlay/source provenance attestation, D01-D07 ratification,
+genuine acquired corroboration, independent final containment and authorized
+active end-to-end acceptance. Dispatch and integrated approvals stay disabled.
+See [FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md) for exact
+owners/decisions, independent checklist, evidence scope and issue #5-#8 updates.
+Older sections below retain historical evidence and do not override this update.
+
+
 ## Final local non-dispatching technical acceptance
 
 This section supersedes earlier unfinished technical items below. Base
@@ -20,7 +60,7 @@ attempts exposed the Verification V1 middleware/candidate integration defect
 and test loop/lifespan setup; those were corrected. No assertions or safety
 limits were relaxed. Tests use signed synthetic inputs, not acquired findings.
 
-The final-image Docker/Nginx run is still pending. The prior operator
+Historical pre-operator note (superseded by the final operator evidence above). The prior operator
 PASS_DENY_ALL_PREFLIGHT at a54116f does not validate these changes. From normal
 operator PowerShell after reviewing the local commits:
 
@@ -39,7 +79,7 @@ environment. Browser acceptance requires local Playwright/Edge and the existing
 private localhost TLS fixture; missing prerequisites are recorded as a skip.
 No private signed configuration or keys are committed or overwritten.
 
-Remaining external gates: final operator image/runtime evidence, affected-owner
+Remaining external gates after the operator report: combined-overlay/source provenance attestation, affected-owner
 D01–D07 ratification, reviewed key/provisioning lifecycle, genuine independent
 corroboration acquisition and independent final containment acceptance. A
 synthetic eligible-for-review result is not a verified live vulnerability.
