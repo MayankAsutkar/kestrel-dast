@@ -120,3 +120,19 @@ are offline review fragments, not a complete or ratified V1.1 protocol. Tests
 exercise schema shapes and the actual V1 consumer's rejection of the additional
 member. Runtime gates and existing contracts remain unchanged. D01–D07 owner
 decisions and independent containment acceptance remain outstanding.
+
+## Master integration work
+
+Fresh deny-all setup now generates scoped Verification credentials and Warden
+controller/verifier roles with empty targets; existing files are untouched.
+Warden treats ambiguous HTTP transport errors as unknown and prevents replay
+after restart. Full Warden suite: 95 passed, two Linux namespace skips.
+Integration suite: 24 passed. Candidate schema/manifest remain inactive and
+unratified. Product 126 Python + 20 Node tests and 4 fixture-browser tests
+passed; actual local Controller/Product processes correctly showed unready and
+dependency unavailability, without target traffic. Docker engine and buildx
+access remain denied in this sandbox; see RUNBOOK for operator commands. Full
+end-to-end, Product combined browser and independent containment remain blocked.
+The actual Controller standalone synthetic-peer Product API and browser scripts
+passed 20/20 and 18/18, respectively, over loopback HTTP; this is not the
+integrated TLS deployment. Product test-generated screenshots were restored.

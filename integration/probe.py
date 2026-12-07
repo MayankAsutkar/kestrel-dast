@@ -26,6 +26,21 @@ except urllib.error.HTTPError as error:
 with response:
     envelope = json.load(response)
 data = envelope.get("data", {})
+if response.status < 400:
+    ready = data.get("ready", data.get("readiness"))
+    if type(ready) is not bool:
+        raise ValueError("health response is missing a boolean readiness value")
+    if (
+        "ready" in data
+        and "readiness" in data
+        and (type(data["readiness"]) is not bool or data["ready"] != data["readiness"])
+    ):
+        raise ValueError("conflicting readiness values")
+else:
+    error_code = envelope.get("error", {}).get("code")
+    if not isinstance(error_code, str) or not error_code:
+        raise ValueError("health error response is missing an error code")
+    ready = False
 print(
     json.dumps(
         {
@@ -33,7 +48,7 @@ print(
             "http_status": response.status,
             "schema_version": envelope.get("schema_version"),
             "mode": data.get("mode"),
-            "ready": data.get("ready", data.get("readiness", False)),
+            "ready": ready,
             "error_code": envelope.get("error", {}).get("code"),
             "uid": os.getuid(),
         }

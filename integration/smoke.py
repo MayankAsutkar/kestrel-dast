@@ -61,12 +61,9 @@ def main():
         )
         assert result["uid"] != 0
         assert result["schema_version"] == "1.0"
-        if service != "product":
-            assert result["ready"] is False, "Unreviewed service unexpectedly ready"
-        elif result["ready"] is True:
-            result["known_mismatch"] = (
-                "D06: Product readiness ignores Controller ready=false"
-            )
+        assert result["ready"] is False, (
+            f"{service}: unreviewed service unexpectedly ready"
+        )
         report["services"][service] = {
             **result,
             "networks": networks,

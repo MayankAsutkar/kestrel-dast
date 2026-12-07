@@ -1,5 +1,37 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Final integration work, 2026-12-07
+
+Warden now treats HTTP transport errors during outbound operations as unknown,
+persists an uncertain receipt and denies replay after restart; unknowns also
+count toward its circuit breaker. This conservative choice may require operator
+reconciliation even if a request never reached the target. Warden regression:
+95 passed, two Linux namespace skips. This does not ratify D04 or establish
+independent safety acceptance.
+
+Fresh deny-all `integration/setup.py` credentials use Warden's integrated
+`controller` and `verifier` roles and Verification's target/run-scoped token
+configuration, each with empty scopes. Previously generated files are not
+overwritten or migrated. A regression validates the actual principal parsers.
+Preflight smoke now rejects Product reporting ready while dispatch is gated;
+`probe.py` rejects missing or conflicting readiness data instead of silently
+converting a successful malformed response to unready. Integration tests:
+24 passed, including actual DTO/candidate, readiness and setup checks. The Option B schema
+has a separate unratified manifest, a proposed full VerifyInput data shape and
+tests using actual Warden measurement output. Runtime support, authority and
+complete wire negotiation remain pending.
+
+Product: 126 Python and 20 UI tests passed. A local actual-process integrated
+Controller/Product check observed both unready with empty scopes, and Product
+reported Controller unreachable after shutdown. Fixture Controller browser
+tests: 4 passed. Against the actual current Controller with standalone synthetic
+peers, Product's API script passed 20/20 checks and its browser script passed
+18/18 over loopback HTTP. These are not combined Docker, TLS, mobile or
+independent acceptance.
+Docker configuration passes but access to the engine/buildx remains denied
+inside this sandbox. `RELEASE_ACCEPTANCE.md` and `RUNBOOK.md` record remaining
+gates and exact operator commands. All issue closure recommendations stay open.
+
 ## Joint-merge update
 
 Warden `b66e343` and Verification `e4e5ed7` are present in the integration
@@ -75,7 +107,7 @@ when checked. `FINAL_V4_CHECKPOINT.md` records execution restrictions.
 | #6 compatible evidence, legitimate/inconclusive, fresh retest, unsupported-schema rejection | PARTIALLY_IMPLEMENTED | Verification tests cover fixture proofs and rejections; 134 passed | Actual Warden ownership producer does not exist; jointly review live examples and retest |
 | #7 scoped principals and independently resolved immutable limits matching references, expiry and caps | PARTIALLY_IMPLEMENTED | `components/warden/warden/auth.py`, `limits.py`, `service.py`; `tests/policy/test_v4_hardening.py` | Prem/Ojayit + independent reviewer must verify shared resolution and cross-service binding |
 | #7 canonical binding and authenticated reviewer delegation | OWNER_DECISION_REQUIRED | Warden `policy.py`, `approvals.py`; relay disabled; Controller integrated approval disabled | Agree authenticated delegation; never trust caller-asserted reviewer |
-| #7 durable receipts, uncertain reconciliation, correlation and no automatic retry | PARTIALLY_IMPLEMENTED | Warden `service.py`, `gateway.py`, `storage.py`; Controller `peers.py`; see Warden decision D04 | Ratify endpoints and reconciliation; post-send transport errors currently not always classified uncertain |
+| #7 durable receipts, uncertain reconciliation, correlation and no automatic retry | PARTIALLY_IMPLEMENTED | Warden `service.py`, `gateway.py`, `storage.py`; Controller `peers.py`; transport errors now become uncertain and block replay | Ratify cross-service receipt endpoints and reconciliation; independent review required |
 | #7 reviewed observation outputs and structured measurements | OWNER_DECISION_REQUIRED | Singular wire shape implemented; ownership semantics still incompatible; Verification rejects unsupported schema | D05 review by backend owners and independent reviewer |
 | #7 isolated synthetic lab, separate observer, capabilities, controlled revisions, reset and prohibited effects | PARTIALLY_IMPLEMENTED | `components/warden/docs/lab-scope-register.md`, `lab/app.py`, isolation tests and historical namespace evidence | Final Compose topology and independent review not performed; revision test now paces reads within the unchanged rate limit |
 | #7 authorize/halt immutable idempotency, duplicate JSON rejection, bounded streaming | IMPLEMENTED_BUT_UNVERIFIED | `components/warden/warden/api.py`, `service.py`, `tests/policy/test_v4_hardening.py` | Complete final topology and independent safety assessment; no authority on replay |
@@ -104,7 +136,7 @@ Discovery remains standalone-only at `discovery/api.py:77`; its 11 local tests p
 The merged Warden now emits the singular `measurement` envelope. Its `http-observation.v1` still lacks the ownership controls and corroboration required by Verification; the latter must reject it as unsupported. Verification's 134 local tests passed. Please jointly review a versioned ownership capability/schema and canonical binding with Ojayit and Prem, then supply actual producer examples and fresh retest evidence. Keep integrated policy disabled and this issue open.
 
 ### #7
-Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. A post-send transport error can be classified as error rather than uncertain. The lab revision test now paces the sixth read to honor the unchanged five-per-second limit; 87 Warden tests pass and two Linux tests are skipped on Windows. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
+Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. HTTP transport failures now produce uncertain receipts that block replay, including across restart; Warden's current suite reports 95 passed and two Linux tests skipped. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
 
 ### #8
 Product now propagates Controller readiness. Product's 126 Python tests and 20 UI tests passed locally; the owner handoff records real Controller testing in standalone mode with synthetic peers, not joint deployment. Docker access prevented a fresh combined check. Please review D06 and provide joint TLS browser/report, pagination, role-denial and unavailable-dependency evidence. Keep this issue open.

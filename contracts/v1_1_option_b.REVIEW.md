@@ -1,8 +1,8 @@
 # Contract 1.1 Option B — unratified review candidate
 
-Status: **OWNER_DECISION_REQUIRED**. The accompanying JSON Schema contains
-only the proposed `VerifyInput` extension and ownership measurement fragments;
-it is neither a complete wire protocol nor a proof validator. Nothing in the
+Status: **OWNER_DECISION_REQUIRED**. The accompanying JSON Schema contains the
+proposed complete `VerifyInput` data shape, its extension member, and the
+ownership measurement fragment; it is neither a complete wire protocol nor a proof validator. Nothing in the
 runtime imports or advertises it. Its format and offline tests do not establish
 authentication, provenance, authorization, reviewer approval or truth.
 
@@ -43,3 +43,8 @@ Run offline schema tests with `python -m pip install -r
 integration/requirements-candidate-test.txt` in a project environment, then
 `python -m pytest integration/tests/test_v11_candidate.py`. These tests cover
 shape compatibility only, not the required joint acceptance or owner review.
+The candidate copies the actual Verification V1 reference constraints (200
+characters, alphanumeric initial character and `[A-Za-z0-9_.:-]` thereafter),
+preserving its strict parser. The `expires_at` member has V1's exported schema
+shape only: V1's actual UTC validation still runs in its model and is not
+represented by the exported string type. Passing JSON Schema is insufficient.

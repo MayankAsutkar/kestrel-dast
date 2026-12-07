@@ -1,5 +1,17 @@
 # Compatibility decisions and activation blockers
 
+## Current integration addendum
+
+This register's table below describes the original baseline mismatches and
+proposals; it is retained as history, not as a current source inventory. On
+the merged workstreams Verification supports scoped principal configuration,
+Warden exposes scoped receipt endpoints and emits singular `measurement`, and
+Product propagates Controller readiness. These changes do not constitute owner
+ratification: D01–D07 remain pending. The current exact owner requests and
+risks are in [FINAL_V4_AUDIT.md](FINAL_V4_AUDIT.md), and the unratified Option B
+schema fragments and migration constraints are in
+[v1_1_option_b.REVIEW.md](../../contracts/v1_1_option_b.REVIEW.md).
+
 Baseline: `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9`.
 V3 text SHA256: `1df4c2bcc08c6b95dfa9953a60c10558d7ea01ef1d1beca0ed59e41b351f4892`.
 Executable candidate hash: `contracts/manifest.json`. No team ratification,
