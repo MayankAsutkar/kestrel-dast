@@ -89,7 +89,7 @@ def load_fixtures(path):
     return corpora
 
 
-def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES):
+def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backend=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
     ready = mode == "standalone" and os.getenv("KESTREL_CONTRACT_VERSION", VERSION) == VERSION
@@ -252,6 +252,9 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES):
             result = inferred_spec(result)
         return respond(request, data=result)
 
+    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+        from contracts.candidate_runtime import configure_candidate
+        configure_candidate(app, "discovery", candidate_backend)
     return app
 
 

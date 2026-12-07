@@ -139,3 +139,114 @@ class CandidateClient:
         ):
             raise ValueError("candidate peer rejected or malformed response")
         return value["data"]
+
+
+class NetworkCandidateClient(CandidateClient):
+    """Fixed service-origin transport; deployment configuration owns the URL."""
+
+    def __init__(self, origin, token):
+        from urllib.parse import urlsplit
+
+        url = urlsplit(origin)
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username
+            or url.password
+            or url.path not in {"", "/"}
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError("invalid candidate service origin")
+        if not token or any(ord(c) <= 32 or ord(c) >= 127 for c in token):
+            raise ValueError("invalid candidate credential")
+        self.origin, self.token = origin, token
+
+    async def call(self, operation, data, request_id="candidate-request"):
+        if operation not in {"revision", "refresh", "snapshot", "impact"}:
+            raise ValueError("unsupported operation")
+        async with (
+            httpx.AsyncClient(
+                base_url=self.origin, trust_env=False, follow_redirects=False, timeout=5
+            ) as client,
+            client.stream(
+                "POST",
+                f"/candidate/v1.1/{operation}",
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Accept": "application/vnd.kestrel.candidate+json;version=1.1",
+                },
+                json={"schema_version": "1.1", "request_id": request_id, "data": data},
+            ) as response,
+        ):
+            raw = bytearray()
+            async for chunk in response.aiter_bytes():
+                raw.extend(chunk)
+                if len(raw) > 1048576:
+                    raise ValueError("response too large")
+            status = response.status_code
+        value = json.loads(raw, object_pairs_hook=unique)
+        if (
+            status != 200
+            or set(value) != {"schema_version", "request_id", "data"}
+            or value["schema_version"] != "1.1"
+            or value["request_id"] != request_id
+            or not isinstance(value["data"], dict)
+        ):
+            raise ValueError("candidate peer rejected or malformed response")
+        return value["data"]
+
+
+def register_candidate(app, backend=None):
+    """Explicit injection only; no environment setting can enable dispatch."""
+    if backend is None:
+        return
+    router = create_candidate_app(backend)
+    app.router.routes.extend(router.router.routes)
+    app.state.candidate_backend = backend
+
+
+class NetworkObservationSource:
+    """Synchronous fixed Warden service adapter for Discovery refresh."""
+
+    def __init__(self, origin, token):
+        validated = NetworkCandidateClient(origin, token)
+        self.origin, self.token = validated.origin, validated.token
+
+    def fetch(self, context):
+        with (
+            httpx.Client(
+                base_url=self.origin, trust_env=False, follow_redirects=False, timeout=5
+            ) as client,
+            client.stream(
+                "POST",
+                "/candidate/v1.1/refresh",
+                headers={
+                    "Authorization": f"Bearer {self.token}",
+                    "Accept": "application/vnd.kestrel.candidate+json;version=1.1",
+                },
+                json={
+                    "schema_version": "1.1",
+                    "request_id": "observation-request",
+                    "data": {
+                        "run_id": context.run_id,
+                        "target_ref": context.target_ref,
+                    },
+                },
+            ) as response,
+        ):
+            raw = bytearray()
+            for chunk in response.iter_bytes():
+                raw.extend(chunk)
+                if len(raw) > 1048576:
+                    raise ValueError("observation response too large")
+            status = response.status_code
+        value = json.loads(raw, object_pairs_hook=unique)
+        if (
+            status != 200
+            or set(value) != {"schema_version", "request_id", "data"}
+            or value["schema_version"] != "1.1"
+            or value["request_id"] != "observation-request"
+        ):
+            raise ValueError("invalid observation response")
+        return value["data"]
