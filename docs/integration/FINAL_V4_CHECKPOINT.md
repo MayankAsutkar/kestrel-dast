@@ -163,3 +163,20 @@ and temporary paths to `/tmp`, and Compose supplies `/tmp` tmpfs; the reported
 current failure is the Warden probe exception. Check timestamped operator-side
 ingress logs if a current Nginx failure appears; do not infer its absence from
 historical logs or from this source inspection.
+
+## Operator Product health response
+
+The operator reports that all six containers remain running and Nginx ingress
+is healthy. The smoke test progressed to Product and failed because Product's
+successful V1 envelope includes `meta` alongside `data`. The actual Product
+producer emits precisely `mode` and `data_origin` in this metadata. The probe
+now accepts that shape only for Product, requires the integrated mode and its
+matching origin label, and continues to reject extra or malformed envelopes,
+duplicates, conflicting readiness and unauthenticated Verification responses.
+Verification retains its existing scoped credential in the probe request.
+
+Focused regression: 31 tests passed, including health responses produced by
+all five actual service apps, a scoped Verification authentication check and
+negative metadata/envelope/readiness checks. Ruff and formatting passed.
+These in-process tests are not a successful Docker smoke: the operator must rerun
+the bind-mounted probe and smoke script before the runtime result can be claimed.

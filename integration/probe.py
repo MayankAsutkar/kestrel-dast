@@ -35,20 +35,37 @@ except urllib.error.HTTPError as error:
     response = error
 with response:
     envelope = json.load(response, object_pairs_hook=unique_fields)
+allowed_envelopes = [
+    {"schema_version", "request_id", "data"},
+    {"schema_version", "request_id", "error"},
+]
+if service == "product":
+    allowed_envelopes = [{"schema_version", "request_id", "data", "meta"}]
 if (
     not isinstance(envelope, dict)
     or envelope.get("schema_version") != "1.0"
     or not isinstance(envelope.get("request_id"), str)
     or not envelope["request_id"]
     or ("data" in envelope) == ("error" in envelope)
-    or set(envelope)
-    not in (
-        {"schema_version", "request_id", "data"},
-        {"schema_version", "request_id", "error"},
-    )
+    or set(envelope) not in allowed_envelopes
 ):
     raise ValueError("invalid health envelope")
 data = envelope.get("data", {})
+if service == "product":
+    meta = envelope["meta"]
+    if (
+        not isinstance(meta, dict)
+        or set(meta) != {"mode", "data_origin"}
+        or meta["mode"] != "integrated"
+        or meta["data_origin"] != "INTEGRATED — LIVE CONTROLLER"
+        or not isinstance(data, dict)
+        or set(data) != {"mode", "revision", "contract_version", "ready"}
+        or data.get("mode") != meta["mode"]
+        or not isinstance(data.get("revision"), str)
+        or not data["revision"]
+        or data.get("contract_version") != "1.0"
+    ):
+        raise ValueError("invalid Product health metadata")
 if response.status == 200 or (
     service == "warden" and response.status == 503 and "data" in envelope
 ):
