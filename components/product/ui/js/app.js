@@ -14,7 +14,7 @@ export const state = {
 const NAV = [
   ['Operate', [['overview', 'Overview'], ['onboarding', 'Onboarding'], ['scan', 'Live scan']]],
   ['Analyse', [['graph', 'Application graph'], ['inventory', 'API inventory'], ['findings', 'Findings'],
-    ['retest', 'Retest']]],
+    ['retest', 'Retest'], ['candidate', 'Synthetic candidate']]],
   ['Govern', [['warden', 'Warden console'], ['cost', 'Cost console'], ['reports', 'Reports']]],
 ];
 

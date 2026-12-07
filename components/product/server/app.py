@@ -32,6 +32,7 @@ from server.schemas import (
     ApprovalDecisionRequest,
     ApprovalSummary,
     AuditPage,
+    CandidateReceipt,
     Capabilities,
     Finding,
     GraphSnapshot,
@@ -450,6 +451,53 @@ def create_app(
         session = session_for(request)
         snapshot = validated(GraphSnapshot, await upstream(session, "GET", f"/v1/runs/{run_id}/inventory"))
         return envelope(request, snapshot)
+
+    @app.get("/api/v1/candidate/runs/{run_id}")
+    async def candidate_projection(
+        request: Request, run_id: Id, after: Annotated[str | None, Query(pattern=CURSOR_PATTERN)] = None
+    ):
+        session = session_for(request)
+        value = await upstream(
+            session, "GET", f"/v1/candidate/runs/{run_id}", params={"after": after} if after else None
+        )
+        if (
+            not isinstance(value, dict)
+            or set(value) != {"source", "verified_live_finding", "inventory", "evidence", "receipts"}
+            or value["source"] != "synthetic_candidate"
+            or value["verified_live_finding"] is not False
+        ):
+            raise UpstreamError(502, "invalid_upstream", "Invalid candidate provenance")
+        inventory = value["inventory"]
+        if (
+            not isinstance(inventory, dict)
+            or inventory.get("status") not in {"available", "unavailable"}
+            or set(inventory) != ({"status", "data"} if inventory["status"] == "available" else {"status"})
+        ):
+            raise UpstreamError(502, "invalid_upstream", "Invalid candidate inventory")
+        if inventory["status"] == "available":
+            inventory["data"] = validated(GraphSnapshot, inventory["data"])
+        page = value["receipts"]
+        if (
+            value["evidence"] != {"status": "unavailable"}
+            or not isinstance(page, dict)
+            or set(page) != {"items", "next_cursor"}
+            or not isinstance(page["items"], list)
+            or len(page["items"]) > 100
+            or page["next_cursor"] is not None
+            and not re.fullmatch(ID_PATTERN, page["next_cursor"])
+        ):
+            raise UpstreamError(502, "invalid_upstream", "Invalid candidate receipt page")
+        for item in page["items"]:
+            if (
+                not isinstance(item, dict)
+                or set(item) != {"operation_id", "receipt"}
+                or not isinstance(item["operation_id"], str)
+                or not re.fullmatch(ID_PATTERN, item["operation_id"])
+            ):
+                raise UpstreamError(502, "invalid_upstream", "Invalid candidate operation")
+            if item["receipt"] is not None:
+                item["receipt"] = validated(CandidateReceipt, item["receipt"])
+        return envelope(request, value)
 
     @app.get("/api/v1/runs/{run_id}/findings")
     async def get_findings(
