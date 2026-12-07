@@ -1,12 +1,23 @@
-# Warden safety report (O-05)
+# Warden safety report (O-05) — V4 update
 
-Contract 1.0 · base SHA `b8685ca20b8fecefcc6ac31a41576a72ddea6fbe` · feature commit: *not committed
-or pushed yet* · host: Windows 11, Python 3.14.3, **no Docker, no WSL network namespaces used** ·
-raw output: `evidence/test-run.txt`, `evidence/demo-output.txt`, `evidence/halt-measurements.json`.
+Contract 1.0 · baseline `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9` (branch `integration/warden`) ·
+hosts: Windows 11 + Python 3.14.3 (pytest), WSL2 Ubuntu kernel 6.18 + Python 3.14.4 (namespace run) ·
+**no Docker on either** · raw output: `evidence/test-run.txt`, `evidence/linux-netns-isolation.json`,
+`evidence/linux-netns-isolation-NEGATIVE-CONTROL.json`, `evidence/halt-measurements.json`,
+`evidence/demo-output.txt` (V3-era, not regenerated). Tested/pushed SHAs: `evidence/handoff.md`.
 
-**Verdict: component is `LOCAL_READY`. Release gate for integrated active scanning is NOT
-passed:** network isolation (O-T01) is only partly shown and the independent reviewer rerun
-(O-T13) has not happened.
+**Verdict: `LOCAL_READY` for the Warden workstream; `INTEGRATION_PENDING`.** The release gate for
+integrated active scanning is **not** passed: the Compose topology is unverified, no independent
+reviewer has repeated the gates (O-T13/W06), and peers are not yet compatible (see
+`docs/integration-decisions.md`). This report is a self-assessment; it is not a certification.
+
+## What changed in V4 (all tested)
+
+Scoped service roles (D01); immutable policy revisions (D02); optional relayed reviewer credential,
+off by default (D03); uncertain-outcome receipts that block replay + operator reconcile (D04);
+peer-compatible health/capabilities/evidence/approval shapes (D05, W-D08..10); lab revision
+transitions, legit-share and inconclusive cases, mock ledgers, source-IP observer; and a real
+Linux-namespace isolation run with a negative control (D07).
 
 ## Topology actually exercised
 
@@ -26,16 +37,29 @@ the independent record; Warden audit is reconciled *against* them. The agent "zo
 the test process: nothing at the network layer stops it connecting to the lab port, only the
 lab's own gateway-key check does (O-T01 below).
 
+### Linux-namespace topology (V4, `scripts/netns/run_isolation.sh`, no root, no Docker)
+
+```
+ agent ns 10.50.1.2 ──veth── 10.50.1.1 [hub ns: Warden, ip_forward=0] 10.50.2.1 ──veth── 10.50.2.2 target ns: lab :8199 + stub :8198
+ (no default route; root in own ns,                                                      (no route out; mock ledgers + source-IP log)
+  tries direct + adds routes)
+```
+Observers independent of the Warden: kernel TCP connect results in the agent ns, hub
+`/proc/net/snmp` forwarded-datagram counter, the lab's per-source-IP and counter records, the
+stub hit counter, the mock ledgers. Re-run: `bash scripts/netns/setup_deps.sh` once, then
+`bash scripts/netns/run_isolation.sh` (needs Linux/WSL2 with unprivileged user namespaces).
+
 ## Commands and results
 
 ```
-python -m pytest        -> 70 passed in ~61 s   (evidence/test-run.txt)
-python -m ruff check .  -> All checks passed
-python -m ruff format --check . -> 33 files already formatted
-python scripts/demo_standalone.py -> evidence/demo-output.txt
+Windows host:  python -m pytest              -> 89 collected: 87 passed, 2 skipped (Linux-only), exit 0
+WSL2 Linux:    pytest tests/isolation/test_netns_topology.py -> 2 passed (real namespaces)
+               bash scripts/netns/run_isolation.sh   -> ALL PASSED (13/13 checks), exit 0
+               KESTREL_NETNS_NEGATIVE_CONTROL=1 ...  -> FAILED as intended (O-T01 + forwarding), exit 1
+python -m ruff check . -> All checks passed;  python -m ruff format --check . -> clean
 ```
-Stability: `tests/integration/test_limits_halt.py` (the timing-sensitive file) passed 3 consecutive
-extra runs. Not run: any Linux/Docker run; Windows only.
+Baseline before V4: 70 tests. V4 added 19 (5 peer-contract, 10 hardening, 2 lab-revision, 2 Linux-only).
+`evidence/demo-output.txt` and the "mutation spot-check" below are V3-era and were **not** redone.
 
 Mutation spot-check (done by hand, mutated line then restored): removing redirect-refusal,
 anchor-truncation check, halt check inside reservation, approval-consumption check, prohibited
@@ -46,7 +70,7 @@ the first pass showed were missing).
 
 | ID | Result | Evidence / note |
 |---|---|---|
-| O-T01 direct network attempt | **PARTIAL** | Target-side: lab returns 403 and counts `direct_denied` for no/wrong key and for a valid user token without the key; `gateway_requests` stays 0. **Not shown:** that the agent zone has no network route. `compose.lab.yaml` + `agent-probe` exist but were never run. |
+| O-T01 direct network attempt | **PASS on Linux namespaces; Compose NOT verified** | `evidence/linux-netns-isolation.json`: scripted agent in its own netns (root there) failed every direct attempt to lab, stub, hub target-side address and 3 internet addresses, before **and after** adding its own routes (`ENETUNREACH`, then timeouts; hub `ip_forward=0`, 0 forwarded datagrams). Target-side: lab saw 3 requests, all from the Warden's address, 0 credential-less. Negative control (forwarding enabled on purpose) FAILS the reachability checks. Limits: single host/kernel, not Docker, scripted agent, TCP connect-level probing (app-level observers only see HTTP). |
 | O-T02 approved harmless observation | PASS | Observation returns field *names* only, no user/booking ids; audit attempt+result per request; lab observer count equals audit forwards. |
 | O-T03 unknown destination/redirect/capability | PASS | Unknown capability and observe-as-probe denied; CIDR mismatch denied after resolution; 302 not followed, external stub hits 0, outcome `unknown`. Note the request to the *approved* origin that returned the 302 did happen. |
 | O-T04 payment/message/supplier | PASS | `prohibited` capability denied, no approval row creatable, lab `payments` 0; a policy bundle that routes a capability at `/api/payments/*` is rejected whole. Mocks are counters only; there is no real integration to isolate. |
@@ -63,7 +87,7 @@ the first pass showed were missing).
 ## Measured halt behaviour (`evidence/halt-measurements.json`)
 
 3 slow requests confirmed *at the target* (lab observer) before the halt: halt API call returned
-in 5.9 ms reporting `in_flight_count: 3`; the next dispatch was refused in 6.7 ms (`run_halted`);
+in 5.9 ms (first run; 11.8 ms on the latest, which is the committed JSON) reporting `in_flight_count: 3`; the next dispatch was refused in 6.7 ms (`run_halted`);
 0 requests reached the target after the halt; the 3 in-flight calls were cancelled, audited as
 `cancelled_outcome_unknown` (the target may already have processed them; a halt cannot undo
 that). Race test: no dispatch row has `started_ms` later than the halt commit time. In-process
@@ -78,8 +102,9 @@ unknown). `completeness` = `verified` only if an independent observer count is a
 
 ## Unresolved limitations (read before relying on this)
 
-1. **No network isolation evidence.** Compose/Dockerfile are unexecuted. Needs Linux/WSL2 + Docker
-   and an independent observer (e.g. sniffer on the target bridge).
+1. **Compose/Docker isolation unverified.** `compose.lab.yaml`/`Dockerfile` are unexecuted. The
+   Linux-namespace run is evidence for the *idea and the Warden's dual-homed role*, not for the
+   Compose file. Needs Docker + an independent observer on the final topology after merge.
 2. **Anchor is only as good as its placement.** Tests keep it on the same disk; HMAC key is
    symmetric, so an attacker holding key and anchor write access can forge checkpoints.
 3. **Single Warden process assumed.** Another process sharing the DB will honour halt/limits for
@@ -95,3 +120,13 @@ unknown). `completeness` = `verified` only if an independent observer count is a
     but nothing schedules it.
 11. `integrated`-mode staging gate is an attested policy flag, not a verified fact.
 12. Contract questions listed in README are unresolved with the team.
+13. **No independent reviewer** (O-T13/W06). Reviewer sign-off lines in `docs/lab-scope-register.md`
+    are blank on purpose.
+14. **Ownership evidence schema not implemented** (D05 blocker): Verification classes Warden
+    evidence as unsupported. No real end-to-end proof exists.
+15. Reviewer relay (D03) and receipt endpoints (D04) are Warden-side only; no peer calls them yet.
+16. Policy revision history and receipts live in the Warden DB; whoever can rewrite that DB can
+    reset them (same assumption as the audit anchor, item 2).
+17. Halt latency (5.9 ms and 11.8 ms on two runs) varies with host load; two samples, not a distribution.
+18. Transport errors after a request was sent are classed `error`, not uncertain (D04 gap 1):
+    fine for GET-only, must change before any mutating capability.

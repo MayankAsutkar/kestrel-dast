@@ -17,7 +17,17 @@ import httpx
 
 from . import approvals as appr
 from .audit import FORWARD_ATTEMPT, FORWARD_RESULT, Anchor, Audit, AuditUnavailable
-from .auth import Authenticator, AuthError, Principal, require
+from .auth import (
+    DISPATCH_ROLES,
+    EVIDENCE_ROLES,
+    HALT_ROLES,
+    OBSERVE_ROLES,
+    RUN_READ_ROLES,
+    Authenticator,
+    AuthError,
+    Principal,
+    require,
+)
 from .capabilities import FIELD_NAME_RE, Capability, Limits
 from .contracts import (
     AuthorizeRequest,
@@ -62,6 +72,8 @@ class Settings:
     observer_url: str | None
     observer_token: str | None
     revision: str
+    #: Decision W-D03: relayed reviewer credentials are off unless explicitly enabled.
+    allow_reviewer_relay: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -82,6 +94,7 @@ class Settings:
             observer_url=e.get("KESTREL_WARDEN_OBSERVER_URL") or None,
             observer_token=e.get("KESTREL_WARDEN_OBSERVER_TOKEN") or None,
             revision=e.get("KESTREL_REVISION", "unknown"),
+            allow_reviewer_relay=e.get("KESTREL_WARDEN_ALLOW_REVIEWER_RELAY", "false") == "true",
         )
 
 
@@ -123,8 +136,11 @@ class WardenService:
         self.approvals = appr.Approvals(self.store)
         self.evidence = EvidenceStore(self.store)
         self.policies = PolicyStore(settings.policy_file, settings.mode)
-        self.auth = Authenticator(settings.principals_file)
+        self.auth = Authenticator(
+            settings.principals_file, allow_legacy=settings.mode != "integrated"
+        )
         self.gateway = Gateway()
+        self._pinned: tuple[str, int, str] | None = None
         self._tasks: dict[str, set[asyncio.Task]] = {}
         self.startup_notes: list[str] = []
         self._startup()
@@ -155,43 +171,66 @@ class WardenService:
     def close(self) -> None:
         self.store.close()
 
-    def health(self) -> dict[str, Any]:
+    def _readiness(self) -> tuple[bool, dict[str, Any]]:
         fc = self.store.get_meta("fail_closed")
         try:
-            self.policies.current(utcnow())
+            self._policy()
             policy_ok = True
         except PolicyError:
             policy_ok = False
         integrity, _, _ = self.audit.verify_integrity()
         ready = policy_ok and self.auth.ready and self.anchor.configured and fc is None
         ready = ready and integrity in ("valid",)
+        checks = {
+            "policy": policy_ok,
+            "auth": self.auth.ready,
+            "audit_anchor": self.anchor.configured,
+            "audit_integrity": integrity,
+            "fail_closed": fc is not None,
+        }
+        return ready, checks
+
+    def _supported(self, ready: bool) -> tuple[list[str], list[str]]:
+        """Executable read-only capability refs and evidence schema ids; empty unless ready."""
+        if not ready:
+            return [], []
+        try:
+            p = self._policy()
+        except PolicyError:
+            return [], []
+        refs = sorted(c for c, v in p.capabilities.items() if v.effect_class == "read_only")
+        return refs, sorted(p.bundle.evidence_schemas)
+
+    def health(self) -> dict[str, Any]:
+        """Contract v1.0 shape exactly (mode, revision, contract_version, readiness, supported
+        capabilities): peers parse it strictly. Diagnostics live behind `health_details`."""
+        return self._peer_doc()[0]
+
+    def _peer_doc(self) -> tuple[dict[str, Any], list[str]]:
+        ready, _ = self._readiness()
+        refs, schemas = self._supported(ready)
+        doc = {
+            "mode": self.s.mode,
+            "revision": self.s.revision,
+            "contract_version": "1.0",
+            "readiness": ready,
+            "supported_capabilities": refs,
+        }
+        return doc, schemas
+
+    def capabilities_doc(self) -> dict[str, Any]:
+        doc, schemas = self._peer_doc()
+        return {**doc, "evidence_schema_ids": schemas}
+
+    def health_details(self) -> dict[str, Any]:
+        ready, checks = self._readiness()
         return {
             "service": "warden",
             "mode": self.s.mode,
             "revision": self.s.revision,
             "contract_version": "1.0",
-            "ready": ready,
-            "checks": {
-                "policy": policy_ok,
-                "auth": self.auth.ready,
-                "audit_anchor": self.anchor.configured,
-                "audit_integrity": integrity,
-                "fail_closed": fc is not None,
-            },
-        }
-
-    def capabilities_doc(self) -> dict[str, Any]:
-        refs: list[str] = []
-        schemas: list[str] = []
-        try:
-            p = self.policies.current(utcnow())
-            refs = sorted(c for c, v in p.capabilities.items() if v.effect_class == "read_only")
-            schemas = sorted(p.bundle.evidence_schemas)
-        except PolicyError:
-            pass
-        return {
-            "contract_version": "1.0",
-            "mode": self.s.mode,
+            "readiness": ready,
+            "checks": checks,
             "supported_endpoints": [
                 "authorize",
                 "execute",
@@ -201,15 +240,43 @@ class WardenService:
                 "halt",
                 "audit",
                 "audit_verification",
+                "receipts",
             ],
-            "executable_capability_refs": refs,
-            "evidence_schema_ids": schemas,
             "unsupported": ["mutating_dispatch", "browser_traffic", "https_not_exercised_in_tests"],
         }
 
     # ---------------------------------------------------------- helpers
     def _policy(self) -> Policy:
-        return self.policies.current(utcnow())
+        """Current policy, pinned to an immutable revision history (decision W-D02): a revision
+        number, once seen, can never carry different content, and a lower revision than one
+        already seen (rollback) is refused. Both fail closed as PolicyError."""
+        pol = self.policies.current(utcnow())
+        key = (pol.bundle.policy_ref, pol.bundle.revision, pol.digest)
+        if key != self._pinned:
+            self._pin_policy(*key)
+            self._pinned = key
+        return pol
+
+    def _pin_policy(self, policy_ref: str, revision: int, digest: str) -> None:
+        with self.store.tx() as c:
+            same = c.execute(
+                "SELECT digest FROM policy_revisions WHERE policy_ref=? AND revision=?",
+                (policy_ref, revision),
+            ).fetchone()
+            if same is not None:
+                if same["digest"] != digest:
+                    raise PolicyError("policy revision content changed (revisions are immutable)")
+                return
+            top = c.execute(
+                "SELECT MAX(revision) m FROM policy_revisions WHERE policy_ref=?", (policy_ref,)
+            ).fetchone()["m"]
+            if top is not None and revision < top:
+                raise PolicyError("policy rollback to an older revision refused")
+            c.execute(
+                "INSERT INTO policy_revisions(policy_ref,revision,digest,first_seen_at) "
+                "VALUES(?,?,?,?)",
+                (policy_ref, revision, digest, iso(utcnow())),
+            )
 
     def _fail_closed(self) -> str | None:
         return self.store.get_meta("fail_closed")
@@ -256,7 +323,7 @@ class WardenService:
 
     # --------------------------------------------------------- authorize
     def authorize(self, principal: Principal, req: AuthorizeRequest) -> dict[str, Any]:
-        require(principal, "service")
+        require(principal, *DISPATCH_ROLES)
         plan = req.test_plan
         if not principal.may_access_target(plan.target_ref):
             raise AuthError(403, "FORBIDDEN_TARGET")
@@ -317,7 +384,7 @@ class WardenService:
 
     # ----------------------------------------------------------- execute
     async def execute(self, principal: Principal, req: AuthorizeRequest) -> Outcome:
-        require(principal, "service")
+        require(principal, *DISPATCH_ROLES)
         plan = req.test_plan
         if not principal.may_access_target(plan.target_ref):
             raise AuthError(403, "FORBIDDEN_TARGET")
@@ -386,6 +453,7 @@ class WardenService:
             oracle=oracle,
             snapshot_ref=plan.snapshot_ref,
             all_fields=False,
+            op_key=ev.digest,
         )
 
     async def _dispatch(
@@ -405,9 +473,10 @@ class WardenService:
         oracle: Any,
         snapshot_ref: str,
         all_fields: bool,
+        op_key: str | None = None,
     ) -> Outcome:
         dest = cap.model_copy(update={"route_template": template})
-        res = self.dispatcher.reserve(run_id, target_ref, plan_id, lim, policy, approval_id)
+        res = self.dispatcher.reserve(run_id, target_ref, plan_id, lim, policy, approval_id, op_key)
         if not res.ok:
             ref = self._audit(run_id, plan_id, dest, res.status, res.reason_code)
             return Outcome(res.status, res.reason_code, [], [ref] if ref else [])
@@ -469,7 +538,7 @@ class WardenService:
                 m,
                 [
                     f"snapshot:{snapshot_ref}",
-                    f"policy:{policy.bundle.policy_ref}@{policy.bundle.revision}",
+                    f"policy:{policy.bundle.policy_ref}:rev{policy.bundle.revision}",
                     f"capability:{cap.capability_ref}",
                 ],
                 [attempt, result_ref],
@@ -483,7 +552,7 @@ class WardenService:
 
     # ----------------------------------------------------------- observe
     async def observe(self, principal: Principal, req: ObserveRequest) -> tuple[Outcome, list]:
-        require(principal, "service")
+        require(principal, *OBSERVE_ROLES)
         if not principal.may_access_target(req.target_ref):
             raise AuthError(403, "FORBIDDEN_TARGET")
 
@@ -564,9 +633,29 @@ class WardenService:
         )
         return last, observations
 
+    # --------------------------------------------------- receipts (D04)
+    def list_receipts(self, principal: Principal, run_id: str) -> list[dict[str, Any]]:
+        require(principal, *RUN_READ_ROLES)
+        self._require_run_access(principal, run_id)
+        return self.dispatcher.receipts(run_id)
+
+    def reconcile_receipt(
+        self, principal: Principal, run_id: str, receipt_id: str, resolution: str, reason: str
+    ) -> dict[str, Any]:
+        require(principal, "operator")
+        self._require_run_access(principal, run_id)
+        try:
+            rec = self.dispatcher.reconcile(run_id, receipt_id, resolution, principal.principal_id)
+        except ValueError as exc:
+            raise AuthError(409, "RECEIPT_NOT_UNCERTAIN") from exc
+        if rec is None:
+            raise AuthError(404, "UNKNOWN_RECEIPT")
+        self._audit(run_id, rec["plan_id"], None, f"receipt_{resolution}", reason)
+        return rec
+
     # -------------------------------------------------------------- halt
     async def halt(self, principal: Principal, run_id: str, reason_code: str) -> dict[str, Any]:
-        require(principal, "operator", "service")
+        require(principal, *HALT_ROLES)
         if run_id != GLOBAL:
             row = self.store.one("SELECT target_ref FROM runs WHERE run_id=?", (run_id,))
             if row is not None and not principal.may_access_target(row["target_ref"]):
@@ -587,12 +676,22 @@ class WardenService:
 
     # ---------------------------------------------------------- approvals
     def list_approvals(self, principal: Principal, run_id: str) -> list[dict[str, Any]]:
-        require(principal, "service", "operator", "reviewer")
+        require(principal, *RUN_READ_ROLES)
         self._require_run_access(principal, run_id)
         return [appr.to_pending_view(r) for r in self.approvals.for_run(run_id)]
 
+    def approval_target(self, approval_id: str) -> str | None:
+        row = self.approvals.get(approval_id)
+        return row["target_ref"] if row else None
+
     def decide_approval(
-        self, principal: Principal, approval_id: str, decision: str, digest: str, reason: str
+        self,
+        principal: Principal,
+        approval_id: str,
+        decision: str,
+        digest: str,
+        reason: str,
+        relay_by: Principal | None = None,
     ) -> dict[str, Any]:
         require(principal, "reviewer")
         row = self.approvals.get(approval_id)
@@ -607,7 +706,8 @@ class WardenService:
         decided = self.approvals.decide(
             approval_id, decision, digest, reason, principal.principal_id
         )
-        self._audit(row["run_id"], row["plan_id"], None, f"approval_{decision}", reason)
+        tag = "_relayed" if relay_by is not None else ""
+        self._audit(row["run_id"], row["plan_id"], None, f"approval_{decision}{tag}", reason)
         return appr.to_contract(decided)
 
     # -------------------------------------------------- audit / evidence
@@ -618,12 +718,12 @@ class WardenService:
         return row["target_ref"]
 
     def audit_records(self, principal: Principal, run_id: str) -> list[dict[str, Any]]:
-        require(principal, "service", "operator", "viewer", "reviewer")
+        require(principal, *RUN_READ_ROLES)
         self._require_run_access(principal, run_id)
         return self.audit.records(run_id)
 
     async def audit_verification(self, principal: Principal, run_id: str) -> dict[str, Any]:
-        require(principal, "service", "operator", "viewer", "reviewer")
+        require(principal, *RUN_READ_ROLES)
         self._require_run_access(principal, run_id)
         integrity, count, detail = self.audit.verify_integrity()
         log.info("audit verification run=%s integrity=%s detail=%s", run_id, integrity, detail)
@@ -653,14 +753,15 @@ class WardenService:
             return None
 
     def get_evidence(self, principal: Principal, ref: str) -> dict[str, Any]:
-        require(principal, "service", "operator", "viewer", "reviewer")
+        require(principal, *EVIDENCE_ROLES)
         found = self.evidence.get(ref)
         if found is None:
             raise AuthError(404, "UNKNOWN_EVIDENCE")
         record, meas = found
         if not principal.may_access_target(record["target_ref"]):
             raise AuthError(404, "UNKNOWN_EVIDENCE")
-        return {"record": record, "measurements": meas}
+        # `measurement` (singular) is what the Verification reader parses strictly (W-D09).
+        return {"record": record, "measurement": meas}
 
     # -------------------------------------------------------- idempotency
     def idem_begin(self, principal: str, op: str, key: str, body: Any) -> tuple[str, Any]:

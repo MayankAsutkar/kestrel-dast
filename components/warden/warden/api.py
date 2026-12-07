@@ -13,13 +13,14 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from .approvals import ApprovalError
-from .auth import AuthError, Principal
+from .auth import AuthError, Principal, require
 from .contracts import (
     SCHEMA_VERSION,
     ApprovalDecisionRequest,
     AuthorizeRequest,
     HaltRequest,
     ObserveRequest,
+    ReconcileRequest,
     envelope_err,
     envelope_ok,
 )
@@ -127,7 +128,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/v1/health")
     async def health(request: Request):
         h = svc.health()
-        return _json(200 if h["ready"] else 503, envelope_ok(rid(request), h))
+        return _json(200 if h["readiness"] else 503, envelope_ok(rid(request), h))
+
+    @app.get("/v1/health/details")
+    async def health_details(request: Request):
+        require(principal_of(request), "operator", "viewer", "reviewer")
+        return _json(200, envelope_ok(rid(request), svc.health_details()))
 
     @app.get("/v1/capabilities")
     async def capabilities(request: Request):
@@ -213,10 +219,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p = principal_of(request)
         data = await read_envelope(request)
         req = parse(ApprovalDecisionRequest, data)
+        reviewer, relay_by = p, None
+        relayed = request.headers.get("x-reviewer-authorization")
+        if relayed is not None:
+            # D03: the Controller may only RELAY a reviewer's own Warden credential. The reviewer
+            # is whoever that credential authenticates as; a bare asserted name is never accepted.
+            if not svc.s.allow_reviewer_relay:
+                raise AuthError(403, "RELAY_DISABLED")
+            require(p, "controller")
+            reviewer, relay_by = svc.auth.authenticate(relayed), p
+            if not p.may_access_target(svc.approval_target(approval_id) or ""):
+                raise AuthError(404, "UNKNOWN_APPROVAL")
 
         async def run():
             rec = svc.decide_approval(
-                p, approval_id, req.decision, req.plan_digest, req.reason_code
+                reviewer, approval_id, req.decision, req.plan_digest, req.reason_code, relay_by
             )
             resp = _json(200, envelope_ok(rid(request), rec))
             svc.idem_done(
@@ -228,7 +245,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             return resp
 
-        return await idempotent(request, f"decision:{approval_id}", p, data, run)
+        bound = {**data, "_reviewer": reviewer.principal_id}
+        return await idempotent(request, f"decision:{approval_id}", p, bound, run)
 
     # ------------------------------------------------------------- halt
     @app.post("/v1/runs/{run_id}/halt")
@@ -239,6 +257,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         req = parse(HaltRequest, data)
         info = await svc.halt(p, run_id, req.reason_code)
         return _json(200, envelope_ok(rid(request), info))
+
+    # --------------------------------------------------------- receipts
+    @app.get("/v1/runs/{run_id}/receipts")
+    async def receipts(run_id: str, request: Request):
+        p = principal_of(request)
+        items = svc.list_receipts(p, run_id)
+        return _json(200, envelope_ok(rid(request), {"items": items, "next_cursor": None}))
+
+    @app.post("/v1/runs/{run_id}/receipts/{receipt_id}/reconcile")
+    async def reconcile(run_id: str, receipt_id: str, request: Request):
+        p = principal_of(request)
+        data = await read_envelope(request)
+        idem_key(request)
+        req = parse(ReconcileRequest, data)
+        rec = svc.reconcile_receipt(p, run_id, receipt_id, req.resolution, req.reason_code)
+        return _json(200, envelope_ok(rid(request), rec))
 
     # ------------------------------------------------------------ audit
     @app.get("/v1/runs/{run_id}/audit")

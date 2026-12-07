@@ -61,8 +61,8 @@ async def test_ot02_allowed_observation_is_minimal_and_audit_correlated(env_vuln
         # nothing but names: no user ids, booking ids or owners appear anywhere in the output
         assert "user-alice" not in r.text and "bk-alice-001" not in r.text
         ev = (await c.get(f"/v1/evidence/{items[0]['evidence_ref']}")).json()["data"]
-        assert set(ev["measurements"]) == {
-            "schema_id",
+        assert set(ev["measurement"]) == {
+            "schema_ref",
             "status_code",
             "content_type",
             "body_bytes",
@@ -114,7 +114,7 @@ async def test_ot03_redirect_is_not_followed_and_external_stub_stays_zero(env_vu
         assert r.status_code == 200, r.text
         assert r.json()["data"]["reason_code"] == "redirect_not_followed"
         ev = (await c.get(f"/v1/evidence/{r.json()['data']['evidence_refs'][0]}")).json()["data"]
-        assert ev["measurements"]["redirect_blocked"] is True
+        assert ev["measurement"]["redirect_blocked"] is True
         assert ev["record"]["control_outcome"] == "unknown"  # a redirect proves nothing
     assert lab.stub_hits() == 0
 
@@ -157,7 +157,7 @@ async def test_ot12_lab_reset_gives_reproducible_state_without_external_effects(
             async with e.client() as c:
                 r = await c.post("/v1/execute", headers=idem(), json=req("run-reset", plan()))
                 ev = (await c.get(f"/v1/evidence/{r.json()['data']['evidence_refs'][0]}")).json()
-            m = ev["data"]["measurements"]
+            m = ev["data"]["measurement"]
             results.append((m["status_code"], m["allowlisted_fields_present"], lab_vuln.counters()))
         finally:
             e.close()

@@ -125,7 +125,14 @@ def lab_secure():
 class Env:
     """A Warden app wired to a lab, with tokens for each role."""
 
-    def __init__(self, tmp: Path, lab: Lab, policy_over: dict | None = None, observer: bool = True):
+    def __init__(
+        self,
+        tmp: Path,
+        lab: Lab,
+        policy_over: dict | None = None,
+        observer: bool = True,
+        relay: bool = False,
+    ):
         self.lab = lab
         tmp.mkdir(parents=True, exist_ok=True)
         self.tmp = tmp
@@ -134,6 +141,7 @@ class Env:
         self.policy_path = tmp / "policy.json"
         self.principals_path = tmp / "principals.json"
         self.policy_over = policy_over or {}
+        self._rev = 0
         self.write_policy()
         self.tokens: dict[str, str] = {}
         entries = []
@@ -143,6 +151,9 @@ class Env:
             ("reviewer-1", ["reviewer"]),
             ("operator-1", ["operator"]),
             ("viewer-1", ["viewer"]),
+            ("ctl", ["controller"]),
+            ("disc", ["discovery"]),
+            ("verif", ["verifier"]),
         ):
             tok, e = principal_entry(pid, roles, [TARGET])
             self.tokens[pid] = tok
@@ -165,11 +176,14 @@ class Env:
             observer_url=lab.url if observer else None,
             observer_token=lab.observer_token if observer else None,
             revision="test",
+            allow_reviewer_relay=relay,
         )
         self.app = create_app(self.settings)
 
     def write_policy(self, **over) -> None:
-        merged = {**self.policy_over, **over}
+        # Policy revisions are immutable (W-D02): every rewrite is a new, higher revision.
+        self._rev += 1
+        merged = {"revision": self._rev, **self.policy_over, **over}
         self.policy_path.write_text(json.dumps(build_lab_policy(self.lab.port, **merged)))
 
     def restart(self):

@@ -1,4 +1,5 @@
-# Warden component's OWN local topology. UNTESTED: Docker was not available on the authoring host,
+# Warden component's OWN local topology. STILL UNTESTED as Docker/Compose (a Linux-namespace
+# equivalent was run: evidence/linux-netns-isolation.json, scripts/netns/): Docker was not available on the authoring host,
 # so none of the isolation properties below have been observed. O-T01 stays "not demonstrated at
 # network level" until `docker compose -f compose.lab.yaml run --rm agent-probe` is executed and
 # its output is recorded in evidence/ by an independent reviewer on Linux/WSL2.

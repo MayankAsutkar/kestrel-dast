@@ -125,7 +125,7 @@ def main() -> None:
                 },
             }
 
-        print("health:", httpx.get(w + "/v1/health", trust_env=False).json()["data"]["ready"])
+        print("health:", httpx.get(w + "/v1/health", trust_env=False).json()["data"]["readiness"])
         direct = httpx.get(f"{lab}/api/bookings/bk-bob-001", trust_env=False)
         print("direct target access without gateway key ->", direct.status_code)
         obs = post(
