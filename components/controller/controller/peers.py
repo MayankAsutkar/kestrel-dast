@@ -32,7 +32,7 @@ _ROUTES = {
         ("GET", r"/v1/evidence/[A-Za-z0-9_.~:@-]{1,256}"),
         (
             "GET",
-            r"/v1/runs/[A-Za-z0-9_.~:@-]{1,256}/(?:approvals|audit(?:/verification)?)",
+            r"/v1/runs/[A-Za-z0-9_.~:@-]{1,256}/(?:approvals|receipts|audit(?:/verification)?)",
         ),
     ),
 }

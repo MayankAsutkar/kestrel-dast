@@ -1,5 +1,42 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Remaining-blocker review, 2026-12-07
+
+The revision test failure was a test pacing defect, not a shared test database:
+`Dispatcher.reserve` counts all target dispatches in a rolling 1,000 ms window;
+the laboratory policy allows five per second and the sixth fresh read arrived
+within that window. The test now waits 1.05 seconds before the sixth operation;
+the policy and its assertions are unchanged. Warden regression: 87 passed, two
+Linux namespace tests skipped. These skips do not establish Docker containment.
+
+Controller's peer route allowlist now admits only `GET /v1/runs/{run_id}/receipts`.
+The Warden route authenticates a run-read role and checks target scope; Controller
+has no new public receipt endpoint, no automatic consumption of receipts, and no
+reconciliation POST or recovery/dispatch path. A mock transport test exercises
+GET and rejects receipt detail and reconciliation paths. The real peer contract
+and authoritative recovery semantics still require D04 agreement and joint tests.
+
+### D05 producer–consumer comparison for Yasharth and Ojayit
+
+| Field or semantic | Warden producer | Verification fixture ownership consumer | Decision required |
+|---|---|---|---|
+| Envelope/schema | `service.py:get_evidence`: `{record, measurement}`; `evidence.py:measure`: `http-observation.v1` | `core.py:FixtureEvidence` requires `fixture-ownership-schema-v2`; `warden_client.py` rejects unknown schemas | Define a separately versioned reviewed live schema and capability; never rename observation into proof |
+| Measurement content | status, content type, byte count, truncation, redirect flag, allowlisted field names | resource, identity, snapshot and plan digest; positive and negative controls, valid authentication and completeness | Specify actual independently captured controls and resource/identity semantics |
+| Corroboration | One HTTP observation; no independent readback fields | two distinct source refs, two timestamps and matching access results | Agree separate reviewed sources and acquisition procedure; never synthesize missing observations |
+| Binding and revision | record has run, target, plan, oracle and observed revision; artifact digest hashes canonical observation | exact run/target/revision/plan/oracle plus resource/identity/snapshot and Verification binding digest | Agree authoritative revision provenance and canonical binding; Warden and Verification plan digests currently differ |
+| Provenance and digest | record contains source, audit/provenance refs, digest of its measurement | fixture-only `source=test_fixture`, unique audit and provenance refs containing both sources, digest of exact ownership measurement, timestamps between issuance and record time | Define trusted live provenance, artifact canonicalization and freshness without relabelling live records as fixtures |
+| Verdict | reviewed status-based oracle supplies `pass`, `fail` or `unknown` | fixture `control_outcome=pass`, both controls and valid auth, complete agreeing readback; inconclusive otherwise | Resolve semantic distinction between Warden's oracle result and control validity; add legitimate/inconclusive and unsupported schema tests |
+
+### Separate decisions for owner review
+
+* **D01 — Prem, Mayank, Yasharth, Ojayit + independent reviewer:** approve distinct per-service target/run scope provisioning and lifecycle (`warden/auth.py`, `verification/api.py`, Discovery API). Evidence: scoped role tests and Discovery's unready integrated state. Risk: cross-target access; dispatch stays disabled.
+* **D02 — Prem, Ojayit + independent reviewer:** approve independent immutable limits resolution, digest, revision, expiry and caps (`controller/orchestration.py`, `warden/limits.py`, `warden/service.py`). Evidence: Warden pinning tests, Controller immutable-reference tests; cross-service agreement remains unproven. Risk: divergent caps; dispatch stays disabled.
+* **D03 — Prem, Ojayit, Yasharth + independent reviewer:** approve exact canonical plan binding and authenticated reviewer delegation (`warden/policy.py`, `warden/approvals.py`, `controller/api.py`); relay remains off. Evidence: scoped and relay tests. Risk: forged identity or binding mismatch; approvals and dispatch stay disabled.
+* **D04 — Prem, Ojayit + independent reviewer:** approve durable scoped receipt DTO, operation identity, trust, reconciliation and handling of all ambiguous transport failures (`warden/limits.py`, `service.py`, `gateway.py`, `controller/peers.py`). Evidence: Warden receipt tests and read-only transport regression. Risk: mistaken replay after an effect; automatic execution and unapproved reconciliation stay disabled.
+* **D05 — Mayank, Yasharth, Ojayit, Prem + independent reviewer:** approve the live evidence and observation schema described above (`warden/evidence.py`, `verification/core.py`, Discovery contracts), with reviewed capabilities and provenance. Evidence: Verification rejects unsupported schemas. Risk: unsupported data promoted to proof; live proof and dispatch stay disabled.
+* **D06 — Prem, Tanishka, Yasharth:** approve readiness and Product projection semantics after real combined TLS/browser and dependency-failure checks (`product/server/app.py`, `controller/compatibility.py`). Evidence: Product and Controller local regressions. Risk: unavailable service presented as success; execution remains disabled for other decisions.
+* **D07 — Prem, Ojayit + independent reviewer:** approve final synthetic lab scope, observer separation, denied effects, reset and independently measured network containment (`compose.yaml`, `warden/docs/lab-scope-register.md`). Evidence: Warden local suite and historical Linux namespace evidence, not final Compose review. Risk: prohibited egress or effects; dispatch stays disabled.
+
 Status labels follow the requested audit vocabulary. Local tests do not prove
 joint operation or independent safety review. Source references below are relative
 to the repository root. Issue text is at GitHub issues #5–#8; no comments existed
@@ -21,7 +58,7 @@ when checked. `FINAL_V4_CHECKPOINT.md` records execution restrictions.
 | #7 canonical binding and authenticated reviewer delegation | OWNER_DECISION_REQUIRED | Warden `policy.py`, `approvals.py`; relay disabled; Controller integrated approval disabled | Agree authenticated delegation; never trust caller-asserted reviewer |
 | #7 durable receipts, uncertain reconciliation, correlation and no automatic retry | PARTIALLY_IMPLEMENTED | Warden `service.py`, `gateway.py`, `storage.py`; Controller `peers.py`; see Warden decision D04 | Ratify endpoints and reconciliation; post-send transport errors currently not always classified uncertain |
 | #7 reviewed observation outputs and structured measurements | OWNER_DECISION_REQUIRED | Singular wire shape implemented; ownership semantics still incompatible; Verification rejects unsupported schema | D05 review by backend owners and independent reviewer |
-| #7 isolated synthetic lab, separate observer, capabilities, controlled revisions, reset and prohibited effects | PARTIALLY_IMPLEMENTED | `components/warden/docs/lab-scope-register.md`, `lab/app.py`, isolation tests and historical namespace evidence | Final Compose topology and independent review not performed; revision test returned rate-limited on current host |
+| #7 isolated synthetic lab, separate observer, capabilities, controlled revisions, reset and prohibited effects | PARTIALLY_IMPLEMENTED | `components/warden/docs/lab-scope-register.md`, `lab/app.py`, isolation tests and historical namespace evidence | Final Compose topology and independent review not performed; revision test now paces reads within the unchanged rate limit |
 | #7 authorize/halt immutable idempotency, duplicate JSON rejection, bounded streaming | IMPLEMENTED_BUT_UNVERIFIED | `components/warden/warden/api.py`, `service.py`, `tests/policy/test_v4_hardening.py` | Complete final topology and independent safety assessment; no authority on replay |
 | #8 propagate Controller readiness and unavailable information | PARTIALLY_IMPLEMENTED | `components/product/server/app.py:167`; Product 126 Python and 20 UI tests passed | Joint deployment unverified; D06 owners review |
 | #8 connected runs/events/inventory/findings/audit/approvals/usage/reports/pagination and role denial | PARTIALLY_IMPLEMENTED | `components/product/evidence/handoff-v4.md`: actual standalone Controller with synthetic peers, approval decision fixture-only; Product contract suite passes | Joint connected flows, pagination and unavailable cases need actual combined execution |
@@ -48,7 +85,7 @@ Discovery remains standalone-only at `discovery/api.py:77`; its 11 local tests p
 The merged Warden now emits the singular `measurement` envelope. Its `http-observation.v1` still lacks the ownership controls and corroboration required by Verification; the latter must reject it as unsupported. Verification's 134 local tests passed. Please jointly review a versioned ownership capability/schema and canonical binding with Ojayit and Prem, then supply actual producer examples and fresh retest evidence. Keep integrated policy disabled and this issue open.
 
 ### #7
-Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. A post-send transport error can be classified as error rather than uncertain. The current lab revision test twice reached the configured rate limit and failed on the sixth read. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
+Warden includes scoped roles, policy/limits pinning, binding and additive receipts, with synthetic-lab and historical namespace evidence. Final Compose containment and independent sign-off remain outstanding; D03 delegation and D05 proof schema remain unratified. A post-send transport error can be classified as error rather than uncertain. The lab revision test now paces the sixth read to honor the unchanged five-per-second limit; 87 Warden tests pass and two Linux tests are skipped on Windows. Please review the exact D01–D05/D07 decisions and rerun final topology checks with an independent reviewer. Keep dispatch disabled and this issue open.
 
 ### #8
 Product now propagates Controller readiness. Product's 126 Python tests and 20 UI tests passed locally; the owner handoff records real Controller testing in standalone mode with synthetic peers, not joint deployment. Docker access prevented a fresh combined check. Please review D06 and provide joint TLS browser/report, pagination, role-denial and unavailable-dependency evidence. Keep this issue open.

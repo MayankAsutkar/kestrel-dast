@@ -82,3 +82,17 @@ Read `FINAL_V4_AUDIT.md` for the working requirement/decision matrix and
 unposted issue comment drafts. It is incomplete as a full independent review.
 The Warden test writes a tracked measurements file; the test-generated change
 was restored to its clean starting contents.
+
+## Remaining-blocker work, 2026-12-07
+
+The Warden revision test now paces its sixth read beyond the rolling one-second
+window; no limits or assertions changed. Full Warden suite: 87 passed, 2 skipped
+(Linux namespaces unavailable). Controller transport now permits Warden's
+read-only receipt listing, but no public receipt integration, reconciliation,
+automatic replay, or activation was added. See `FINAL_V4_AUDIT.md` for the
+producer/consumer comparison, separate D01–D07 owner requests and remaining
+risks. Controller suite: 76 passed and 7 subtests passed; integration suite:
+14 passed. Ruff and formatting checks passed for changed Python files. Git fetch
+again failed to write `.git/FETCH_HEAD`; the GitHub API lists
+no `integration/discovery`. Docker daemon access remains denied; no new build,
+deployment or independent containment verification was possible.

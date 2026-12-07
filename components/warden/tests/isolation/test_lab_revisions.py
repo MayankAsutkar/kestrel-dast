@@ -7,6 +7,8 @@ inconclusive (manual-review 202), plus a deploy-style patch that bumps the revis
 
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 import pytest
 
@@ -61,6 +63,9 @@ async def test_vulnerable_secure_legitimate_inconclusive_and_patch_transition(en
             assert (rec["control_outcome"], m["status_code"]) == ("pass", 403)
             # 6. regress and patch back: transitions are controlled and always bump the revision
             assert patch(lab, "vulnerable")["revision"] == "lab-rev-3"
+            # Five reads can fill the lab's per-target five-per-second window. Pace the
+            # next fresh operation; a rate-limit denial is not an uncertain-operation retry.
+            await asyncio.sleep(1.05)
             rec, _ = await read(c, "fx-alice-booking", cap="cap.read_booking_summary")
             assert rec["control_outcome"] == "fail" and rec["revision"] == "lab-rev-3"
         counters = lab.counters()
