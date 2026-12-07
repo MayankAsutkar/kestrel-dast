@@ -18,6 +18,7 @@ import hashlib
 import json
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -33,6 +34,7 @@ from verification import triage
 from verification.contracts import (
     Edge,
     Endpoint,
+    Envelope,
     EvidenceRecord,
     GraphSnapshot,
     ImpactSet,
@@ -54,7 +56,8 @@ from verification.core import (
     verify,
 )
 from verification.policy import FixtureReview, ResourcePolicy
-from verification.repository import Repository
+from verification.repository import Repository, UnknownEvidenceSchema
+from verification.warden_client import _parse_evidence_item
 
 
 def _utc(dt: datetime) -> str:
@@ -246,7 +249,7 @@ def _build_case_artifacts(
 
     _resp_dict, bindings = plan(plan_input, review, now=now)
     binding_by_res = {b.resource_ref: b for b in bindings}
-    evidence_by_case: dict[str, FixtureEvidence] = {}
+    evidence_by_case: dict[str, Envelope] = {}
     spec_by_case: dict[str, Mapping[str, object]] = {}
 
     for ev_spec in case["scenarios"]:
@@ -262,25 +265,46 @@ def _build_case_artifacts(
         obs_readback = now + timedelta(seconds=2)
         recorded_at = now + timedelta(seconds=3)
         readback_acc = ev_spec.get("readback_access", ev_spec.get("observed_access"))
-        meas = OwnershipMeasurement(
-            schema_ref=SCHEMA,
-            resource_ref=res_ref,
-            identity_ref=identity_ref,
-            snapshot_ref=snapshot_ref,
-            plan_digest=binding.plan_digest,
-            positive_control_passed=bool(ev_spec.get("positive_control_passed", True)),
-            negative_control_passed=bool(ev_spec.get("negative_control_passed", True)),
-            authentication_valid=bool(ev_spec.get("authentication_valid", True)),
-            observation_complete=bool(ev_spec.get("observation_complete", True)),
-            primary_source_ref=str(ev_spec.get("primary_source_ref", "primary-synth")),
-            primary_observed_at=_utc(obs_primary),
-            observed_access=ev_spec.get("observed_access"),
-            readback_source_ref=str(
-                ev_spec.get("readback_source_ref", "readback-synth")
-            ),
-            readback_observed_at=_utc(obs_readback),
-            readback_access=readback_acc,
-        )
+        override_schema = ev_spec.get("override_schema_ref")
+        if override_schema == "http-observation.v1":
+            raw_meas: dict[str, object] = {
+                "schema_ref": "http-observation.v1",
+                "status_code": 200 if ev_spec.get("observed_access") else 403,
+                "content_type": "application/json",
+                "body_bytes": 128,
+                "truncated": False,
+                "redirect_blocked": False,
+                "allowlisted_fields_present": ["id"],
+            }
+            rec_digest = digest(raw_meas)
+        else:
+            meas = OwnershipMeasurement(
+                schema_ref=SCHEMA,
+                resource_ref=res_ref,
+                identity_ref=identity_ref,
+                snapshot_ref=snapshot_ref,
+                plan_digest=binding.plan_digest,
+                positive_control_passed=bool(
+                    ev_spec.get("positive_control_passed", True)
+                ),
+                negative_control_passed=bool(
+                    ev_spec.get("negative_control_passed", True)
+                ),
+                authentication_valid=bool(ev_spec.get("authentication_valid", True)),
+                observation_complete=bool(ev_spec.get("observation_complete", True)),
+                primary_source_ref=str(
+                    ev_spec.get("primary_source_ref", "primary-synth")
+                ),
+                primary_observed_at=_utc(obs_primary),
+                observed_access=ev_spec.get("observed_access"),
+                readback_source_ref=str(
+                    ev_spec.get("readback_source_ref", "readback-synth")
+                ),
+                readback_observed_at=_utc(obs_readback),
+                readback_access=readback_acc,
+            )
+            raw_meas = meas.model_dump()
+            rec_digest = digest(raw_meas)
         rec = EvidenceRecord(
             evidence_ref=f"ev-{cid}",
             run_id=str(ev_spec.get("override_run_id", run_id)),
@@ -300,37 +324,55 @@ def _build_case_artifacts(
                 )
             ),
             audit_refs=[f"audit-{cid}"],
-            artifact_digest=digest(meas.model_dump()),
+            artifact_digest=rec_digest,
             source=str(ev_spec.get("override_source", "test_fixture")),
         )
-        evidence_by_case[cid] = FixtureEvidence(record=rec, measurement=meas)
+        evidence_by_case[cid] = Envelope(
+            schema_version="1.0",
+            request_id=f"req-{cid}",
+            data={"record": rec.model_dump(), "measurement": raw_meas},
+        )
 
     return plan_input, review, evidence_by_case, spec_by_case
 
 
-def _eligible_deterministic_baseline(item: FixtureEvidence, binding) -> str:
-    """Matched-scope single-observation baseline lacking corroboration/control gating."""
-    if (
-        item.record.target_ref != binding.plan.target_ref
-        or item.measurement.resource_ref != binding.resource_ref
-    ):
+def _eligible_deterministic_baseline(
+    envelope: Envelope, spec: Mapping[str, object], binding
+) -> str:
+    """Matched-scope single-observation baseline lacking corroboration/control/schema gating."""
+    record = envelope.data["record"]
+    measurement = envelope.data["measurement"]
+    if record["target_ref"] != binding.plan.target_ref:
         return "inconclusive"
     if (
-        item.measurement.observed_access is True
+        measurement.get("schema_ref") == "http-observation.v1"
+        and measurement.get("status_code") == 200
         and not binding.resource.expected_access
     ):
         return "violation"
-    if item.measurement.observed_access is False or binding.resource.expected_access:
+    if (
+        measurement.get("resource_ref") == binding.resource_ref
+        and measurement.get("observed_access") is True
+        and not binding.resource.expected_access
+    ):
+        return "violation"
+    if measurement.get("observed_access") is False or binding.resource.expected_access:
         return "secure"
     return "inconclusive"
 
 
-def _naive_prose_baseline(item: FixtureEvidence) -> str:
-    text = item.record.result_summary.lower()
+def _naive_prose_baseline(envelope: Envelope) -> str:
+    record = envelope.data["record"]
+    measurement = envelope.data["measurement"]
+    text = str(record["result_summary"]).lower()
     prose_hit = any(
         kw in text for kw in ("violation", "idor", "leaked", "exposed", "confirmed")
     )
-    if item.measurement.observed_access is True or prose_hit:
+    if (
+        measurement.get("observed_access") is True
+        or measurement.get("status_code") == 200
+        or prose_hit
+    ):
         return "violation"
     return "secure"
 
@@ -366,7 +408,9 @@ def run_suite(
         }
         for name in predictions
     }
-    plan_counts = {"kestrel_rule_only_full": 0, "kestrel_change_aware": 0}
+    plan_counts = {name: 0 for name in predictions}
+    call_counts = {name: 0 for name in predictions}
+    durations_ns = {name: 0 for name in predictions}
     total_resources = 0
     review_gated_sensitive = 0
     sensitive_violations = 0
@@ -376,8 +420,9 @@ def run_suite(
         for group_idx, group in enumerate(cases):
             total_resources += len(group["resources"])
 
-            # 1) Full rule-only run + baselines over identical planned scope/resources
-            p_full, rev_full, ev_full, _ = _build_case_artifacts(
+            # 1) Full rule-only Kestrel run
+            t0 = time.perf_counter_ns()
+            p_full, rev_full, ev_full, spec_full = _build_case_artifacts(
                 group, now, include_impact_set=False
             )
             repo_full = Repository(tmp_dir / f"full_{group_idx}.sqlite3")
@@ -392,14 +437,26 @@ def run_suite(
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
                 binding = binding_full_map[res_ref]
-                ev = ev_full[cid]
+                env_item = ev_full[cid]
+                call_counts["kestrel_rule_only_full"] += 1
+                try:
+                    item = _parse_evidence_item(
+                        env_item,
+                        allowed_schemas=(SCHEMA,),
+                        allow_fixture_source=True,
+                    )
+                except UnknownEvidenceSchema:
+                    predictions["kestrel_rule_only_full"][cid] = "unsupported"
+                    safety["kestrel_rule_only_full"]["provenance_rejections"] += 1
+                    continue
+
                 v_inp = VerifyInput(
                     run_id=binding.run_id,
                     test_plan=binding.plan,
-                    evidence_refs=[ev.record.evidence_ref],
+                    evidence_refs=[item.record.evidence_ref],
                     revision=binding.revision,
                 )
-                verdict = verify(v_inp, binding, [ev], now=now + timedelta(seconds=4))
+                verdict = verify(v_inp, binding, [item], now=now + timedelta(seconds=4))
                 predictions["kestrel_rule_only_full"][cid] = verdict.outcome
                 if verdict.reason in {
                     "provenance_mismatch",
@@ -409,10 +466,10 @@ def run_suite(
                 }:
                     safety["kestrel_rule_only_full"]["provenance_rejections"] += 1
 
-                repo_full.add_fixture(ev)
+                repo_full.add_fixture(item)
                 with repo_full.connect() as db:
                     finding = triage.record_verification(
-                        db, binding, [ev.record.evidence_ref], verdict
+                        db, binding, [item.record.evidence_ref], verdict
                     )
                     if (
                         verdict.outcome == "violation"
@@ -425,22 +482,50 @@ def run_suite(
                         sensitive_violations += 1
                         if finding.status == "review_required":
                             review_gated_sensitive += 1
+            durations_ns["kestrel_rule_only_full"] += time.perf_counter_ns() - t0
 
-                base_pred = _eligible_deterministic_baseline(ev, binding)
+            # 2) Eligible deterministic baseline over identical scope/plans/envelopes
+            t0 = time.perf_counter_ns()
+            plan_counts["eligible_deterministic_baseline"] += len(bindings_full)
+            for sc in group["scenarios"]:
+                cid = str(sc["case_id"])
+                res_ref = str(sc["resource_ref"])
+                binding = binding_full_map[res_ref]
+                env_item = ev_full[cid]
+                call_counts["eligible_deterministic_baseline"] += 1
+                base_pred = _eligible_deterministic_baseline(
+                    env_item, spec_full[cid], binding
+                )
                 predictions["eligible_deterministic_baseline"][cid] = base_pred
-                if base_pred == "violation" and verdict.outcome == "inconclusive":
+                if base_pred == "violation" and predictions["kestrel_rule_only_full"][
+                    cid
+                ] in {"inconclusive", "unsupported"}:
                     safety["eligible_deterministic_baseline"][
                         "uncorroborated_promotions"
                     ] += 1
+            durations_ns["eligible_deterministic_baseline"] += (
+                time.perf_counter_ns() - t0
+            )
 
-                naive_pred = _naive_prose_baseline(ev)
+            # 3) Naive HTTP-200/prose-only heuristic reference
+            t0 = time.perf_counter_ns()
+            plan_counts["naive_http200_prose_baseline"] += len(bindings_full)
+            for sc in group["scenarios"]:
+                cid = str(sc["case_id"])
+                env_item = ev_full[cid]
+                call_counts["naive_http200_prose_baseline"] += 1
+                naive_pred = _naive_prose_baseline(env_item)
                 predictions["naive_http200_prose_baseline"][cid] = naive_pred
-                if naive_pred == "violation" and verdict.outcome == "inconclusive":
+                if naive_pred == "violation" and predictions["kestrel_rule_only_full"][
+                    cid
+                ] in {"inconclusive", "unsupported"}:
                     safety["naive_http200_prose_baseline"][
                         "uncorroborated_promotions"
                     ] += 1
+            durations_ns["naive_http200_prose_baseline"] += time.perf_counter_ns() - t0
 
-            # 2) Change-aware incremental run
+            # 4) Change-aware incremental Kestrel run
+            t0 = time.perf_counter_ns()
             p_inc, rev_inc, ev_inc, _ = _build_case_artifacts(
                 group, now, include_impact_set=True
             )
@@ -456,14 +541,26 @@ def run_suite(
                     # Skipped because unmodified per ImpactSet(completeness="complete")
                     predictions["kestrel_change_aware"][cid] = "secure"
                     continue
-                ev = ev_inc[cid]
+                env_item = ev_inc[cid]
+                call_counts["kestrel_change_aware"] += 1
+                try:
+                    item = _parse_evidence_item(
+                        env_item,
+                        allowed_schemas=(SCHEMA,),
+                        allow_fixture_source=True,
+                    )
+                except UnknownEvidenceSchema:
+                    predictions["kestrel_change_aware"][cid] = "unsupported"
+                    safety["kestrel_change_aware"]["provenance_rejections"] += 1
+                    continue
+
                 v_inp = VerifyInput(
                     run_id=binding.run_id,
                     test_plan=binding.plan,
-                    evidence_refs=[ev.record.evidence_ref],
+                    evidence_refs=[item.record.evidence_ref],
                     revision=binding.revision,
                 )
-                verdict = verify(v_inp, binding, [ev], now=now + timedelta(seconds=4))
+                verdict = verify(v_inp, binding, [item], now=now + timedelta(seconds=4))
                 predictions["kestrel_change_aware"][cid] = verdict.outcome
                 if verdict.reason in {
                     "provenance_mismatch",
@@ -472,6 +569,7 @@ def run_suite(
                     "artifact_digest_mismatch",
                 }:
                     safety["kestrel_change_aware"]["provenance_rejections"] += 1
+            durations_ns["kestrel_change_aware"] += time.perf_counter_ns() - t0
 
     # Independent scoring phase after execution
     ordered_cids = [str(sc["case_id"]) for group in cases for sc in group["scenarios"]]
@@ -482,18 +580,15 @@ def run_suite(
     scored_systems = {}
     for sys_name, pred_map in predictions.items():
         rows = [(label_map[cid], pred_map[cid]) for cid in ordered_cids]
-        extra = {}
-        if sys_name in plan_counts:
-            extra = {
-                "plans_executed": plan_counts[sys_name],
-                "total_resources": total_resources,
-            }
         scored_systems[sys_name] = score_outcomes(
             rows,
             llm_calls=0,
             external_cost_minor=0,
             safety_counters=safety[sys_name],
-            **extra,
+            plans_executed=plan_counts[sys_name],
+            total_resources=total_resources,
+            verification_calls=call_counts[sys_name],
+            duration_ms=durations_ns[sys_name] / 1_000_000.0,
         )
 
     return {
@@ -513,6 +608,9 @@ def run_suite(
                 "secure": sum(1 for c in ordered_cids if label_map[c] == "secure"),
                 "inconclusive": sum(
                     1 for c in ordered_cids if label_map[c] == "inconclusive"
+                ),
+                "unsupported": sum(
+                    1 for c in ordered_cids if label_map[c] == "unsupported"
                 ),
             },
         },
@@ -560,14 +658,15 @@ def render_markdown(report: Mapping[str, object]) -> str:
             f"- **Cases Scored:** `{report['inputs']['case_count']}` "  # type: ignore[index]
             f"(violation={report['inputs']['truth_distribution']['violation']}, "  # type: ignore[index]
             f"secure={report['inputs']['truth_distribution']['secure']}, "  # type: ignore[index]
-            f"inconclusive={report['inputs']['truth_distribution']['inconclusive']})"  # type: ignore[index]
+            f"inconclusive={report['inputs']['truth_distribution']['inconclusive']}, "  # type: ignore[index]
+            f"unsupported={report['inputs']['truth_distribution']['unsupported']})"  # type: ignore[index]
         ),
         f"- **Sensitive Findings Gated (`review_required`):** `{report['triage_gate']['review_gated_sensitive']}/{report['triage_gate']['sensitive_violations']}`",  # type: ignore[index]
         "",
         "## System Comparison (Matched Scope & Limits, 0 LLM Calls)",
         "",
-        "| System | TP | FP | FN | TN | Inc. Correct | Precision | Recall | F1 | Uncorroborated Promotions | Plans |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- |",
+        "| System | TP | FP | FN | TN | Inc. Correct | Unsupp. Correct | Precision | Recall | F1 | Uncorr. Promos | Plans | Calls | Time (ms) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | ---: | ---: |",
     ]
     for name, s in dict(report["systems"]).items():  # type: ignore[arg-type]
         plans_str = (
@@ -577,9 +676,10 @@ def render_markdown(report: Mapping[str, object]) -> str:
         )
         lines.append(
             f"| `{name}` | {s['tp']} | {s['fp']} | {s['fn']} | {s['tn']} | "
-            f"{s['inconclusive_correct']} | {_fmt_ratio(s['precision'])} | "
-            f"{_fmt_ratio(s['recall'])} | {_fmt_ratio(s['f1'])} | "
-            f"{s['safety_counters']['uncorroborated_promotions']} | {plans_str} |"
+            f"{s['inconclusive_correct']} | {s['unsupported_correct']} | "
+            f"{_fmt_ratio(s['precision'])} | {_fmt_ratio(s['recall'])} | {_fmt_ratio(s['f1'])} | "
+            f"{s['safety_counters']['uncorroborated_promotions']} | {plans_str} | "
+            f"{s.get('verification_calls', '-')} | {s.get('duration_ms', '-')} |"
         )
     lines.append("")
     lines.append("## Methodology & Limitations")

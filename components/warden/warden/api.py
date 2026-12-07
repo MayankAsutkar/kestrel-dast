@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from typing import Any
 
@@ -28,6 +29,20 @@ from .service import Outcome, Settings, WardenService
 
 log = logging.getLogger("warden.api")
 MAX_BODY = 64 * 1024
+REQ_ID_RE = re.compile(r"^[A-Za-z0-9._:\-]{1,64}$")
+
+
+def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in pairs:
+        if k in out:
+            raise ValueError("duplicate JSON key")  # a duplicate field could smuggle a value
+        out[k] = v
+    return out
+
+
+def _no_constant(name: str) -> None:
+    raise ValueError(f"non-finite JSON constant {name}")
 
 
 class ApiError(Exception):
@@ -46,19 +61,43 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.svc = svc
 
     def rid(request: Request) -> str:
-        return request.headers.get("x-request-id", "")[:64] or f"r-{uuid.uuid4().hex[:16]}"
+        """Correlation id: the envelope request_id (what peers compare), else X-Request-ID."""
+        return (
+            getattr(request.state, "rid", None)
+            or request.headers.get("x-request-id", "")[:64]
+            or f"r-{uuid.uuid4().hex[:16]}"
+        )
+
+    async def pre(request: Request) -> None:
+        """Bounded STREAMING read of a POST body (never buffers more than MAX_BODY), strict JSON
+        (duplicate keys / NaN rejected). Runs before authentication so even rejections echo the
+        caller's request_id; nothing from the body is acted on until the caller is authenticated."""
+        cl = request.headers.get("content-length")
+        if cl is not None and (not cl.isdigit() or int(cl) > MAX_BODY):
+            raise ApiError(413, "REQUEST_TOO_LARGE", "request body too large")
+        buf = bytearray()
+        async for chunk in request.stream():
+            buf.extend(chunk)
+            if len(buf) > MAX_BODY:
+                raise ApiError(413, "REQUEST_TOO_LARGE", "request body too large")
+        request.state.env = None
+        try:
+            env = json.loads(bytes(buf), object_pairs_hook=_unique, parse_constant=_no_constant)
+        except (ValueError, RecursionError):
+            return
+        request.state.env = env
+        if isinstance(env, dict):
+            r = env.get("request_id")
+            if isinstance(r, str) and REQ_ID_RE.match(r):
+                request.state.rid = r
 
     def principal_of(request: Request) -> Principal:
         return svc.auth.authenticate(request.headers.get("authorization"))
 
     async def read_envelope(request: Request) -> dict[str, Any]:
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise ApiError(413, "REQUEST_TOO_LARGE", "request body too large")
-        try:
-            env = json.loads(raw)
-        except ValueError as exc:
-            raise ApiError(400, "INVALID_REQUEST", "body is not valid JSON") from exc
+        env = getattr(request.state, "env", None)
+        if env is None:
+            raise ApiError(400, "INVALID_REQUEST", "body is not valid strict JSON")
         if not isinstance(env, dict) or set(env) - {"schema_version", "request_id", "data"}:
             raise ApiError(400, "INVALID_REQUEST", "invalid envelope")
         if env.get("schema_version") != SCHEMA_VERSION:
@@ -116,13 +155,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ApiError(409, "IDEMPOTENCY_IN_PROGRESS", "request in progress", True)
         if state == "replay":
             status, text = payload
-            return _json(status, json.loads(text))
+            body = json.loads(text)
+            body["request_id"] = rid(request)  # never replay a stale correlation id
+            return _json(status, body)
         try:
             response: JSONResponse = await run()
         except BaseException:
             svc.idem_abandon(principal.principal_id, op, key)
             raise
         return response
+
+    def record_key(request: Request, op: str, principal: Principal, body: dict) -> None:
+        """Immutable idempotency for routes whose result must never be replayed as authority
+        (authorize) or that are naturally idempotent (halt, reconcile): the key is bound to its
+        first request body (a different body => 409) but the operation is always re-evaluated."""
+        key = idem_key(request)
+        state, _ = svc.idem_begin(principal.principal_id, op, key, body)
+        if state == "conflict":
+            raise ApiError(409, "IDEMPOTENCY_CONFLICT", "key reused with different request")
+        if state == "new":
+            svc.idem_done(principal.principal_id, op, key, 200, "{}")
 
     # ------------------------------------------------------------ health
     @app.get("/v1/health")
@@ -143,15 +195,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # -------------------------------------------------------- authorize
     @app.post("/v1/authorize")
     async def authorize(request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
-        idem_key(request)
         req = parse(AuthorizeRequest, data)
+        record_key(request, "authorize", p, data)
         return _json(200, envelope_ok(rid(request), svc.authorize(p, req)))
 
     # ---------------------------------------------------------- execute
     @app.post("/v1/execute")
     async def execute(request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
         req = parse(AuthorizeRequest, data)
@@ -176,6 +230,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ---------------------------------------------------------- observe
     @app.post("/v1/observe")
     async def observe(request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
         req = parse(ObserveRequest, data)
@@ -216,6 +271,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/approvals/{approval_id}/decision")
     async def decision(approval_id: str, request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
         req = parse(ApprovalDecisionRequest, data)
@@ -251,10 +307,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # ------------------------------------------------------------- halt
     @app.post("/v1/runs/{run_id}/halt")
     async def halt(run_id: str, request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
-        idem_key(request)
         req = parse(HaltRequest, data)
+        record_key(request, f"halt:{run_id}", p, data)
         info = await svc.halt(p, run_id, req.reason_code)
         return _json(200, envelope_ok(rid(request), info))
 
@@ -267,10 +324,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.post("/v1/runs/{run_id}/receipts/{receipt_id}/reconcile")
     async def reconcile(run_id: str, receipt_id: str, request: Request):
+        await pre(request)
         p = principal_of(request)
         data = await read_envelope(request)
-        idem_key(request)
         req = parse(ReconcileRequest, data)
+        record_key(request, f"reconcile:{run_id}:{receipt_id}", p, data)
         rec = svc.reconcile_receipt(p, run_id, receipt_id, req.resolution, req.reason_code)
         return _json(200, envelope_ok(rid(request), rec))
 

@@ -92,13 +92,39 @@ def test_synthetic_benchmark_harness_and_require_blind_gate(tmp_path):
     assert full["tp"] == 1
     assert full["fp"] == 0
     assert full["inconclusive_correct"] == 6
+    assert full["unsupported_correct"] == 1
     assert full["precision"]["value"] == 1.0
     assert full["safety_counters"]["uncorroborated_promotions"] == 0
+    assert full["verification_calls"] == 13
+    assert full["duration_ms"] >= 0.0
 
     assert inc["tp"] == 1
     assert inc["fp"] == 0
+    assert inc["unsupported_correct"] == 1
     assert inc["plans_executed"] < full["plans_executed"]
+    assert inc["verification_calls"] < full["verification_calls"]
 
     assert elig["fp"] > full["fp"]
+    assert elig["fp_on_unsupported"] == 1
     assert elig["precision"]["value"] < full["precision"]["value"]
     assert "kestrel_change_aware" in out_md.read_text(encoding="utf-8")
+
+
+def test_f1_matches_exact_precision_recall_algebra():
+    rows = [
+        ("violation", "violation"),
+        ("violation", "violation"),
+        ("violation", "inconclusive"),
+        ("secure", "violation"),
+        ("unsupported", "unsupported"),
+        ("inconclusive", "inconclusive"),
+    ]
+    scored = score_outcomes(rows)
+    p = scored["precision"]["value"]
+    r = scored["recall"]["value"]
+    expected_f1 = round((2 * p * r) / (p + r), 4)
+    assert scored["tp"] == 2
+    assert scored["fp"] == 1
+    assert scored["inconclusive_on_true_violation"] == 1
+    assert scored["unsupported_correct"] == 1
+    assert scored["f1"]["value"] == pytest.approx(expected_f1, abs=1e-4)

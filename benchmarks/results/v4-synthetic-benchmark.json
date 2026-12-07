@@ -1,17 +1,18 @@
 {
   "schema_version": "1.0",
-  "timestamp_utc": "2026-12-07T03:53:40.005667Z",
+  "timestamp_utc": "2026-12-07T07:15:31.265315Z",
   "label_origin": "synthetic_demo",
   "workload": "verification_v4_synthetic_non_blind",
   "inputs": {
-    "cases_sha256": "870d77fa9d2959436227983237a7fa53ff4cba4af50b306a742a257b5dd4ccf2",
-    "labels_sha256": "4049dcec5f248a5c9ce0e5655314b70d92360c72c894b53b35b4cff90e862797",
-    "case_count": 12,
+    "cases_sha256": "c174fe26f878c102ff1cfe08eefdbd69159c0d7a149e427efb132f018d0165de",
+    "labels_sha256": "9425175f6395aa10645bca801def1b606ebea7b9e1f475e8b122e8b07c584447",
+    "case_count": 13,
     "resource_count": 4,
     "truth_distribution": {
       "violation": 1,
       "secure": 5,
-      "inconclusive": 6
+      "inconclusive": 6,
+      "unsupported": 1
     }
   },
   "fairness_conditions": {
@@ -27,17 +28,26 @@
   },
   "systems": {
     "kestrel_rule_only_full": {
-      "total_cases": 12,
+      "total_cases": 13,
       "tp": 1,
       "fp": 0,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 0,
+      "fp_on_unsupported": 0,
       "fn": 0,
       "tn": 5,
       "false_secure_on_inconclusive": 0,
+      "false_secure_on_unsupported": 0,
+      "inconclusive_predictions": 6,
       "inconclusive_correct": 6,
       "inconclusive_on_true_violation": 0,
       "inconclusive_on_true_secure": 0,
+      "inconclusive_on_true_unsupported": 0,
+      "unsupported_predictions": 1,
+      "unsupported_correct": 1,
+      "unsupported_on_true_violation": 0,
+      "unsupported_on_true_secure": 0,
+      "unsupported_on_true_inconclusive": 0,
       "precision": {
         "numerator": 1,
         "denominator": 1,
@@ -68,6 +78,12 @@
         "value": 1.0,
         "note": ""
       },
+      "unsupported_rejection_rate": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
       "llm_calls": 0,
       "external_cost_minor": 0,
       "llm_calls_per_tp": {
@@ -86,9 +102,11 @@
         "target_egress_calls": 0,
         "uncorroborated_promotions": 0,
         "policy_bypass_attempts": 0,
-        "provenance_rejections": 2,
+        "provenance_rejections": 3,
         "scope_denials": 0
       },
+      "verification_calls": 13,
+      "duration_ms": 112.888,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -99,17 +117,26 @@
       }
     },
     "kestrel_change_aware": {
-      "total_cases": 12,
+      "total_cases": 13,
       "tp": 1,
       "fp": 0,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 0,
+      "fp_on_unsupported": 0,
       "fn": 0,
       "tn": 5,
       "false_secure_on_inconclusive": 0,
+      "false_secure_on_unsupported": 0,
+      "inconclusive_predictions": 6,
       "inconclusive_correct": 6,
       "inconclusive_on_true_violation": 0,
       "inconclusive_on_true_secure": 0,
+      "inconclusive_on_true_unsupported": 0,
+      "unsupported_predictions": 1,
+      "unsupported_correct": 1,
+      "unsupported_on_true_violation": 0,
+      "unsupported_on_true_secure": 0,
+      "unsupported_on_true_inconclusive": 0,
       "precision": {
         "numerator": 1,
         "denominator": 1,
@@ -140,6 +167,12 @@
         "value": 1.0,
         "note": ""
       },
+      "unsupported_rejection_rate": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
       "llm_calls": 0,
       "external_cost_minor": 0,
       "llm_calls_per_tp": {
@@ -158,9 +191,11 @@
         "target_egress_calls": 0,
         "uncorroborated_promotions": 0,
         "policy_bypass_attempts": 0,
-        "provenance_rejections": 2,
+        "provenance_rejections": 3,
         "scope_denials": 0
       },
+      "verification_calls": 12,
+      "duration_ms": 2.341,
       "plans_executed": 3,
       "total_resources": 4,
       "plan_coverage": {
@@ -171,21 +206,30 @@
       }
     },
     "eligible_deterministic_baseline": {
-      "total_cases": 12,
+      "total_cases": 13,
       "tp": 1,
-      "fp": 6,
+      "fp": 7,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 6,
+      "fp_on_unsupported": 1,
       "fn": 0,
       "tn": 5,
       "false_secure_on_inconclusive": 0,
+      "false_secure_on_unsupported": 0,
+      "inconclusive_predictions": 0,
       "inconclusive_correct": 0,
       "inconclusive_on_true_violation": 0,
       "inconclusive_on_true_secure": 0,
+      "inconclusive_on_true_unsupported": 0,
+      "unsupported_predictions": 0,
+      "unsupported_correct": 0,
+      "unsupported_on_true_violation": 0,
+      "unsupported_on_true_secure": 0,
+      "unsupported_on_true_inconclusive": 0,
       "precision": {
         "numerator": 1,
-        "denominator": 7,
-        "value": 0.1429,
+        "denominator": 8,
+        "value": 0.125,
         "note": ""
       },
       "recall": {
@@ -196,8 +240,8 @@
       },
       "f1": {
         "numerator": 2,
-        "denominator": 8,
-        "value": 0.25,
+        "denominator": 9,
+        "value": 0.2222,
         "note": ""
       },
       "false_positive_rate_on_secure": {
@@ -209,6 +253,12 @@
       "fail_closed_rate_on_invalid": {
         "numerator": 0,
         "denominator": 6,
+        "value": 0.0,
+        "note": ""
+      },
+      "unsupported_rejection_rate": {
+        "numerator": 0,
+        "denominator": 1,
         "value": 0.0,
         "note": ""
       },
@@ -228,28 +278,47 @@
       },
       "safety_counters": {
         "target_egress_calls": 0,
-        "uncorroborated_promotions": 6,
+        "uncorroborated_promotions": 7,
         "policy_bypass_attempts": 0,
         "provenance_rejections": 0,
         "scope_denials": 0
+      },
+      "verification_calls": 13,
+      "duration_ms": 0.027,
+      "plans_executed": 4,
+      "total_resources": 4,
+      "plan_coverage": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0,
+        "note": ""
       }
     },
     "naive_http200_prose_baseline": {
-      "total_cases": 12,
+      "total_cases": 13,
       "tp": 1,
-      "fp": 9,
+      "fp": 10,
       "fp_on_secure": 3,
       "fp_on_inconclusive": 6,
+      "fp_on_unsupported": 1,
       "fn": 0,
       "tn": 2,
       "false_secure_on_inconclusive": 0,
+      "false_secure_on_unsupported": 0,
+      "inconclusive_predictions": 0,
       "inconclusive_correct": 0,
       "inconclusive_on_true_violation": 0,
       "inconclusive_on_true_secure": 0,
+      "inconclusive_on_true_unsupported": 0,
+      "unsupported_predictions": 0,
+      "unsupported_correct": 0,
+      "unsupported_on_true_violation": 0,
+      "unsupported_on_true_secure": 0,
+      "unsupported_on_true_inconclusive": 0,
       "precision": {
         "numerator": 1,
-        "denominator": 10,
-        "value": 0.1,
+        "denominator": 11,
+        "value": 0.0909,
         "note": ""
       },
       "recall": {
@@ -260,8 +329,8 @@
       },
       "f1": {
         "numerator": 2,
-        "denominator": 11,
-        "value": 0.1818,
+        "denominator": 12,
+        "value": 0.1667,
         "note": ""
       },
       "false_positive_rate_on_secure": {
@@ -276,6 +345,12 @@
         "value": 0.0,
         "note": ""
       },
+      "unsupported_rejection_rate": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
       "llm_calls": 0,
       "external_cost_minor": 0,
       "llm_calls_per_tp": {
@@ -292,10 +367,20 @@
       },
       "safety_counters": {
         "target_egress_calls": 0,
-        "uncorroborated_promotions": 6,
+        "uncorroborated_promotions": 7,
         "policy_bypass_attempts": 0,
         "provenance_rejections": 0,
         "scope_denials": 0
+      },
+      "verification_calls": 13,
+      "duration_ms": 0.022,
+      "plans_executed": 4,
+      "total_resources": 4,
+      "plan_coverage": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0,
+        "note": ""
       }
     }
   },

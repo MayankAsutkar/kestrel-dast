@@ -1,5 +1,6 @@
 import asyncio
 
+import httpx
 import pytest
 
 from controller.peers import PeerClient, PeerError
@@ -18,6 +19,46 @@ TARGET = {
     "environment": "synthetic_lab",
     "authorized": True,
 }
+
+
+def test_warden_receipts_read_only_transport():
+    async def check():
+        client = PeerClient("standalone")
+        await client._clients["warden"].aclose()
+
+        def respond(request):
+            assert request.method == "GET"
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": request.headers["X-Request-ID"],
+                    "data": {"items": [], "next_cursor": None},
+                },
+            )
+
+        client._clients["warden"] = httpx.AsyncClient(
+            base_url="http://fixture.local", transport=httpx.MockTransport(respond)
+        )
+        try:
+            result = await client.call("warden", "GET", "/v1/runs/run-1/receipts")
+            assert result == {"items": [], "next_cursor": None}
+            with pytest.raises(PeerError, match="UNSUPPORTED"):
+                await client.call(
+                    "warden",
+                    "POST",
+                    "/v1/runs/run-1/receipts/rcp-1/reconcile",
+                    {},
+                    "key",
+                )
+            with pytest.raises(PeerError, match="UNSUPPORTED"):
+                await client.call("warden", "GET", "/v1/runs/run-1/receipts/rcp-1")
+        finally:
+            await client.aclose()
+
+    run(check())
+
+
 LIMITS = {
     "limits_ref": "synthetic-limits",
     "deadline_at": "2099-01-01T00:00:00Z",

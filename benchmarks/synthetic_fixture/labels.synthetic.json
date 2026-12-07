@@ -14,6 +14,7 @@
     "v4-synth-09-missing-readback": "inconclusive",
     "v4-synth-10-conflicting-readback": "inconclusive",
     "v4-synth-11-wrong-run-provenance": "inconclusive",
-    "v4-synth-12-stale-observation": "inconclusive"
+    "v4-synth-12-stale-observation": "inconclusive",
+    "v4-synth-13-unsupported-http-obs": "unsupported"
   }
 }

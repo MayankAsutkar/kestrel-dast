@@ -112,6 +112,9 @@ def test_alias_conflict_and_readiness_fail_closed():
         wire_payload("warden", "/v1/execute", {"plan": {}, "test_plan": {}})
     good = {"mode": "integrated", "contract_version": "1.0", "readiness": True}
     assert peer_is_ready("verification", good)
+    assert peer_is_ready("warden", good)
+    assert not peer_is_ready("warden", {**good, "ready": False})
+    assert not peer_is_ready("warden", {**good, "readiness": "true"})
     for bad in (
         {**good, "readiness": "true"},
         {**good, "ready": False},

@@ -54,6 +54,6 @@ def peer_is_ready(service: str, value: dict) -> bool:
     """Strictly accept the baseline readiness spellings, never truthy strings."""
     if value.get("contract_version") != "1.0" or value.get("mode") != "integrated":
         return False
-    key = "readiness" if service == "verification" else "ready"
+    key = "readiness" if service in {"verification", "warden"} else "ready"
     other = "ready" if key == "readiness" else "readiness"
     return value.get(key) is True and (other not in value or value[other] is True)

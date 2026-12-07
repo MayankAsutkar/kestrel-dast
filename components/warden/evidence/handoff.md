@@ -3,14 +3,14 @@
 * Owner: Ojayit · branch `integration/warden` · repository `https://github.com/MayankAsutkar/kestrel-dast.git`
 * Baseline (full): `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9`; all five component ancestors verified
   (`9b1b7ba eb34064 0bb3869 b803cdb c58092a`).
-* **Tested commit:** `567bad94cab341c49b647778453e3514e2a86fe4` (all code/tests). The pushed tip is this
+* **Tested commits:** `567bad94cab341c49b647778453e3514e2a86fe4` (first V4 delivery), then the issue-#7 follow-up commit (W-D11; see delivery message for its SHA). The pushed tip is this
   file's own docs-only commit on top of it; the exact pushed SHA and remote check are in the delivery
   message (a file cannot contain its own commit hash).
 * **Status: `WORKSTREAM_READY`-with-gaps → reported as `LOCAL_READY`; integrated status `INTEGRATION_PENDING`.**
   Not `INTEGRATED_VERIFIED`. Not merged into main.
 
 ## Scope
-* Changed only `components/warden/` (38 files, reviewed with `git diff --cached --name-only`; no root,
+* Changed only `components/warden/` (41 files, reviewed with `git diff --cached --name-only`; no root,
   peer, or shared files; `lab/` at repo root not needed).
 * IDs: V3 O-T01–O-T13 and V4 W01–W06 — see `evidence/requirement-matrix.md` (honest PARTIALs there).
 * P0: done locally except Docker-based isolation, ownership evidence schema (blocked, D05) and the
@@ -37,7 +37,7 @@
 ## Evidence table
 | Gate | Status | Command / exit | Evidence | Tested SHA/config | Fixture or actual | Reviewer |
 |---|---|---|---|---|---|---|
-| V3 O-T02–O-T12 (local) | PASS | `python -m pytest -rs` → 87 passed, 2 skipped, exit 0 | `evidence/test-run.txt` | 567bad9 + Win11/Py3.14.3 | actual lab subprocess, in-process ASGI | none |
+| V3 O-T02–O-T12 (local) | PASS | `python -m pytest -rs` → 94 passed, 2 skipped, exit 0 | `evidence/test-run.txt` | follow-up commit after 567bad9, Win11/Py3.14.3 | actual lab subprocess, in-process ASGI | none |
 | V3 O-T01 direct access | PASS on Linux namespaces; Compose NOT_RUN | `bash scripts/netns/run_isolation.sh` → 13/13, exit 0 | `evidence/linux-netns-isolation.json` | WSL2 6.18, Py3.14.4 | actual sockets, scripted agent | none |
 | Negative control | FAIL as intended | `KESTREL_NETNS_NEGATIVE_CONTROL=1 bash …` → exit 1 | `…-NEGATIVE-CONTROL.json` | same | actual | none |
 | Linux wrapper tests | PASS | `pytest tests/isolation/test_netns_topology.py` in WSL → 2 passed | (console, not saved) | same | actual | none |
@@ -53,7 +53,7 @@
 * `ruff check .` and `ruff format --check .` clean. No type checker configured. Dependency
   licenses: `LICENSES.md` (not re-reviewed); no SBOM/Trivy/Bandit run. Secret scan of staged diff:
   pattern grep only, nothing found.
-* Tests vs subtests: 89 test functions/cases collected; no subtests.
+* Tests vs subtests: 96 test functions/cases collected; no subtests.
 * Known warnings: none observed in the final test run.
 
 ## Measured value
