@@ -6,8 +6,8 @@
 | Assigned branch | `integration/product` |
 | Repository | `https://github.com/MayankAsutkar/kestrel-dast` |
 | Baseline full SHA | `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9` (all five component ancestors verified) |
-| Tested commit SHA | working tree on `integration/product`; fill in after the authorized commit |
-| Pushed SHA / remote verified | fill in after the authorized push |
+| Tested commit SHA | `b374699edbdb3b7f7971be490dcbe15250e0a76e` (all gates above ran on this tree before commit) |
+| Pushed SHA / remote verified | `b374699edbdb3b7f7971be490dcbe15250e0a76e`; `git ls-remote origin refs/heads/integration/product` returned the same SHA |
 
 **Status:** `WORKSTREAM_READY`. Integrated status is `INTEGRATION_PENDING`: the
 product was exercised against the real Controller code in its standalone mode
@@ -119,7 +119,7 @@ Controller-reported ledger value, not a provider invoice. Benchmark results in
 
 ## Git
 
-- Commit, local SHA, remote SHA and push status: to be recorded after
-  authorization.
+- Commit `b374699edbdb3b7f7971be490dcbe15250e0a76e` on `integration/product`; local and remote SHAs match.
+  This SHA-recording edit is a docs-only follow-up commit.
 - Path scope: `components/product/` only.
 - Not merged into main.
