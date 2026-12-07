@@ -1,5 +1,46 @@
 # Joint release and synthetic acceptance checklist
 
+## Deployable candidate continuation
+
+Actual Discovery, Warden, Controller and Verification factories now have
+disabled-by-default candidate registration. Opt-in `synthetic` configuration
+requires a signed operator document and pinned key file. The optional
+`compose.candidate.yaml` mounts the shared package read-only; it does not set
+registration or enroll a target. Existing V1 readiness stays unready.
+
+Actual loopback HTTP validated the Discovery factory, scoped versioned calls,
+Controller persistence, authentication denial and V1 deny-all readiness.
+Signed synthetic configuration and tamper rejection were tested. Candidate
+attestation preserves a denied policy decision and rejects altered, stale and
+cross-operation attestations. The service wrapper obtains its decision from
+actual Warden authorization; its full network/receipt path is not accepted yet.
+Affected integration/Discovery/Verification: 236 passed, five dependency
+warnings. Product UI: 21 passed. A prior combined attempt hit a Discovery
+timestamp substring assertion; the unchanged capture suite rerun passed.
+
+Remaining implementation/acceptance: final configured multi-service candidate
+network test, Controller candidate inventory projection into Product's actual
+HTTP/UI route, evidence/receipt pagination through that route, full attestation
+handoff to operation persistence, and signed-config lifecycle/rollback handling.
+New factory registration is not evidence these remaining paths work. Final TLS
+browser, owner ratification, real corroboration acquisition and independent
+containment acceptance remain outstanding. Historical Tanishka fixture and
+standalone browser results do not verify this deployment.
+
+Operator deny-all packaging check after review (preserve credentials and volumes):
+
+```powershell
+docker compose -f compose.yaml -f compose.candidate.yaml config --quiet
+docker compose -f compose.yaml -f compose.candidate.yaml build controller discovery verification warden
+docker compose -f compose.yaml -f compose.candidate.yaml up -d
+python integration/smoke.py --output .audit-tmp/operator-deployable-deny-all.json
+```
+
+These commands leave candidate registration disabled. Do not enable target
+dispatch or integrated approvals. Signed synthetic fixture configuration needs
+separately mounted private files and owner review; none were generated or
+committed. No post-change Docker or connected TLS browser pass is claimed.
+
 Status: **BLOCKED; not competition-ready or independently accepted.** This
 checklist prepares the joint run; it does not authorize target operations.
 Decision packet: [FINAL_V4_AUDIT.md](FINAL_V4_AUDIT.md); historical and current

@@ -58,10 +58,14 @@ def configure_candidate(app, service, backend=None):
     contexts = [
         ReviewedRunContext.model_validate(item) for item in document["contexts"]
     ]
-    batches = {
-        run: ReviewedObservationBatch.model_validate(batch)
-        for run, batch in document["batches"].items()
-    }
+    batches = (
+        {
+            run: ReviewedObservationBatch.model_validate(batch)
+            for run, batch in document["batches"].items()
+        }
+        if service in {"discovery", "warden"}
+        else {}
+    )
     if any(
         item.source != "synthetic_fixture"
         for batch in batches.values()
@@ -112,6 +116,55 @@ def configure_candidate(app, service, backend=None):
                 return batch.model_dump()
 
         backend = ObservationBackend()
+    elif service == "controller":
+        from controller.review_v11 import CandidateController
+
+        from .candidate_transport import NetworkCandidateClient
+
+        source = document.get("observation_service")
+        if not isinstance(source, dict) or set(source) != {"origin", "token"}:
+            raise ValueError("fixed Discovery service required")
+        peer = NetworkCandidateClient(source["origin"], source["token"])
+        state = CandidateController(document["state_path"], None, "")
+
+        class ControllerBackend:
+            async def refresh(self, bearer, *, run_id, target_ref):
+                identities.require(
+                    bearer, role="controller", run_id=run_id, target_ref=target_ref
+                )
+                graph = await state.refresh_via_transport(
+                    peer, run_id=run_id, target_ref=target_ref
+                )
+                return graph.model_dump()
+
+        backend = ControllerBackend()
+    elif service == "verification":
+        from datetime import UTC, datetime
+
+        from verification.review_v11 import validate_candidate_evidence
+
+        class VerificationBackend:
+            def refresh(self, bearer, *, run_id, target_ref):
+                identities.require(
+                    bearer, role="controller", run_id=run_id, target_ref=target_ref
+                )
+                item = document["batches"].get(run_id)
+                if not isinstance(item, dict) or set(item) != {"evidence", "expected"}:
+                    raise ValueError("reviewed synthetic evidence unavailable")
+                if (
+                    item["expected"]["run_id"] != run_id
+                    or item["expected"]["target_ref"] != target_ref
+                ):
+                    raise ValueError("verification context mismatch")
+                result = validate_candidate_evidence(
+                    item["evidence"],
+                    expected=item["expected"],
+                    now=datetime.now(UTC),
+                    synthetic_only=True,
+                )
+                return {"status": result, "source": "test_fixture", "finding": None}
+
+        backend = VerificationBackend()
     else:
         raise ValueError(
             "candidate runtime registration is not implemented for this service"

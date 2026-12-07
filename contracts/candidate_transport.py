@@ -56,6 +56,18 @@ def create_candidate_app(discovery):
                 )
             bearer = request.headers.get("Authorization", "")
             data = envelope.data
+            if not hasattr(
+                discovery,
+                {"revision": "record_revision_event"}.get(operation, operation),
+            ):
+                return JSONResponse(
+                    {
+                        "schema_version": "1.1",
+                        "request_id": request_id,
+                        "error": "unsupported_operation",
+                    },
+                    status_code=404,
+                )
             if operation == "revision":
                 result = discovery.record_revision_event(bearer, data).model_dump()
             elif operation in {"refresh", "snapshot", "impact"}:
@@ -86,6 +98,10 @@ def create_candidate_app(discovery):
                     },
                     status_code=404,
                 )
+            import inspect
+
+            if inspect.isawaitable(result):
+                result = await result
             return {"schema_version": "1.1", "request_id": request_id, "data": result}
         except PermissionError:
             return JSONResponse(

@@ -240,6 +240,7 @@ def create_app(
     warden_client: WardenClient | None = None,
     integrated_policy_approved: bool | None = None,
     enable_p1_mock: bool | None = None,
+    candidate_backend=None,
 ):
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
     token = token if token is not None else os.getenv("KESTREL_SERVICE_TOKEN", "")
@@ -684,6 +685,9 @@ def create_app(
             )
         return success(request.state.rid, head.finding.model_dump())
 
+    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+        from contracts.candidate_runtime import configure_candidate
+        configure_candidate(app, "verification", candidate_backend)
     return app
 
 
