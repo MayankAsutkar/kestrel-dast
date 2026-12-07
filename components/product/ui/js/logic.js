@@ -212,6 +212,24 @@ export function parseEnvelope(body, httpStatus) {
   return { data: body.data, meta: body.meta || null, requestId: body.request_id };
 }
 
+/** Fetch a bounded complete findings list; a partial list must never produce totals. */
+export async function collectFindingPages(fetchPage, maxPages = 10) {
+  const items = [];
+  const seen = new Set();
+  let cursor = null;
+  for (let i = 0; i < maxPages; i += 1) {
+    const page = await fetchPage(cursor);
+    items.push(...page.items);
+    cursor = page.next_cursor;
+    if (!cursor) return items;
+    if (seen.has(cursor)) {
+      throw Object.assign(new Error('Controller repeated a findings cursor'), { code: 'pagination_incomplete' });
+    }
+    seen.add(cursor);
+  }
+  throw Object.assign(new Error('Findings exceed the page limit'), { code: 'pagination_incomplete' });
+}
+
 /** Human explanation of an error code (truthful; no optimistic wording). */
 export function explainError(err) {
   const map = {
@@ -219,6 +237,7 @@ export function explainError(err) {
     denied: 'The controller denied this action for your role or target.',
     csrf_failed: 'Session check failed. Reload the page and sign in again.',
     dependency_unavailable: 'The controller (or one of its peers) is unavailable. No data is shown instead.',
+    pagination_incomplete: 'The controller did not return a complete findings list. No totals are shown.',
     controller_mode_mismatch: 'The configured controller is in a different mode. No data is shown.',
     invalid_upstream: 'The controller returned malformed data, so nothing was displayed.',
     version_mismatch: 'The controller speaks an incompatible contract version.',

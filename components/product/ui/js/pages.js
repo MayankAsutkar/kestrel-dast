@@ -4,7 +4,7 @@ import { enc, get, post } from './api.js';
 import { handleAuthError, isCurrent, link, refreshSession, state } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
-  FINDING_GROUPS, approvalState, countBy, describeHalt, edgeEvidence, explainError,
+  FINDING_GROUPS, approvalState, collectFindingPages, countBy, describeHalt, edgeEvidence, explainError,
   formatConfidence, formatMinor, formatTime, inventoryFields, isSafeId, isTerminal,
   localToUtcIso, measurementNote, mergeEvents, nextDelay, parseRefList, severityClass, show,
   stageTrail, statusClass,
@@ -43,16 +43,10 @@ function needRun(root, ctx, title) {
 }
 
 async function allFindings(runId) {
-  const items = [];
-  let cursor = null;
-  for (let i = 0; i < 10; i += 1) {
+  return collectFindingPages(async (cursor) => {
     const q = cursor ? `?cursor=${enc(cursor)}` : '';
-    const page = (await get(`/api/v1/runs/${enc(runId)}/findings${q}`)).data;
-    items.push(...page.items);
-    cursor = page.next_cursor;
-    if (!cursor) break;
-  }
-  return items;
+    return (await get(`/api/v1/runs/${enc(runId)}/findings${q}`)).data;
+  });
 }
 
 function bars(counts, unknownKey = 'unknown') {

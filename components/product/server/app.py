@@ -592,14 +592,17 @@ def create_app(
         return {"items": items, "truncated": truncated}
 
     async def all_findings(session: Session, run_id: str) -> list:
-        items, cursor = [], None
+        items, cursor, seen = [], None, set()
         for _ in range(MAX_PAGES):
             page = await read_findings(session, run_id, cursor)
             items += page["items"]
             cursor = page["next_cursor"]
             if not cursor:
-                break
-        return items
+                return items
+            if cursor in seen:
+                raise UpstreamError(502, "pagination_incomplete", "Controller repeated a findings cursor")
+            seen.add(cursor)
+        raise UpstreamError(502, "pagination_incomplete", "Findings exceed the report page limit")
 
     async def all_audit(session: Session, run_id: str) -> dict:
         items, cursor, verification, truncated = [], None, None, True

@@ -358,6 +358,19 @@ def test_report_marks_unavailable_sections(make_harness):
     assert report["usage"]["status"] == "available"
 
 
+def test_report_does_not_publish_partial_findings_as_complete(harness, monkeypatch):
+    import server.app as product_app
+
+    harness.login()
+    run = harness.start_run()
+    harness.approve(run)
+    monkeypatch.setattr(product_app, "MAX_PAGES", 1)
+    report = harness.client.get(f"/api/v1/runs/{run}/report.json").json()
+    assert report["findings"]["status"] == "unavailable"
+    assert report["findings"]["reason_code"] == "pagination_incomplete"
+    assert "data" not in report["findings"]
+
+
 def test_markdown_report_escapes_untrusted(harness):
     harness.login()
     run = harness.start_run()
