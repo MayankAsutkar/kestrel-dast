@@ -39,6 +39,19 @@ def respond(request, *, data=None, error=None, status=200):
     return JSONResponse(payload, status_code=status)
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def reject_constant(_value):
+    raise ValueError("Non-finite JSON value")
+
+
 async def parse(request, dto):
     body = bytearray()
     async for chunk in request.stream():
@@ -46,12 +59,17 @@ async def parse(request, dto):
             raise Problem(400, "invalid_schema", "Request is too large")
         body.extend(chunk)
     try:
-        envelope = Envelope.model_validate_json(body)
+        document = json.loads(
+            body,
+            object_pairs_hook=unique_fields,
+            parse_constant=reject_constant,
+        )
+        envelope = Envelope.model_validate(document)
         request.state.request_id = envelope.request_id
         if envelope.schema_version != VERSION:
             raise Problem(409, "invalid_schema", "Expected contract version 1.0")
         return dto.model_validate(envelope.data)
-    except ValidationError:
+    except (ValidationError, ValueError, UnicodeDecodeError):
         raise Problem(400, "invalid_schema", "Invalid request fields") from None
 
 

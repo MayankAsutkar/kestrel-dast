@@ -37,6 +37,12 @@ Captured traffic supplies the latest observed visit within the fixture journey. 
 
 This component runs on captured synthetic HTTP observations and offline fixture metadata. Live collection, raw HAR/JS ingestion, Warden communication, autonomous DAST, producer/consumer inference, and historical zombie/shadow classification are outside this delivery. Integrated mode returns 503. The service has no outgoing target client. The OpenAPI preview has no server addresses, credential values or inferred field types.
 
+Final integration review added duplicate-field, non-finite-number and malformed
+JSON rejection to the bounded request parser. These checks do not turn this
+offline service into an integrated observation client. Warden's current
+observation does not carry an independently reviewed run revision; D01/D05/D07
+must be resolved before integrated Discovery can become ready.
+
 See `evidence/discovery-report.md` for the recorded verification and limitations. The team contract freeze, baseline SHA and release checks remain integration items.
 
 ## Add to the existing repository
