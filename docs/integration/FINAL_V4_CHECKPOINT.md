@@ -136,3 +136,30 @@ end-to-end, Product combined browser and independent containment remain blocked.
 The actual Controller standalone synthetic-peer Product API and browser scripts
 passed 20/20 and 18/18, respectively, over loopback HTTP; this is not the
 integrated TLS deployment. Product test-generated screenshots were restored.
+
+## Operator Docker preflight and health-probe correction
+
+The operator reports that at source checkpoint `360f9d0` all five images built,
+Compose configuration validated, and all six containers started in normal
+PowerShell. Observed health HTTP statuses: Controller 200, Discovery 503,
+Verification 200, Warden 503, Product 200. The smoke test did **not** pass:
+the Warden probe rejected its 503 data envelope as a missing error envelope.
+
+Warden's actual health endpoint returns a V1 data envelope with
+`readiness=false` and HTTP 503 when unready; Discovery instead returns a 503
+`dependency_unavailable` error envelope. The probe now explicitly validates
+both shapes, rejects other errors and contradictory or malformed readiness,
+and smoke rejects unexpectedly ready services. Focused tests use the actual
+Warden and Discovery ASGI health producers. The Docker daemon is inaccessible
+inside this sandbox, so the corrected real-container smoke has not been rerun.
+The operator-reported container start does not establish independent isolation.
+Focused verification: 17 probe/smoke tests passed, two Warden health-contract
+tests passed, and one integrated Discovery health test passed; Ruff and format
+checks passed. These are not a replacement for the operator's container rerun.
+
+An earlier Nginx read-only filesystem error was not provided in current logs
+and could not be inspected here. Current `integration/nginx.conf` directs PID
+and temporary paths to `/tmp`, and Compose supplies `/tmp` tmpfs; the reported
+current failure is the Warden probe exception. Check timestamped operator-side
+ingress logs if a current Nginx failure appears; do not infer its absence from
+historical logs or from this source inspection.
