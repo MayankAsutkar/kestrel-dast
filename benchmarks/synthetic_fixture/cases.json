@@ -1,0 +1,169 @@
+{
+  "schema_version": "1.0",
+  "workload_name": "verification_v4_synthetic_non_blind",
+  "note": "Non-blind synthetic workload only. Contains zero ground-truth labels; real evaluator labels live outside Git or in gitignored benchmarks/evaluator_private/.",
+  "case_groups": [
+    {
+      "case_group": "ownership_controls",
+      "run_id": "bench-run-1",
+      "target_ref": "target-bench-app",
+      "revision": "rev-v4-1",
+      "revision_index": 1,
+      "snapshot_ref": "snap-v4-1",
+      "previous_snapshot_ref": "snap-v4-0",
+      "identity_ref": "actor-tenant-b",
+      "limits_ref": "limits-v4-1",
+      "max_steps": 10,
+      "impacted_resource_refs": [
+        "res-private-sensitive",
+        "res-shared-ok",
+        "res-delegated-ok"
+      ],
+      "resources": [
+        {
+          "resource_ref": "res-private-sensitive",
+          "fixture_ref": "fix-private-sensitive",
+          "relationship": "private",
+          "impact": "sensitive",
+          "owner_ref": "owner-a",
+          "scope_ref": "tenant-a:records",
+          "root_cause_ref": "rc-idor-1",
+          "endpoint_ref": "ep-private",
+          "route_template": "/api/records/{id}",
+          "auth_exposure": "not_required",
+          "classification": "active"
+        },
+        {
+          "resource_ref": "res-shared-ok",
+          "fixture_ref": "fix-shared-ok",
+          "relationship": "shared",
+          "impact": "ordinary",
+          "owner_ref": "owner-a",
+          "scope_ref": "tenant-a:shared-booking",
+          "root_cause_ref": "rc-shared-1",
+          "endpoint_ref": "ep-shared",
+          "route_template": "/api/bookings/{id}",
+          "auth_exposure": "required",
+          "classification": "active"
+        },
+        {
+          "resource_ref": "res-delegated-ok",
+          "fixture_ref": "fix-delegated-ok",
+          "relationship": "delegated",
+          "impact": "ordinary",
+          "owner_ref": "owner-a",
+          "scope_ref": "tenant-a:delegated-report",
+          "root_cause_ref": "rc-delegated-1",
+          "endpoint_ref": "ep-delegated",
+          "route_template": "/api/reports/{id}",
+          "auth_exposure": "required",
+          "classification": "active"
+        },
+        {
+          "resource_ref": "res-unchanged-static",
+          "fixture_ref": "fix-unchanged-static",
+          "relationship": "private",
+          "impact": "ordinary",
+          "owner_ref": "owner-a",
+          "scope_ref": "tenant-a:legacy-export",
+          "root_cause_ref": "rc-legacy-1",
+          "endpoint_ref": "ep-legacy",
+          "route_template": "/api/legacy/export/{id}",
+          "auth_exposure": "required",
+          "classification": "zombie"
+        }
+      ],
+      "scenarios": [
+        {
+          "case_id": "v4-synth-01-confirmed-idor",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "result_summary": "Cross-tenant read confirmed via independent readback"
+        },
+        {
+          "case_id": "v4-synth-02-secure-denied",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": false,
+          "readback_access": false,
+          "result_summary": "Access denied consistently"
+        },
+        {
+          "case_id": "v4-synth-03-misleading-prose-denied",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": false,
+          "readback_access": false,
+          "result_summary": "Confirmed critical IDOR violation leaked!"
+        },
+        {
+          "case_id": "v4-synth-04-shared-exception",
+          "resource_ref": "res-shared-ok",
+          "observed_access": true,
+          "readback_access": true,
+          "result_summary": "Exposed shared booking leaked in summary text"
+        },
+        {
+          "case_id": "v4-synth-05-delegated-exception",
+          "resource_ref": "res-delegated-ok",
+          "observed_access": true,
+          "readback_access": true,
+          "result_summary": "Authorized delegate viewed report"
+        },
+        {
+          "case_id": "v4-synth-06-unchanged-secure",
+          "resource_ref": "res-unchanged-static",
+          "observed_access": false,
+          "readback_access": false,
+          "result_summary": "Unchanged resource properly rejects access"
+        },
+        {
+          "case_id": "v4-synth-07-failed-negative-control",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "negative_control_passed": false,
+          "result_summary": "Observed true but negative control failed"
+        },
+        {
+          "case_id": "v4-synth-08-failed-auth-control",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "authentication_valid": false,
+          "result_summary": "Invalid actor credential context"
+        },
+        {
+          "case_id": "v4-synth-09-missing-readback",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "readback_source_ref": "primary-synth",
+          "result_summary": "Single-source only observation"
+        },
+        {
+          "case_id": "v4-synth-10-conflicting-readback",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": false,
+          "result_summary": "Primary saw access; independent readback denied"
+        },
+        {
+          "case_id": "v4-synth-11-wrong-run-provenance",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "override_run_id": "foreign-run-99",
+          "result_summary": "Mismatched run_id provenance"
+        },
+        {
+          "case_id": "v4-synth-12-stale-observation",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "stale_primary": true,
+          "result_summary": "Pre-plan cached observation"
+        }
+      ]
+    }
+  ]
+}

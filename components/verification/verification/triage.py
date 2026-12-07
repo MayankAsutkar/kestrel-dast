@@ -1,6 +1,7 @@
 """Fixture-only finding projections and append-only decisions in the caller's transaction."""
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -61,6 +62,26 @@ CLASSIFICATION = {
     "unknown": ("unknown", "The reviewed fixture has no impact classification."),
 }
 _IMPACT_WEIGHTS = {"sensitive": 0.9, "ordinary": 0.6, "unknown": 0.0}
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{4,}"),
+    re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"),
+    re.compile(
+        r"(?i)\b(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*['\"]?([^\s'\",;]+)"
+    ),
+)
+
+
+def redact_bounded(value: str, *, limit: int = 500) -> str:
+    """Redact credential/token patterns and strip control newlines within fixed length."""
+    cleaned = " ".join(value.replace("\r", " ").replace("\n", " ").split())
+    for pattern in _SECRET_PATTERNS:
+        cleaned = pattern.sub(
+            lambda m: f"{m.group(1)}=[REDACTED]" if m.lastindex else "[REDACTED]",
+            cleaned,
+        )
+    if len(cleaned) > limit:
+        return cleaned[: limit - 3] + "..."
+    return cleaned
 
 
 def synthetic_kbis(
@@ -97,10 +118,15 @@ def explain_decision(
     *,
     impact: str | None = None,
     relationship: str | None = None,
+    provenance_source_count: int | None = None,
+    audit_ref_count: int | None = None,
+    distinct_readback: bool | None = None,
 ) -> dict[str, object]:
     """Structured proof-carrying explanation stored in append-only triage decision logs."""
     resolved_impact = impact or getattr(binding.resource, "impact", "unknown")
     resolved_rel = relationship or getattr(binding.resource, "relationship", None)
+    safe_reason = redact_bounded(reason, limit=200)
+    unique_refs = sorted(set(refs))
     exceptions = (
         ["shared_booking", "delegated_access"]
         if binding.plan.invariant_ref == "ownership-v1"
@@ -109,8 +135,21 @@ def explain_decision(
     uncertainty = (
         "Confirmed-grade synthetic fixture check only; live target validation and human review remain pending."
         if grade == "corroborated"
-        else f"Evidence incomplete or inconclusive ({reason}); no finding escalation permitted."
+        else f"Evidence incomplete or inconclusive ({safe_reason}); no finding escalation permitted."
     )
+    controls: dict[str, object] = {
+        "outcome": outcome,
+        "reason_code": safe_reason,
+        "evidence_grade": grade,
+        "evidence_refs": unique_refs,
+        "evidence_count": len(unique_refs),
+    }
+    if provenance_source_count is not None:
+        controls["provenance_source_count"] = provenance_source_count
+    if audit_ref_count is not None:
+        controls["audit_ref_count"] = audit_ref_count
+    if distinct_readback is not None:
+        controls["distinct_readback"] = distinct_readback
     return {
         "rule_evaluated": {
             "invariant_ref": binding.plan.invariant_ref,
@@ -126,15 +165,10 @@ def explain_decision(
             "snapshot_ref": binding.plan.snapshot_ref,
             "revision": binding.revision,
         },
-        "controls_and_corroboration": {
-            "outcome": outcome,
-            "reason_code": reason,
-            "evidence_grade": grade,
-            "evidence_refs": sorted(set(refs)),
-        },
+        "controls_and_corroboration": controls,
         "exceptions_considered": exceptions,
         "reviewed_relationship": resolved_rel,
-        "uncertainty": uncertainty,
+        "uncertainty": redact_bounded(uncertainty, limit=500),
         "supplemental_kbis": synthetic_kbis(resolved_impact),
     }
 

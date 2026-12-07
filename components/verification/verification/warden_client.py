@@ -13,6 +13,33 @@ from .repository import UnknownEvidenceSchema
 
 MAX_WARDEN_BODY_BYTES = 262_144
 _REF_ADAPTER = TypeAdapter(Ref)
+_VALID_MODES = frozenset({"standalone", "integrated", "unknown"})
+_ALLOWED_WARDEN_HEALTH_KEYS = frozenset(
+    {
+        "service",
+        "mode",
+        "revision",
+        "contract_version",
+        "ready",
+        "readiness",
+        "checks",
+        "supported_capabilities",
+    }
+)
+_ALLOWED_WARDEN_CAP_KEYS = frozenset(
+    {
+        "mode",
+        "revision",
+        "contract_version",
+        "ready",
+        "readiness",
+        "supported_capabilities",
+        "executable_capability_refs",
+        "evidence_schema_ids",
+        "supported_endpoints",
+        "unsupported",
+    }
+)
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
@@ -63,6 +90,129 @@ def _parse_envelope(body: bytes) -> Envelope:
         raise ConnectionError("Warden returned an invalid contract envelope.") from exc
 
 
+def _parse_health_payload(envelope: Envelope, *, status_code: int = 200) -> Health:
+    data = envelope.data
+    if not isinstance(data, dict):
+        raise ConnectionError("Invalid Warden health payload.")
+    if (
+        "readiness" in data
+        and "ready" not in data
+        and "service" not in data
+        and "checks" not in data
+    ):
+        if status_code != 200 and data.get("readiness") is True:
+            raise ConnectionError(
+                "Warden health returned error status with readiness=true."
+            )
+        try:
+            return Health.model_validate(data)
+        except ValidationError as exc:
+            raise ConnectionError("Invalid Warden health payload.") from exc
+    if set(data) - _ALLOWED_WARDEN_HEALTH_KEYS:
+        raise ConnectionError("Invalid Warden health payload.")
+    has_ready = "ready" in data
+    has_readiness = "readiness" in data
+    if has_ready and not isinstance(data["ready"], bool):
+        raise ConnectionError("Invalid Warden health ready field.")
+    if has_readiness and not isinstance(data["readiness"], bool):
+        raise ConnectionError("Invalid Warden health readiness field.")
+    if has_ready and has_readiness and data["ready"] != data["readiness"]:
+        raise ConnectionError("Conflicting readiness fields in Warden health payload.")
+    if not (has_ready or has_readiness):
+        raise ConnectionError("Invalid Warden health payload.")
+    ready_val = data["readiness"] if has_readiness else data["ready"]
+    if status_code != 200 and ready_val is True:
+        raise ConnectionError("Warden health returned error status with ready=true.")
+    raw_mode = data.get("mode", "unknown")
+    if not isinstance(raw_mode, str):
+        raise ConnectionError("Invalid Warden health mode field.")
+    mode_val = raw_mode if raw_mode in _VALID_MODES else "unknown"
+    normalized = {
+        "mode": mode_val,
+        "revision": data.get("revision", "warden-unknown"),
+        "contract_version": data.get("contract_version"),
+        "readiness": ready_val,
+        "supported_capabilities": data.get("supported_capabilities", []),
+    }
+    try:
+        return Health.model_validate(normalized)
+    except ValidationError as exc:
+        raise ConnectionError("Invalid Warden health payload.") from exc
+
+
+def _parse_capabilities_payload(envelope: Envelope) -> Capabilities:
+    data = envelope.data
+    if not isinstance(data, dict):
+        raise ConnectionError("Invalid Warden capabilities payload.")
+    if (
+        "readiness" in data
+        and "supported_capabilities" in data
+        and not (
+            {
+                "ready",
+                "executable_capability_refs",
+                "supported_endpoints",
+                "unsupported",
+            }
+            & set(data)
+        )
+    ):
+        try:
+            return Capabilities.model_validate(data)
+        except ValidationError as exc:
+            raise ConnectionError("Invalid Warden capabilities payload.") from exc
+    if set(data) - _ALLOWED_WARDEN_CAP_KEYS:
+        raise ConnectionError("Invalid Warden capabilities payload.")
+    has_ready = "ready" in data
+    has_readiness = "readiness" in data
+    if has_ready and not isinstance(data["ready"], bool):
+        raise ConnectionError("Invalid Warden capabilities ready field.")
+    if has_readiness and not isinstance(data["readiness"], bool):
+        raise ConnectionError("Invalid Warden capabilities readiness field.")
+    if has_ready and has_readiness and data["ready"] != data["readiness"]:
+        raise ConnectionError(
+            "Conflicting readiness fields in Warden capabilities payload."
+        )
+    if (
+        "supported_capabilities" in data
+        and "executable_capability_refs" in data
+        and data["supported_capabilities"] != data["executable_capability_refs"]
+    ):
+        raise ConnectionError(
+            "Conflicting capability lists in Warden capabilities payload."
+        )
+    has_warden_markers = (
+        "executable_capability_refs" in data or "supported_endpoints" in data
+    )
+    raw_mode = data.get("mode", "unknown")
+    if not isinstance(raw_mode, str):
+        raise ConnectionError("Invalid Warden capabilities mode field.")
+    mode_val = raw_mode if raw_mode in _VALID_MODES else "unknown"
+    caps_list = data.get(
+        "supported_capabilities", data.get("executable_capability_refs")
+    )
+    readiness_val = (
+        data["readiness"]
+        if has_readiness
+        else (data["ready"] if has_ready else (True if has_warden_markers else None))
+    )
+    revision_val = data.get(
+        "revision", "warden-capabilities" if has_warden_markers else None
+    )
+    normalized = {
+        "mode": mode_val,
+        "revision": revision_val,
+        "contract_version": data.get("contract_version"),
+        "readiness": readiness_val,
+        "supported_capabilities": caps_list,
+        "evidence_schema_ids": data.get("evidence_schema_ids"),
+    }
+    try:
+        return Capabilities.model_validate(normalized)
+    except ValidationError as exc:
+        raise ConnectionError("Invalid Warden capabilities payload.") from exc
+
+
 def _parse_evidence_item(
     envelope: Envelope,
     *,
@@ -70,12 +220,24 @@ def _parse_evidence_item(
     allow_fixture_source: bool,
 ) -> FixtureEvidence:
     data = envelope.data
-    if (
-        isinstance(data, dict)
-        and isinstance(data.get("measurement"), dict)
-        and data["measurement"].get("schema_ref") not in allowed_schemas
-    ):
-        raise UnknownEvidenceSchema()
+    if isinstance(data, dict):
+        # Warden emits plural `measurements` (`schema_id`); fixtures emit `measurement` (`schema_ref`).
+        # Fail closed on unrecognized or unreviewed schemas before model coercion.
+        if "measurements" in data:
+            measurements = data.get("measurements")
+            schema_id = (
+                measurements.get("schema_id") or measurements.get("schema_ref")
+                if isinstance(measurements, dict)
+                else None
+            )
+            if schema_id not in allowed_schemas:
+                raise UnknownEvidenceSchema()
+        elif isinstance(data.get("measurement"), dict):
+            schema_ref = data["measurement"].get("schema_ref") or data[
+                "measurement"
+            ].get("schema_id")
+            if schema_ref not in allowed_schemas:
+                raise UnknownEvidenceSchema()
     try:
         item = FixtureEvidence.model_validate(data)
     except ValidationError as exc:
@@ -164,14 +326,19 @@ class WardenClient(_BaseWardenClient):
             transport=self._transport,
         )
 
-    def _get_envelope(
-        self, path: str, *, allow_not_found: bool = False
-    ) -> Envelope | None:
+    def _get_envelope_with_status(
+        self,
+        path: str,
+        *,
+        allow_not_found: bool = False,
+        allowed_statuses: Collection[int] = (200,),
+    ) -> tuple[Envelope | None, int]:
         try:
             with self._client() as client, client.stream("GET", path) as response:
-                if allow_not_found and response.status_code == 404:
-                    return None
-                if response.status_code != 200:
+                status_code = response.status_code
+                if allow_not_found and status_code == 404:
+                    return None, 404
+                if status_code not in allowed_statuses:
                     raise ConnectionError(
                         "Warden dependency could not fulfill request."
                     )
@@ -185,23 +352,27 @@ class WardenClient(_BaseWardenClient):
             raise TimeoutError("Warden request timed out.") from exc
         except httpx.HTTPError as exc:
             raise ConnectionError("Warden peer is unreachable.") from exc
-        return _parse_envelope(bytes(buf))
+        return _parse_envelope(bytes(buf)), status_code
+
+    def _get_envelope(
+        self, path: str, *, allow_not_found: bool = False
+    ) -> Envelope | None:
+        envelope, _ = self._get_envelope_with_status(
+            path, allow_not_found=allow_not_found
+        )
+        return envelope
 
     def check_health(self) -> Health:
-        envelope = self._get_envelope("/v1/health")
+        envelope, status_code = self._get_envelope_with_status(
+            "/v1/health", allowed_statuses=(200, 503)
+        )
         assert envelope is not None
-        try:
-            return Health.model_validate(envelope.data)
-        except ValidationError as exc:
-            raise ConnectionError("Invalid Warden health payload.") from exc
+        return _parse_health_payload(envelope, status_code=status_code)
 
     def check_capabilities(self) -> Capabilities:
         envelope = self._get_envelope("/v1/capabilities")
         assert envelope is not None
-        try:
-            return Capabilities.model_validate(envelope.data)
-        except ValidationError as exc:
-            raise ConnectionError("Invalid Warden capabilities payload.") from exc
+        return _parse_capabilities_payload(envelope)
 
     def verify_ready(
         self,
@@ -277,14 +448,19 @@ class AsyncWardenClient(_BaseWardenClient):
             transport=self._transport,
         )
 
-    async def _get_envelope(
-        self, path: str, *, allow_not_found: bool = False
-    ) -> Envelope | None:
+    async def _get_envelope_with_status(
+        self,
+        path: str,
+        *,
+        allow_not_found: bool = False,
+        allowed_statuses: Collection[int] = (200,),
+    ) -> tuple[Envelope | None, int]:
         try:
             async with self._client() as client, client.stream("GET", path) as response:
-                if allow_not_found and response.status_code == 404:
-                    return None
-                if response.status_code != 200:
+                status_code = response.status_code
+                if allow_not_found and status_code == 404:
+                    return None, 404
+                if status_code not in allowed_statuses:
                     raise ConnectionError(
                         "Warden dependency could not fulfill request."
                     )
@@ -298,23 +474,27 @@ class AsyncWardenClient(_BaseWardenClient):
             raise TimeoutError("Warden request timed out.") from exc
         except httpx.HTTPError as exc:
             raise ConnectionError("Warden peer is unreachable.") from exc
-        return _parse_envelope(bytes(buf))
+        return _parse_envelope(bytes(buf)), status_code
+
+    async def _get_envelope(
+        self, path: str, *, allow_not_found: bool = False
+    ) -> Envelope | None:
+        envelope, _ = await self._get_envelope_with_status(
+            path, allow_not_found=allow_not_found
+        )
+        return envelope
 
     async def check_health(self) -> Health:
-        envelope = await self._get_envelope("/v1/health")
+        envelope, status_code = await self._get_envelope_with_status(
+            "/v1/health", allowed_statuses=(200, 503)
+        )
         assert envelope is not None
-        try:
-            return Health.model_validate(envelope.data)
-        except ValidationError as exc:
-            raise ConnectionError("Invalid Warden health payload.") from exc
+        return _parse_health_payload(envelope, status_code=status_code)
 
     async def check_capabilities(self) -> Capabilities:
         envelope = await self._get_envelope("/v1/capabilities")
         assert envelope is not None
-        try:
-            return Capabilities.model_validate(envelope.data)
-        except ValidationError as exc:
-            raise ConnectionError("Invalid Warden capabilities payload.") from exc
+        return _parse_capabilities_payload(envelope)
 
     async def verify_ready(
         self,

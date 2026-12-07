@@ -343,3 +343,186 @@ def test_concurrent_plan_idempotency_consistency(tmp_path):
     assert all(r.status_code == 200 for r in responses)
     plan_ids = {r.json()["data"]["plans"][0]["plan_id"] for r in responses}
     assert len(plan_ids) == 1
+
+
+def test_v4_scoped_principals_file_wildcard_rejection_and_integrated_gate(
+    tmp_path, monkeypatch
+):
+    import hashlib
+    import json
+
+    import pytest
+
+    from verification import triage
+    from verification.api import load_service_principals
+    from verification.contracts import now_utc
+
+    assert now_utc().endswith("Z")
+
+    # 1. Wildcard targets/runs rejected strictly
+    with pytest.raises(ValueError, match="Wildcard"):
+        load_service_principals(
+            {
+                "principals": [
+                    {
+                        "principal_id": "ctrl-bad",
+                        "token_sha256": hashlib.sha256(b"tok").hexdigest(),
+                        "targets": ["*"],
+                    }
+                ]
+            }
+        )
+
+    with pytest.raises(ValueError, match="Wildcard"):
+        create_app(
+            Repository(tmp_path / "wc.db"),
+            tokens={"t1": {"principal": "ctrl", "targets": ["*"], "runs": ["r1"]}},
+        )
+
+    # 2. Valid SHA-256 KESTREL_SERVICE_PRINCIPALS_FILE enforces target & run scope
+    secret_a = "ctrl-a-secret-v4"
+    secret_b = "ctrl-b-secret-v4"
+    principals_path = tmp_path / "principals.json"
+    principals_path.write_text(
+        json.dumps(
+            {
+                "principals": [
+                    {
+                        "principal_id": "controller-a",
+                        "token_sha256": hashlib.sha256(secret_a.encode()).hexdigest(),
+                        "targets": ["target-a"],
+                        "runs": ["run-a"],
+                    },
+                    {
+                        "principal_id": "controller-b",
+                        "token_sha256": hashlib.sha256(secret_b.encode()).hexdigest(),
+                        "targets": ["target-b"],
+                        "runs": ["run-b"],
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    repo = Repository(tmp_path / "principals.db")
+    inp_a = input_for(resource="res-a", target="target-a")
+    repo.install_review(review_for(inp_a))
+
+    class ReadyWarden:
+        def verify_ready(self) -> bool:
+            return True
+
+    # Unscoped single token cannot satisfy integrated readiness even if approved + Warden ready
+    unscoped_integrated = TestClient(
+        create_app(
+            repo,
+            mode="integrated",
+            token="unscoped-tok",
+            warden_client=ReadyWarden(),  # type: ignore[arg-type]
+            integrated_policy_approved=True,
+        )
+    )
+    assert (
+        unscoped_integrated.get(
+            "/v1/health", headers={"Authorization": "Bearer unscoped-tok"}
+        ).json()["data"]["readiness"]
+        is False
+    )
+
+    # Scoped principals file + approved + ready Warden grants integrated readiness with scope enforcement
+    monkeypatch.setenv("KESTREL_SERVICE_PRINCIPALS_FILE", str(principals_path))
+    scoped_integrated = TestClient(
+        create_app(
+            repo,
+            mode="integrated",
+            warden_client=ReadyWarden(),  # type: ignore[arg-type]
+            integrated_policy_approved=True,
+        )
+    )
+    assert (
+        scoped_integrated.get(
+            "/v1/health", headers={"Authorization": f"Bearer {secret_a}"}
+        ).json()["data"]["readiness"]
+        is True
+    )
+    ok_plan = scoped_integrated.post(
+        "/v1/plan",
+        json=_envelope(inp_a.model_dump()),
+        headers={"Authorization": f"Bearer {secret_a}", "Idempotency-Key": "p-ok"},
+    )
+    assert ok_plan.status_code == 200
+    denied_plan = scoped_integrated.post(
+        "/v1/plan",
+        json=_envelope(inp_a.model_dump()),
+        headers={"Authorization": f"Bearer {secret_b}", "Idempotency-Key": "p-deny"},
+    )
+    assert denied_plan.status_code == 403
+    assert denied_plan.json()["error"]["code"] == "denied"
+
+    # 3. Context-aware endpoint tie-breaking & secret redaction check
+    g = inp_a.graph_snapshot.model_dump()
+    g["nodes"].append(
+        {
+            "id": "res-unauth",
+            "kind": "protected_resource",
+            "evidence_refs": ["obs-a"],
+            "confidence": 1.0,
+        }
+    )
+    g["edges"].extend(
+        [
+            {
+                "source_ref": "res-unauth",
+                "target_ref": g["edges"][0]["target_ref"],
+                "relation": "governed_by",
+                "evidence_refs": ["obs-a"],
+                "confidence": 1.0,
+            },
+            {
+                "source_ref": "ep-unauth",
+                "target_ref": "res-unauth",
+                "relation": "exposes",
+                "evidence_refs": ["obs-a"],
+                "confidence": 1.0,
+            },
+        ]
+    )
+    now_iso = now_utc()
+    g["endpoints"] = [
+        {
+            "endpoint_ref": "ep-unauth",
+            "method": "GET",
+            "route_template": "/api/public-ish/{id}",
+            "roles": ["user-a"],
+            "first_seen": now_iso,
+            "last_seen": now_iso,
+            "sources": ["discovery_static"],
+            "classification": "shadow",
+            "evidence_refs": ["obs-a"],
+            "traffic_window_days": 7,
+            "reachable": True,
+            "auth_exposure": "not_required",
+            "data_categories": ["profile"],
+            "version_risk": "unknown",
+            "owner_ref": "owner-a",
+            "recommendation": "Review",
+        }
+    ]
+    ctx_inp = PlanInput.model_validate(
+        {
+            **inp_a.model_dump(),
+            "graph_snapshot": g,
+            "limits": {**inp_a.limits.model_dump(), "max_steps": 1, "max_requests": 1},
+        }
+    )
+    ctx_review = review_for(ctx_inp)
+    _resp, ctx_bindings = raw_plan(ctx_inp, ctx_review)
+    assert [b.resource_ref for b in ctx_bindings] == ["res-unauth"]
+
+    redacted = triage.redact_bounded(
+        "Failed with Authorization: Bearer supersecret123 and token=abc999"
+    )
+    assert "supersecret123" not in redacted
+    assert "abc999" not in redacted
+    assert "[REDACTED]" in redacted

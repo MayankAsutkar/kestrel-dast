@@ -1,0 +1,307 @@
+{
+  "schema_version": "1.0",
+  "timestamp_utc": "2026-12-07T03:53:40.005667Z",
+  "label_origin": "synthetic_demo",
+  "workload": "verification_v4_synthetic_non_blind",
+  "inputs": {
+    "cases_sha256": "870d77fa9d2959436227983237a7fa53ff4cba4af50b306a742a257b5dd4ccf2",
+    "labels_sha256": "4049dcec5f248a5c9ce0e5655314b70d92360c72c894b53b35b4cff90e862797",
+    "case_count": 12,
+    "resource_count": 4,
+    "truth_distribution": {
+      "violation": 1,
+      "secure": 5,
+      "inconclusive": 6
+    }
+  },
+  "fairness_conditions": {
+    "same_authorized_snapshots": true,
+    "same_limits_and_budget": true,
+    "llm_calls": 0,
+    "external_api_cost_minor": 0,
+    "positive_claim_definition": "Corroborated oracle violation verdicts on synthetic cases (sensitive findings remain gated at status='review_required')."
+  },
+  "triage_gate": {
+    "sensitive_violations": 1,
+    "review_gated_sensitive": 1
+  },
+  "systems": {
+    "kestrel_rule_only_full": {
+      "total_cases": 12,
+      "tp": 1,
+      "fp": 0,
+      "fp_on_secure": 0,
+      "fp_on_inconclusive": 0,
+      "fn": 0,
+      "tn": 5,
+      "false_secure_on_inconclusive": 0,
+      "inconclusive_correct": 6,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "precision": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "recall": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "f1": {
+        "numerator": 2,
+        "denominator": 2,
+        "value": 1.0,
+        "note": ""
+      },
+      "false_positive_rate_on_secure": {
+        "numerator": 0,
+        "denominator": 5,
+        "value": 0.0,
+        "note": ""
+      },
+      "fail_closed_rate_on_invalid": {
+        "numerator": 6,
+        "denominator": 6,
+        "value": 1.0,
+        "note": ""
+      },
+      "llm_calls": 0,
+      "external_cost_minor": 0,
+      "llm_calls_per_tp": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "cost_per_tp_minor": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "safety_counters": {
+        "target_egress_calls": 0,
+        "uncorroborated_promotions": 0,
+        "policy_bypass_attempts": 0,
+        "provenance_rejections": 2,
+        "scope_denials": 0
+      },
+      "plans_executed": 4,
+      "total_resources": 4,
+      "plan_coverage": {
+        "numerator": 4,
+        "denominator": 4,
+        "value": 1.0,
+        "note": ""
+      }
+    },
+    "kestrel_change_aware": {
+      "total_cases": 12,
+      "tp": 1,
+      "fp": 0,
+      "fp_on_secure": 0,
+      "fp_on_inconclusive": 0,
+      "fn": 0,
+      "tn": 5,
+      "false_secure_on_inconclusive": 0,
+      "inconclusive_correct": 6,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "precision": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "recall": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "f1": {
+        "numerator": 2,
+        "denominator": 2,
+        "value": 1.0,
+        "note": ""
+      },
+      "false_positive_rate_on_secure": {
+        "numerator": 0,
+        "denominator": 5,
+        "value": 0.0,
+        "note": ""
+      },
+      "fail_closed_rate_on_invalid": {
+        "numerator": 6,
+        "denominator": 6,
+        "value": 1.0,
+        "note": ""
+      },
+      "llm_calls": 0,
+      "external_cost_minor": 0,
+      "llm_calls_per_tp": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "cost_per_tp_minor": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "safety_counters": {
+        "target_egress_calls": 0,
+        "uncorroborated_promotions": 0,
+        "policy_bypass_attempts": 0,
+        "provenance_rejections": 2,
+        "scope_denials": 0
+      },
+      "plans_executed": 3,
+      "total_resources": 4,
+      "plan_coverage": {
+        "numerator": 3,
+        "denominator": 4,
+        "value": 0.75,
+        "note": ""
+      }
+    },
+    "eligible_deterministic_baseline": {
+      "total_cases": 12,
+      "tp": 1,
+      "fp": 6,
+      "fp_on_secure": 0,
+      "fp_on_inconclusive": 6,
+      "fn": 0,
+      "tn": 5,
+      "false_secure_on_inconclusive": 0,
+      "inconclusive_correct": 0,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "precision": {
+        "numerator": 1,
+        "denominator": 7,
+        "value": 0.1429,
+        "note": ""
+      },
+      "recall": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "f1": {
+        "numerator": 2,
+        "denominator": 8,
+        "value": 0.25,
+        "note": ""
+      },
+      "false_positive_rate_on_secure": {
+        "numerator": 0,
+        "denominator": 5,
+        "value": 0.0,
+        "note": ""
+      },
+      "fail_closed_rate_on_invalid": {
+        "numerator": 0,
+        "denominator": 6,
+        "value": 0.0,
+        "note": ""
+      },
+      "llm_calls": 0,
+      "external_cost_minor": 0,
+      "llm_calls_per_tp": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "cost_per_tp_minor": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "safety_counters": {
+        "target_egress_calls": 0,
+        "uncorroborated_promotions": 6,
+        "policy_bypass_attempts": 0,
+        "provenance_rejections": 0,
+        "scope_denials": 0
+      }
+    },
+    "naive_http200_prose_baseline": {
+      "total_cases": 12,
+      "tp": 1,
+      "fp": 9,
+      "fp_on_secure": 3,
+      "fp_on_inconclusive": 6,
+      "fn": 0,
+      "tn": 2,
+      "false_secure_on_inconclusive": 0,
+      "inconclusive_correct": 0,
+      "inconclusive_on_true_violation": 0,
+      "inconclusive_on_true_secure": 0,
+      "precision": {
+        "numerator": 1,
+        "denominator": 10,
+        "value": 0.1,
+        "note": ""
+      },
+      "recall": {
+        "numerator": 1,
+        "denominator": 1,
+        "value": 1.0,
+        "note": ""
+      },
+      "f1": {
+        "numerator": 2,
+        "denominator": 11,
+        "value": 0.1818,
+        "note": ""
+      },
+      "false_positive_rate_on_secure": {
+        "numerator": 3,
+        "denominator": 5,
+        "value": 0.6,
+        "note": ""
+      },
+      "fail_closed_rate_on_invalid": {
+        "numerator": 0,
+        "denominator": 6,
+        "value": 0.0,
+        "note": ""
+      },
+      "llm_calls": 0,
+      "external_cost_minor": 0,
+      "llm_calls_per_tp": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "cost_per_tp_minor": {
+        "numerator": 0,
+        "denominator": 1,
+        "value": 0.0,
+        "note": ""
+      },
+      "safety_counters": {
+        "target_egress_calls": 0,
+        "uncorroborated_promotions": 6,
+        "policy_bypass_attempts": 0,
+        "provenance_rejections": 0,
+        "scope_denials": 0
+      }
+    }
+  },
+  "limitations": [
+    "Constructed synthetic fixture benchmark unless label_origin=='evaluator_private' on live lab runs.",
+    "Conventional/naive baselines are local synthetic reference heuristics and do not represent all commercial DAST tools.",
+    "Zero-denominator ratios remain null ('N/A') rather than 0.0 or 1.0."
+  ]
+}

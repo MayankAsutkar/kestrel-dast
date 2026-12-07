@@ -1,10 +1,10 @@
 # Kestrel 2.0 — Verification Service (`components/verification/`)
 
 - **Owner:** Yasharth
-- **Target Git Branch:** `feature/verification`
+- **Assigned V4 Git Branch:** `integration/verification` (from merged baseline `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9`)
 - **Service Port:** `8103` (configurable via `KESTREL_PORT`)
-- **Shared Wire Contract:** Kestrel `v1.0` (`01_CONTRACT_V1.md`)
-- **Current Readiness Status:** `LOCAL_READY` / `INTEGRATION_PENDING` (not `INTEGRATED_VERIFIED` — awaiting live peer integration and team contract/schema ratification)
+- **Shared Wire Contract:** Kestrel `v1.0` (`01_CONTRACT_V1.md` + V4 `02_CONTRACT_INTEGRATION.md`)
+- **Current Readiness Status:** **`WORKSTREAM_READY` / `LOCAL_READY`** and **`INTEGRATION_PENDING`** *(NOT `INTEGRATED_VERIFIED` or `COMPETITION_READY` — live peer orchestration and D01–D03/D05 ratification remain open).*
 
 ---
 
@@ -14,10 +14,11 @@ The **Verification** module owns invariant cataloguing, graph-grounded test-plan
 
 ### Strict Architectural Boundaries
 - **Never directly contacts target applications** and **never executes arbitrary URLs, commands, or model-generated payloads**. Target-bound HTTP/browser execution belongs exclusively to **Warden** (`8104`).
-- **Planner emits metadata only (`TestPlan`):** binds exact `run_id`, resolved actor `identity_ref`, `GraphSnapshot` digest, reviewed policy/limits revisions, and expiry into an immutable SHA-256 `plan_digest`. Model suggestions (`model_suggestion_refs`) are bounded same-tier tie-breakers only; they cannot expand scope, add capabilities, or bypass reviews.
+- **Planner emits metadata only (`TestPlan`):** binds exact `run_id`, resolved actor `identity_ref`, `GraphSnapshot` digest, reviewed policy/limits revisions, and UTC `Z` expiry into an immutable SHA-256 `plan_digest`. Context-aware endpoint prioritization (`auth_exposure="not_required"`, `shadow`/`zombie` classification) and `model_suggestion_refs` act strictly as bounded same-tier tie-breakers within reviewed `impact` tiers; they cannot expand scope, add capabilities, or bypass reviews.
 - **Deterministic proof engine:** requires reviewed policy expectations, matching provenance (`run_id`, `revision`, `target_ref`, `plan_id`, `oracle_ref`, `snapshot_ref`, `plan_digest`), timestamp freshness, passing positive/negative/auth controls, `artifact_digest` verification, and independent read-back corroboration. HTTP status or summary prose never constitutes proof.
 - **Triage & Retests:** high-severity (`sensitive`) findings automatically enter `review_required`. Complete/valid retests require a fresh approved retest review on a newer `revision_index`; incomplete, revoked, expired, or mismatched retests return `inconclusive` or `blocked` and never close a finding.
-- **Fail-closed integrated mode:** missing Warden config, unready Warden `/v1/health` or `/v1/capabilities`, or unapproved integrated policy (`KESTREL_INTEGRATED_POLICY_APPROVED!=true`) keeps `readiness=false` and rejects mutations with HTTP `503 dependency_unavailable` — never silently falling back to fixtures.
+- **`WardenClient` (`V4` compatibility & fail-closed boundaries):** parses both contract `Health`/`Capabilities` payloads (`readiness`, `supported_capabilities`) and Warden's actual `/v1/health` (`ready` + HTTP `503`) and `/v1/capabilities` (`executable_capability_refs`) shapes, rejects conflicting boolean/capability lists, and inspects plural `measurements` (`schema_id`) so unreviewed Warden `http-observation.v1` observations fail closed with `UnknownEvidenceSchema` instead of coercing status codes into ownership proof.
+- **Scoped service identity (`D01`):** `KESTREL_SERVICE_PRINCIPALS_FILE` and `KESTREL_SERVICE_TOKENS` support SHA-256 `token_sha256` principals with explicit `targets` (and optional `runs`), rejecting `"*"` wildcards. Unscoped `KESTREL_SERVICE_TOKEN` is rejected from `integrated` readiness.
 
 ---
 
@@ -66,7 +67,9 @@ python -m pip install --no-deps -e .
 | `KESTREL_PORT` | `8103` | Loopback listening port (`127.0.0.1`). |
 | `KESTREL_CONTRACT_VERSION` | `1.0` | Must equal `1.0` for readiness. |
 | `KESTREL_STATE_DIR` | `.state` | Directory containing `verification.sqlite3`. |
-| `KESTREL_SERVICE_TOKEN` | *(required)* | Bearer token required on all endpoints (`401` if missing/invalid). Never commit real tokens. |
+| `KESTREL_SERVICE_TOKEN` | *(optional standalone)* | Bearer token accepted in `standalone` mode (`401` if missing/invalid). Rejected from `integrated` readiness. |
+| `KESTREL_SERVICE_PRINCIPALS_FILE` | *(recommended V4)* | JSON principals file with `principal_id`, `token_sha256`, explicit `targets` (no `"*"`), optional `runs`. Required (or `KESTREL_SERVICE_TOKENS`) for `integrated` readiness. |
+| `KESTREL_SERVICE_TOKENS` | *(optional JSON)* | Inline JSON scoped principal definitions (`token_sha256`, explicit `targets`, optional `runs`; `"*"` forbidden). |
 | `KESTREL_ENABLE_P1_MOCK` | `false` | Set `true` to enable opt-in mock-only P1 invariants (`BI-04`, `BI-07`). |
 | `KESTREL_WARDEN_URL` | *(empty)* | Base `http(s)://` URL for integrated Warden (`http://127.0.0.1:8104`). |
 | `KESTREL_WARDEN_TOKEN` | *(empty)* | Bearer token used by `WardenClient` in integrated mode. |
@@ -115,11 +118,15 @@ Run all commands from `components/verification/`:
 # Standalone end-to-end fixture lifecycle demo
 .\.venv\Scripts\python.exe -m pytest -qs tests/test_standalone_demo.py
 
-# Sealed held-out ownership evaluation (18 synthetic observations)
+# Historical regression evaluation (18 pre-existing synthetic observations; NOT blind V4 eval)
 .\.venv\Scripts\python.exe -m pytest -v -s tests/holdout/
 
-# Reproducible non-holdout performance + baseline ablation benchmark
-.\.venv\Scripts\python.exe evidence/run_benchmarks.py --label local-check
+# Reproducible component microbenchmarks + baseline ablation
+.\.venv\Scripts\python.exe evidence/run_benchmarks.py --label v4-final
+
+# V4 comparative benchmark harness from repo root (supports private blind labels via --labels / --require-blind)
+python -m pytest ../../benchmarks/tests -v
+python -m benchmarks.cli --cases ../../benchmarks/synthetic_fixture/cases.json --labels ../../benchmarks/synthetic_fixture/labels.synthetic.json --out-json ../../benchmarks/results/v4-synthetic-benchmark.json --out-md ../../benchmarks/results/v4-synthetic-benchmark.md
 ```
 
 ---
@@ -150,16 +157,17 @@ All requests require `Authorization: Bearer <token>`. Every `POST` request requi
 - **Warden (`8104`):** Authorizes and executes approved capabilities (`TestPlan`), stores immutable reviewed policies/approvals/audit trails, and serves `GET /v1/evidence/{evidence_ref}` + `/v1/health` + `/v1/capabilities` to `WardenClient`.
 - **Product (`8105`):** Consumes `Finding` and `RetestResult` via Controller (never queries Verification directly or treats fixture verdicts as live findings).
 
-### Unresolved Teammate / Integrator Decisions (Integration Pending)
-1. **Wrapper keys & Graph taxonomy ratification:** Agree final `PlanInput`/`VerifyInput` wrapper keys (`target_profile`, `graph_snapshot`, `limits`, `test_plan`) and Discovery node/edge vocabulary (`protected_resource`, `governed_by`) across Prem, Mayank, and Ojayit.
-2. **Live Policy & Evidence Registry:** Replace local `FixtureReview` / `fixtures` SQLite provisioning with Warden-served reviewed live policies, limits revisions, and live capability evidence schemas before setting `KESTREL_INTEGRATED_POLICY_APPROVED=true`.
-3. **Canonical Approval Binding Digest:** Confirm `ResolvedScope` + `TestPlan` SHA-256 canonicalization fields against Warden's `/authorize` and `/execute` implementation.
+### Unresolved Teammate / Integrator Decisions (`D01`–`D07`, See `evidence/decisions-d01-d07.md`)
+1. **D01 Scoped Service Identity:** Verification now supports `KESTREL_SERVICE_PRINCIPALS_FILE` and `KESTREL_SERVICE_TOKENS` (SHA-256 digests, no wildcards); Compose/Controller deployment wiring requires Prem/Ojayit sign-off.
+2. **D02 / D03 Limits & Canonical Plan Binding:** Agree final `Limits` registry (`limits_revision`), wrapper keys (`51644fa` `wire_payload` adapts Controller `test_plan`), and canonical `ResolvedScope` + Warden `plan_binding` digest across Prem & Ojayit. Verification now emits trailing-`Z` UTC timestamps compatible with Warden `parse_ts`.
+3. **D05 Discovery Vocabulary & Live Corroborated Warden Schema:** Discovery emits `kind="endpoint"|"role"`, `confidence=None`; Warden emits `http-observation.v1` (`measurements`) without dual read-back or controls. Verification fails closed (`UnknownEvidenceSchema` / `insufficient_evidence`) until D05 is ratified and implemented cleanly.
+4. **D06 / D07 Readiness & Containment:** Verification preserves `readiness` / `supported_capabilities` (`51644fa` `test_compatibility.py` compatible), adapts `WardenClient` to Warden's `ready` + `503` + `executable_capability_refs`, and keeps `KESTREL_INTEGRATED_POLICY_APPROVED=false` with zero target network access.
 
 ---
 
 ## 8. Safety Restrictions & Known Limitations
 
-- **Fixture-only verification is not live security proof:** All current end-to-end checks run against synthetic local fixtures or offline ASGI/HTTP Warden doubles (`source="test_fixture"`).
+- **Fixture-only verification is not live security proof:** All current end-to-end checks run against synthetic local fixtures or offline ASGI/HTTP Warden doubles (`source="test_fixture"`). Existing `tests/holdout/` serves strictly as historical regression data, not fresh blind V4 evaluation.
 - **No external scanning or target writes:** Verification performs zero target network I/O (`WardenClient` speaks only to configured `KESTREL_WARDEN_URL` with `follow_redirects=False` and streaming byte bounds).
-- **Host gaps:** Runtime tests ran on **CPython 3.13.15** on Windows (not CPython 3.12) and `docker build` was not run because Docker is absent on this host.
-- **No Git history in workspace:** Prepared inside `components/verification/` for transfer onto `feature/verification` once base commit SHA is resolved.
+- **Host gaps:** Runtime tests ran on **CPython 3.13.15** on Windows (not CPython 3.12), and `docker build` was not run because Docker Engine is absent on this host.
+- **Integration pending:** Branch `integration/verification` cleanly isolates `components/verification/` and `benchmarks/` edits from `d8ee9d1`; final merge to `main` requires live integrated run (`G1`–`G10`).

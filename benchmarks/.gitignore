@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+evaluator_private/*.json
+evaluator_private/*.jsonl
+evaluator_private/*.yaml
+evaluator_private/*.yml
+results/*live*.json
+results/*live*.md

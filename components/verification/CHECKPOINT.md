@@ -1,32 +1,37 @@
-# CHECKPOINT — Kestrel 2.0 Verification Module
+# CHECKPOINT — Kestrel 2.0 Verification V4 Integration Workstream
 
-- **Last Updated:** 2026-12-06T16:15:00+05:30
-- **Component:** `components/verification/` (workspace path `KESTREL_Verification_P0_Starter/components/verification/`)
-- **Branch Target:** `feature/verification` (no `.git` directory in workspace; base SHA pending user/team confirmation)
-- **Contract Version:** `1.0` (`KESTREL_FINAL_HYBRID_TEAM_PACK/01_CONTRACT_V1.md`)
-- **Final Local Phase:** Complete (`Y-01`–`Y-06` delivered; P0 + opt-in P1 + docs/evidence finalized)
-- **Readiness Status:** **`LOCAL_READY` / `INTEGRATION_PENDING`** *(NOT `INTEGRATED_VERIFIED`)*
+- **Last Updated:** 2026-12-07T09:25:00+05:30
+- **Owner / Assigned Branch:** Yasharth / `integration/verification`
+- **Repository:** `https://github.com/MayankAsutkar/kestrel-dast`
+- **Mandatory Baseline SHA:** `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9`
+- **Owned Writable Paths:** `components/verification/`, `benchmarks/` (harness only, zero hidden labels)
+- **Contract Version:** `1.0` (`01_CONTRACT_V1.md` + `02_CONTRACT_INTEGRATION.md`, contract SHA-256 `1df4c2bcc08c6b95dfa9953a60c10558d7ea01ef1d1beca0ed59e41b351f4892`)
+- **Workstream Status:** **`WORKSTREAM_READY` / `LOCAL_READY`** (`INTEGRATION_PENDING`; **not** `INTEGRATED_VERIFIED` or `COMPETITION_READY`)
 
-## 1. Completed Requirements & Deliverables
+## 1. Completed V3 Baseline + V4 Integration Deliverables (`V01`–`V06`)
 
-- **Y-01 (`policies/catalogue.json`, `verification/policy.py`):** 16 candidate invariants (`BI-01`–`BI-16`) across 6 families; `BI-01` P0 `fixture_supported`; `BI-04`/`BI-07` opt-in `p1_mock_opt_in`; all others explicitly `unsupported`.
-- **Y-02 (`verification/planning.py`, `verification/contracts.py`):** Graph-grounded KTS metadata planning, SHA-256 `plan_digest` binding, bounded `model_suggestion_refs` tie-breaking + `unsupported_refs` reporting.
-- **Y-03 (`verification/core.py`, `verification/warden_client.py`):** Deterministic ownership oracle, strict provenance/freshness/controls/corroboration checks, sync `WardenClient` & async `AsyncWardenClient` with streaming byte limits and fail-closed integrated readiness.
-- **Y-04 (`verification/triage.py`, `verification/repository.py`):** Revision-monotonic finding versions, deduplication, `review_required` high-severity gating, SQLite WAL + `PRAGMA foreign_keys=ON` + batched SQL queries, proof-carrying `proof_explanation` & `synthetic_kbis` in `triage_decisions`.
-- **Y-05 (`verification/retest.py`):** Fresh retest review binding, `fixed`/`still_present`/`inconclusive`/`blocked` outcomes, revocation & restart-replay protection.
-- **Y-06 & P1 (`verification/api.py`, `verification/invariants_p1.py`, `Dockerfile`, `README.md`, `evidence/`):** Caller-scoped idempotency, optional multi-principal `tokens` `403` enforcement, revoked vs expired `/v1/verify` distinction, `finding_id` `Ref` validation, opt-in mock `BI-04` Fare Integrity & `BI-07` Refund Conservation (`KESTREL_ENABLE_P1_MOCK=true`), `Dockerfile`, updated `.env.example`, `pyproject.toml` (`httpx` runtime dep + `[tool.ruff]`), `README.md`, `evidence/verification-report.md`, and `evidence/run_benchmarks.py`.
+- **V01 (V3 Preservation & Regressions):** Preserved all 132 V3 baseline tests and extended component coverage to **134 tests** (`tests/`), classifying historical `tests/holdout/` accurately as historical regression data (`18/18` observations) rather than fresh blind evaluation.
+- **V02 (Interface Audit, Scoped Auth & Context Prioritization):**
+  - Audited merged peers (`controller`, `discovery`, `warden`, `product` at `d8ee9d1` plus `origin/integration/core` `51644fa`) in `evidence/interface-compatibility-report.md` and `evidence/decisions-d01-d07.md`.
+  - Closed `D01` locally in `verification/api.py`: added `KESTREL_SERVICE_PRINCIPALS_FILE` and `KESTREL_SERVICE_TOKENS` supporting SHA-256 `token_sha256` digests, explicit `targets` + optional `runs` scoping, strict `"*"` wildcard rejection, and integrated readiness enforcement (rejecting unscoped `KESTREL_SERVICE_TOKEN` in `mode="integrated"`).
+  - Normalized `contracts.now_utc()`, `planning.py`, and `invariants_p1.py` timestamp emission to trailing-`Z` UTC (`Z`) for Warden `parse_ts` compatibility while preserving exact bytes of caller `TestPlan.expires_at`.
+  - Added context-aware endpoint tie-breaking in `planning.py` (`auth_exposure="not_required"` and `classification in {"shadow", "zombie"}` prioritized within equal reviewed `impact` tier without bypassing reviews).
+- **V03 (Fail-Closed Warden Client & Sanitized Explanations):**
+  - Updated `verification/warden_client.py` (`WardenClient` & `AsyncWardenClient`) to strictly adapt Warden's `/v1/health` (`ready` + HTTP `503`), `/v1/capabilities` (`executable_capability_refs`), and plural `measurements` (`schema_id`), rejecting conflicting boolean/capability fields and raising `UnknownEvidenceSchema` for unreviewed Warden `http-observation.v1` observations (never coercing HTTP status codes into proof).
+  - Added `triage.redact_bounded` credential/Bearer/JWT sanitization and corroboration counts in `explain_decision`.
+- **V04 (Revision-Aware Retests & Fail-Closed Lifecycle):** Preserved deterministic `retest.py` + `triage.py` revision lineage and integrated `503` fail-closed readiness.
+- **V05 (Bounded V4 Benchmark Harness `benchmarks/`):**
+  - Fixed zero-denominator metrics in `evidence/run_benchmarks.py` and built `benchmarks/` (`metrics.py`, `harness.py`, `cli.py`, `synthetic_fixture/`, `evaluator_private/README.md`, `tests/test_harness.py`) enforcing `None`/`N/A` on `0` denominators, external blind label isolation (`.gitignore` + path guard + `--require-blind`), matched-budget comparisons (`eligible_deterministic_baseline` vs `kestrel_rule_only_full` vs `kestrel_change_aware`), `0` LLM calls, and `0` INR external spend.
+- **V06 (Verification, Evidence & Handoff):** Updated `README.md`, `.env.example`, `evidence/requirements-matrix.md`, `evidence/verification-report.md`, and `evidence/handoff.md` (`10_HANDOFF_TEMPLATE.md` format).
 
-## 2. Final Verified Commands & Results
+## 2. Final Verified Checks & Measurements (To Be Re-Verified After Final Doc Edit)
 
-- `.\.venv\Scripts\python.exe -m pytest -q` → **`132 passed, 0 failed, 0 skipped, 1 warning in 7.07s`** (CPython `3.13.15`; includes `131` non-holdout + `1` holdout test evaluating `18` synthetic observations).
-- `.\.venv\Scripts\python.exe -m pytest -v -s tests/holdout/` → **`1 passed`** (`18/18` exact: `2` violation, `4` secure, `12` inconclusive).
-- `.\.venv\Scripts\python.exe -m ruff check .` → **`All checks passed!`**
-- `.\.venv\Scripts\python.exe -m ruff format --check .` → **`34 files already formatted`**
-- Loopback Uvicorn (`127.0.0.1:8103`): verified `401` unauth, `200` `/v1/health`, `200` `/v1/capabilities`, `404` `/v1/findings/missing`.
-- Benchmarks (`evidence/run_benchmarks.py`): recorded pre-opt baseline (`benchmark_baseline.json`) and final frozen post-opt (`benchmark_final.json`), plus 20-case synthetic ablation (`Kestrel precision=1.0, recall=1.0, fp=0` vs `Naive baseline precision=0.2353, fp=13, false_secure_on_inconclusive=1`, `0` LLM calls, `0 INR` external API cost).
+- Component tests (`components/verification/tests/`): `134 passed` (`CPython 3.13.15`).
+- Benchmark harness tests (`benchmarks/tests/`): `3 passed`.
+- Ruff format & lint (`components/verification` & `benchmarks`): `0` errors.
+- Host gaps explicitly preserved as `NOT_RUN`: CPython `3.12` (host has `3.14`, `3.13`, `3.11`) and Docker `docker build` (Docker Engine absent on host).
 
-## 3. Known Limitations & Integration Blockers
+## 3. Active Integration Blockers (Honest Disclosure)
 
-1. Host lacks CPython `3.12` (tested on CPython `3.13.15`) and Docker (`Dockerfile` unbuilt locally).
-2. Live Controller/Discovery/Warden/Product peers absent; `mode=integrated` fails closed (`503`) until integrated contracts, graph taxonomy, and live Warden evidence schemas are ratified.
-3. Workspace has no `.git` repository; transfer `components/verification/` onto `feature/verification` after confirming base commit SHA.
+1. **`D05` Evidence & Discovery Schema Gap (`BLOCKED` for live integrated proof):** Discovery emits `kind="endpoint"|"role"`, `confidence=None`; Warden emits `http-observation.v1` without dual-source readback or controls. Verification stays fail-closed (`KESTREL_INTEGRATED_POLICY_APPROVED=false`) until peers converge cleanly.
+2. **`D01`–`D03`, `D07` Pending Ratification & Joint Containment (`G1`–`G8`):** Live integrated Docker Compose stack and independent blind evaluation against real lab targets remain `INTEGRATION_PENDING` / `NOT_RUN`.

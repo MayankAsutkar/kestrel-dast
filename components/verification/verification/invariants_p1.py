@@ -394,7 +394,7 @@ def plan_p1(
 
     review_hash, limits_hash = digest(review.model_dump()), digest(limits.model_dump())
     expiry = min((deadline, review.expires_at), key=parse_utc)
-    issued = now.astimezone(UTC).isoformat()
+    issued = now.astimezone(UTC).isoformat().replace("+00:00", "Z")
     bindings: list[P1Binding] = []
     for resource in candidates[:cap]:
         scope = P1ResolvedScope(
