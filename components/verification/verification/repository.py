@@ -355,9 +355,13 @@ class Repository:
                 records.append(FixtureEvidence.model_validate(stored))
         return records
 
-    def assess(self, db, payload, binding):
+    def assess(self, db, payload, binding, *, evidence_loader=None):
         try:
-            items = self.evidence(db, payload.evidence_refs)
+            items = (
+                evidence_loader(payload.evidence_refs)
+                if evidence_loader is not None
+                else self.evidence(db, payload.evidence_refs)
+            )
         except UnknownEvidenceSchema:
             return Verdict("inconclusive", "unsupported_evidence_schema")
         except (ValidationError, json.JSONDecodeError):

@@ -115,7 +115,7 @@ def plan_retest(repo, db, payload):
     return result
 
 
-def finish_retest(repo, db, payload):
+def finish_retest(repo, db, payload, *, evidence_loader=None):
     plan_id, original = payload.test_plan.plan_id, payload.finding
     issued = db.execute(
         "SELECT original_plan_id, original_finding FROM retest_plans WHERE plan_id=?",
@@ -169,7 +169,7 @@ def finish_retest(repo, db, payload):
             evidence_refs=payload.evidence_refs,
             revision=binding.revision,
         )
-        verdict = repo.assess(db, request, binding)
+        verdict = repo.assess(db, request, binding, evidence_loader=evidence_loader)
         if verdict.outcome == "secure" and verdict.grade == "corroborated":
             outcome, reason = "fixed", "fixed_for_this_test"
         elif verdict.outcome == "violation" and verdict.grade == "corroborated":

@@ -323,9 +323,17 @@ def create_app(
                 integrated_approved
                 and all(caller.scoped for _, caller in auth_entries)
                 and warden_client is not None
+                and callable(getattr(warden_client, "read_evidence", None))
                 and warden_client.verify_ready()
             )
         return False
+
+    def _integrated_evidence_loader(refs: list[str]):
+        if warden_client is None or not callable(
+            getattr(warden_client, "read_evidence", None)
+        ):
+            raise ConnectionError("Warden evidence reader is unavailable.")
+        return warden_client.read_evidence(refs, allow_fixture_source=False)
 
     @app.middleware("http")
     async def gate(request: Request, call_next):
@@ -392,7 +400,7 @@ def create_app(
             return [], []
         caps = [CAPABILITY]
         schemas = [SCHEMA]
-        if p1_enabled:
+        if p1_enabled and mode == "standalone":
             from .invariants_p1 import P1_CAPABILITIES, P1_SCHEMAS
 
             caps.extend(P1_CAPABILITIES)
@@ -484,7 +492,7 @@ def create_app(
             return payload.target_profile.target_ref, payload.run_id
 
         def handler(db, payload: PlanInput):
-            if p1_enabled:
+            if p1_enabled and mode == "standalone":
                 from .invariants_p1 import P1_POLICIES, plan_p1
 
                 if payload.target_profile.policy_ref in P1_POLICIES:
@@ -520,7 +528,7 @@ def create_app(
             return payload.test_plan.target_ref, payload.run_id
 
         def handler(db, payload: VerifyInput):
-            if p1_enabled:
+            if p1_enabled and mode == "standalone":
                 from .invariants_p1 import P1_POLICIES, p1_finding_metadata
 
                 if payload.test_plan.policy_ref in P1_POLICIES:
@@ -604,7 +612,14 @@ def create_app(
                     "status": "inconclusive",
                     "reason_code": "expired",
                 }
-            result = repo.assess(db, payload, stored)
+            result = repo.assess(
+                db,
+                payload,
+                stored,
+                evidence_loader=(
+                    _integrated_evidence_loader if mode == "integrated" else None
+                ),
+            )
             finding = triage.record_verification(
                 db, stored, payload.evidence_refs, result
             )
@@ -637,7 +652,14 @@ def create_app(
             RetestResult,
             "retest-result",
             scope,
-            lambda db, payload: retest.finish_retest(repo, db, payload),
+            lambda db, payload: retest.finish_retest(
+                repo,
+                db,
+                payload,
+                evidence_loader=(
+                    _integrated_evidence_loader if mode == "integrated" else None
+                ),
+            ),
         )
 
     @app.get("/v1/findings/{finding_id}")

@@ -413,6 +413,9 @@ def test_v4_scoped_principals_file_wildcard_rejection_and_integrated_gate(
         def verify_ready(self) -> bool:
             return True
 
+        def read_evidence(self, refs, *, allow_fixture_source=False):
+            return []
+
     # Unscoped single token cannot satisfy integrated readiness even if approved + Warden ready
     unscoped_integrated = TestClient(
         create_app(
