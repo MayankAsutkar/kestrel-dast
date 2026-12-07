@@ -180,3 +180,17 @@ all five actual service apps, a scoped Verification authentication check and
 negative metadata/envelope/readiness checks. Ruff and formatting passed.
 These in-process tests are not a successful Docker smoke: the operator must rerun
 the bind-mounted probe and smoke script before the runtime result can be claimed.
+
+## Operator runtime preflight passed
+
+The operator subsequently supplied `.audit-tmp/operator-deny-all-runtime.json`,
+recorded at 2026-12-07 08:07:36 UTC and reporting `PASS_DENY_ALL_PREFLIGHT`.
+A reviewed copy is `docs/integration/evidence/operator-deny-all-runtime.json`,
+SHA-256 `13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`.
+The current rendered Compose configuration digest and recorded service/network
+sets match; each of the five services reports V1 unready and a non-root UID.
+Ingress reports localhost-only bindings. The report lists the service image IDs
+but does not attest their source commit. `target_operations: 0` is a smoke-script
+field, not an independent traffic observation. This preflight does not prove
+egress/effect containment, persistence, restart or independent safety review.
+D01–D07 approvals and activation blockers remain unchanged.

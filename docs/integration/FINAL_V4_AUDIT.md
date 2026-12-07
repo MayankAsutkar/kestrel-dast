@@ -1,5 +1,27 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Operator deny-all runtime preflight
+
+The operator's 2026-12-07 08:07:36 UTC report records
+`PASS_DENY_ALL_PREFLIGHT` for the five real services and ingress. A reviewed
+copy is [operator-deny-all-runtime.json](evidence/operator-deny-all-runtime.json)
+(SHA-256 `13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`).
+The report's Compose configuration digest matches the configuration rendered
+locally; the service set and recorded network memberships match that config.
+All five report V1, unready and non-root; ingress reports localhost-only binding
+and user `101:101`. All five container health checks are `unhealthy`, consistent
+with the intended unready state. Image IDs and exact HTTP statuses are in the
+report. The operator also reports successful builds and six running containers.
+
+This is operator-provided evidence, not a signed build attestation: the report
+does not identify a source commit or independently prove image-to-source
+correspondence. Its `target_operations: 0` is set by the smoke script, not an
+independent network observation. The smoke checks configured and inspected
+topology but does not test egress or prohibited effects. Independent containment,
+owner decisions, connected browser flows, persistence/restart and the joint
+synthetic acceptance remain outstanding. Dispatch and integrated approvals stay
+disabled.
+
 ## Final integration work, 2026-12-07
 
 Warden now treats HTTP transport errors during outbound operations as unknown,
