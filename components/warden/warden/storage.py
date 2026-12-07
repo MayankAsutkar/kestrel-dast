@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 DDL = """
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -40,6 +40,9 @@ CREATE TABLE IF NOT EXISTS idempotency(
   principal TEXT NOT NULL, operation TEXT NOT NULL, key TEXT NOT NULL,
   request_hash TEXT NOT NULL, state TEXT NOT NULL, response_json TEXT, status_code INTEGER,
   created_at TEXT NOT NULL, PRIMARY KEY(principal, operation, key));
+CREATE TABLE IF NOT EXISTS policy_revisions(
+  policy_ref TEXT NOT NULL, revision INTEGER NOT NULL, digest TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL, PRIMARY KEY(policy_ref, revision));
 CREATE TABLE IF NOT EXISTS evidence(
   evidence_ref TEXT PRIMARY KEY, run_id TEXT NOT NULL, target_ref TEXT NOT NULL,
   created_at TEXT NOT NULL, record_json TEXT NOT NULL, measurements_json TEXT NOT NULL);
@@ -66,11 +69,23 @@ class Storage:
             self._conn.execute(stmt)
         row = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'").fetchone()
         if row is None:
+            self._add_receipt_columns()
             self._conn.execute(
                 "INSERT INTO meta(key,value) VALUES('schema_version', ?)", (str(SCHEMA_VERSION),)
             )
+        elif int(row["value"]) == 1:  # v1 -> v2: receipt columns + policy revision history
+            self._add_receipt_columns()
+            self._conn.execute(
+                "UPDATE meta SET value=? WHERE key='schema_version'", (str(SCHEMA_VERSION),)
+            )
         elif int(row["value"]) != SCHEMA_VERSION:
             raise RuntimeError("unsupported storage schema version")
+
+    def _add_receipt_columns(self) -> None:
+        have = {r["name"] for r in self._conn.execute("PRAGMA table_info(dispatches)")}
+        for col in ("op_key", "reconciled_by", "reconciled_at", "resolution"):
+            if col not in have:
+                self._conn.execute(f"ALTER TABLE dispatches ADD COLUMN {col} TEXT")
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:

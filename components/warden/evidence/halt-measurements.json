@@ -1,8 +1,8 @@
 {
   "env": "local loopback, in-process ASGI transport, Python 3.14, SQLite WAL",
-  "halt_request_latency_ms": 5.9,
+  "halt_request_latency_ms": 8.7,
   "in_flight_at_halt": 3,
   "in_flight_outcomes": "cancelled; outcome unknown (effects already sent cannot be undone)",
-  "next_dispatch_refused_in_ms": 5.7,
+  "next_dispatch_refused_in_ms": 9.1,
   "requests_reaching_target_after_halt": 0
 }

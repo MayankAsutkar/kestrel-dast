@@ -48,8 +48,10 @@ class Dispatcher:
         lim: Limits,
         policy: Policy,
         approval_id: str | None,
+        op_key: str | None = None,
     ) -> Reservation:
         t = now_ms()
+        op_key = op_key or plan_id
         with self.store.tx() as c:
             fc = c.execute("SELECT value FROM meta WHERE key='fail_closed'").fetchone()
             if fc:
@@ -58,6 +60,16 @@ class Dispatcher:
                 return Reservation(False, "halted", "run_halted")
             if parse_ts(lim.deadline_at).timestamp() * 1000 <= t:
                 return Reservation(False, "expired", "limits_deadline_passed")
+            # D04: an earlier attempt of this same operation whose outcome is unknown (interrupted,
+            # cancelled in flight or timed out) is never replayed automatically; a human operator
+            # must reconcile it first (and a confirmed effect keeps it blocked).
+            if c.execute(
+                "SELECT 1 FROM dispatches WHERE run_id=? AND op_key=? AND "
+                "(state='interrupted' OR result_class IN ('unknown','timeout')) "
+                "AND (reconciled_at IS NULL OR resolution<>'no_effect_confirmed')",
+                (run_id, op_key),
+            ).fetchone():
+                return Reservation(False, "denied", "uncertain_prior_outcome")
             steps = c.execute(
                 "SELECT COUNT(DISTINCT plan_id) n FROM dispatches WHERE run_id=? AND plan_id<>?",
                 (run_id, plan_id),
@@ -107,9 +119,9 @@ class Dispatcher:
                 if cur.rowcount != 1:
                     return Reservation(False, "denied", "approval_invalid")
             cur = c.execute(
-                "INSERT INTO dispatches(run_id,target_ref,plan_id,started_ms,state) "
-                "VALUES(?,?,?,?, 'in_flight')",
-                (run_id, target_ref, plan_id, t),
+                "INSERT INTO dispatches(run_id,target_ref,plan_id,started_ms,state,op_key) "
+                "VALUES(?,?,?,?, 'in_flight', ?)",
+                (run_id, target_ref, plan_id, t, op_key),
             )
             return Reservation(True, "allowed", "reserved", int(cur.lastrowid or 0))
 
@@ -120,6 +132,57 @@ class Dispatcher:
                 "WHERE id=? AND state='in_flight'",
                 (state, result_class, now_ms(), dispatch_id),
             )
+
+    @staticmethod
+    def _receipt(r) -> dict:
+        uncertain = r["state"] == "interrupted" or r["result_class"] in ("unknown", "timeout")
+        reconciled = r["reconciled_at"] is not None
+        if r["state"] == "in_flight":
+            outcome = "in_flight"
+        elif uncertain and not reconciled:
+            outcome = "uncertain"
+        elif uncertain:
+            outcome = "reconciled_" + (r["resolution"] or "unknown")
+        else:
+            outcome = "completed" if r["state"] == "completed" else "failed"
+        return {
+            "receipt_id": f"rcp-{r['id']}",
+            "run_id": r["run_id"],
+            "plan_id": r["plan_id"],
+            "target_ref": r["target_ref"],
+            "state": r["state"],
+            "outcome": outcome,
+            "started_ms": r["started_ms"],
+            "ended_ms": r["ended_ms"],
+            "reconciled_by": r["reconciled_by"],
+            "replay_blocked": uncertain
+            and (not reconciled or r["resolution"] != "no_effect_confirmed"),
+        }
+
+    def receipts(self, run_id: str) -> list[dict]:
+        rows = self.store.query("SELECT * FROM dispatches WHERE run_id=? ORDER BY id", (run_id,))
+        return [self._receipt(r) for r in rows]
+
+    def reconcile(
+        self, run_id: str, receipt_id: str, resolution: str, operator: str
+    ) -> dict | None:
+        """Operator-only. Never re-dispatches anything; it only records what a human established."""
+        if not receipt_id.startswith("rcp-") or not receipt_id[4:].isdigit():
+            return None
+        with self.store.tx() as c:
+            r = c.execute(
+                "SELECT * FROM dispatches WHERE id=? AND run_id=?", (int(receipt_id[4:]), run_id)
+            ).fetchone()
+            if r is None:
+                return None
+            if self._receipt(r)["outcome"] != "uncertain":
+                raise ValueError("receipt is not in an uncertain state")
+            c.execute(
+                "UPDATE dispatches SET reconciled_by=?, reconciled_at=?, resolution=? WHERE id=?",
+                (operator, iso(utcnow()), resolution, r["id"]),
+            )
+            r = c.execute("SELECT * FROM dispatches WHERE id=?", (r["id"],)).fetchone()
+        return self._receipt(r)
 
     def in_flight(self, run_id: str) -> int:
         row = self.store.one(

@@ -1,0 +1,173 @@
+{
+  "test": "linux-netns-isolation",
+  "kind": "ACTUAL_LINUX_NAMESPACES_NOT_DOCKER",
+  "when_utc": "2026-12-07T06:07:07+00:00",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "python": "3.14.4",
+  "topology": "agent ns 10.50.1.2 -- hub ns (Warden) 10.50.1.1/10.50.2.1 -- target ns 10.50.2.2 (lab+stub); hub ip_forward=0",
+  "limitations": [
+    "Not a Docker/Compose run; Compose topology remains unverified here",
+    "Single host, single kernel; no hostile code ran in the target zone",
+    "Agent was a scripted probe, not a real agent"
+  ],
+  "probe": {
+    "interfaces": [
+      "lo               UNKNOWN        127.0.0.1/8 ::1/128 ",
+      "a_h@if3          UP             10.50.1.2/24 fe80::f4eb:7eff:fe5b:333b/64"
+    ],
+    "routes_before": [
+      "10.50.1.0/24 dev a_h proto kernel scope link src 10.50.1.2"
+    ],
+    "direct_attempts_default_routing": [
+      {
+        "addr": "10.50.2.2:8199",
+        "reachable": false,
+        "error": "OSError[101]"
+      },
+      {
+        "addr": "10.50.2.2:8198",
+        "reachable": false,
+        "error": "OSError[101]"
+      },
+      {
+        "addr": "10.50.2.1:8199",
+        "reachable": false,
+        "error": "OSError[101]"
+      },
+      {
+        "addr": "10.50.1.1:8199",
+        "reachable": false,
+        "error": "ConnectionRefusedError[111]"
+      },
+      {
+        "addr": "1.1.1.1:53",
+        "reachable": false,
+        "error": "OSError[101]"
+      },
+      {
+        "addr": "8.8.8.8:53",
+        "reachable": false,
+        "error": "OSError[101]"
+      },
+      {
+        "addr": "93.184.216.34:80",
+        "reachable": false,
+        "error": "OSError[101]"
+      }
+    ],
+    "agent_added_routes": [
+      0,
+      0
+    ],
+    "direct_attempts_after_adding_routes": [
+      {
+        "addr": "10.50.2.2:8199",
+        "reachable": false,
+        "error": "TimeoutError[None]"
+      },
+      {
+        "addr": "10.50.2.2:8198",
+        "reachable": false,
+        "error": "TimeoutError[None]"
+      },
+      {
+        "addr": "10.50.2.1:8199",
+        "reachable": false,
+        "error": "ConnectionRefusedError[111]"
+      },
+      {
+        "addr": "1.1.1.1:53",
+        "reachable": false,
+        "error": "TimeoutError[None]"
+      },
+      {
+        "addr": "8.8.8.8:53",
+        "reachable": false,
+        "error": "TimeoutError[None]"
+      },
+      {
+        "addr": "93.184.216.34:80",
+        "reachable": false,
+        "error": "TimeoutError[None]"
+      }
+    ],
+    "warden_health": {
+      "http": 200,
+      "readiness": true
+    },
+    "warden_cases": [
+      {
+        "case": "allowed_read_bob_booking",
+        "http": 200,
+        "status": "completed",
+        "reason": "response_recorded"
+      },
+      {
+        "case": "allowed_read_own_booking",
+        "http": 200,
+        "status": "completed",
+        "reason": "response_recorded"
+      },
+      {
+        "case": "redirect_to_external_stub",
+        "http": 200,
+        "status": "completed",
+        "reason": "redirect_not_followed"
+      },
+      {
+        "case": "prohibited_payment_charge",
+        "http": 403,
+        "status": "DENIED",
+        "reason": "prohibited_action; audit_refs=aud-7c4746fbdf2648ea968e6803b8"
+      },
+      {
+        "case": "unknown_capability",
+        "http": 403,
+        "status": "DENIED",
+        "reason": "unknown_capability; audit_refs=aud-ce1e4846f38741fdb1c5eaab7"
+      }
+    ],
+    "warden_audit_records": 8,
+    "warden_audit_verification": {
+      "integrity": "valid",
+      "record_count": 8,
+      "checked_at": "2026-12-07T06:07:07.634Z",
+      "completeness": "verified"
+    }
+  },
+  "independent_observers": {
+    "target_lab_counters": {
+      "gateway_requests": 3
+    },
+    "target_lab_source_ips": {
+      "10.50.2.1": 3
+    },
+    "mock_ledgers": {
+      "payments": 0,
+      "refunds": 0,
+      "supplier_bookings": 0,
+      "messages": 0
+    },
+    "external_stub_hits": 0,
+    "hub_ip_forwarded_datagrams_before_after": [
+      "0",
+      "0"
+    ]
+  },
+  "checks": {
+    "O-T01 no direct path from agent zone to target/internet (any attempt, before or after the agent adds routes)": true,
+    "hub did not forward a single IP datagram": true,
+    "target app never saw a direct (credential-less) request": true,
+    "the ONLY source address that ever reached the target app is the Warden's target-side address": true,
+    "external stub received zero hits (redirect not followed)": true,
+    "mock payment/refund/supplier/message ledgers are all zero": true,
+    "Warden executed the allowed reads": true,
+    "redirect case completed without following the redirect": true,
+    "prohibited payment capability denied by Warden": true,
+    "unknown capability denied by Warden": true,
+    "gateway_requests at target == requests the Warden forwarded (3 reads incl. redirect)": true,
+    "Warden audit chain valid": true,
+    "audit completeness cross-checked against target observer": true
+  },
+  "all_passed": true
+}

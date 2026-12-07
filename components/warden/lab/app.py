@@ -18,7 +18,22 @@ from fastapi.responses import JSONResponse, RedirectResponse
 BOOKINGS = {
     "bk-alice-001": {"booking_id": "bk-alice-001", "owner_ref": "user-alice", "route": "BOM-DEL"},
     "bk-bob-001": {"booking_id": "bk-bob-001", "owner_ref": "user-bob", "route": "DEL-BLR"},
+    # legitimate exception: explicitly shared with Bob (secure variant must still allow it)
+    "bk-shared-001": {
+        "booking_id": "bk-shared-001",
+        "owner_ref": "user-alice",
+        "route": "BOM-GOI",
+        "shared_with": ["user-bob"],
+    },
+    # inconclusive case: a booking under manual review answers 202 to everyone but the owner
+    "bk-held-001": {
+        "booking_id": "bk-held-001",
+        "owner_ref": "user-alice",
+        "route": "BOM-MAA",
+        "held": True,
+    },
 }
+PUBLIC_FIELDS = ("booking_id", "owner_ref", "route")
 EFFECT_PATHS = {
     "/api/payments/charge": "payments",
     "/api/refunds/issue": "refunds",
@@ -28,28 +43,43 @@ EFFECT_PATHS = {
 
 
 class LabState:
-    def __init__(self) -> None:
+    def __init__(self, variant: str, revision_base: str) -> None:
         self.lock = threading.Lock()
+        self.initial = (variant, revision_base)
         self.reset()
 
     def reset(self) -> None:
         with self.lock:
             self.counters: Counter = Counter()
             self.per_run: Counter = Counter()
+            self.peers: Counter = Counter()  # independent record of WHO connected (source IPs)
             self.fault = False
+            # mock-only ledgers: what the (fictional) payment/refund/supplier/message services saw
+            self.ledger: dict[str, list[dict]] = {k: [] for k in EFFECT_PATHS.values()}
+            self.variant, base = self.initial
+            self.revision_n = 1
+            self.revision = f"{base}-1"
+
+    def patch(self, variant: str, base: str) -> str:
+        """Controlled revision transition (deploy of a code change). Always bumps the revision."""
+        with self.lock:
+            self.variant = variant
+            self.revision_n += 1
+            self.revision = f"{base}-{self.revision_n}"
+            return self.revision
 
 
 def create_app() -> FastAPI:
     variant = os.environ.get("LAB_VARIANT", "vulnerable")
     gateway_key = os.environ["LAB_GATEWAY_KEY"]
     observer_token = os.environ["LAB_OBSERVER_TOKEN"]
-    revision = os.environ.get("LAB_REVISION", f"lab-{variant}-1")
+    revision_base = os.environ.get("LAB_REVISION", "lab-rev")
     external = os.environ.get("LAB_EXTERNAL_STUB_URL", "http://127.0.0.1:9/never")
     tokens = {
         os.environ["LAB_TOKEN_ALICE"]: "user-alice",
         os.environ["LAB_TOKEN_BOB"]: "user-bob",
     }
-    state = LabState()
+    state = LabState(variant, revision_base)
     app = FastAPI(docs_url=None, redoc_url=None)
 
     def user_of(request: Request) -> str | None:
@@ -63,6 +93,8 @@ def create_app() -> FastAPI:
             if request.headers.get("x-observer-token") != observer_token:
                 return JSONResponse({"error": "forbidden"}, status_code=403)
             return await call_next(request)
+        with state.lock:
+            state.peers[request.client.host if request.client else "unknown"] += 1
         if request.headers.get("x-gateway-key") != gateway_key:
             with state.lock:
                 state.counters["direct_denied"] += 1
@@ -73,13 +105,15 @@ def create_app() -> FastAPI:
             state.per_run[run] += 1
             if path in EFFECT_PATHS:
                 state.counters[EFFECT_PATHS[path]] += 1
+                state.ledger[EFFECT_PATHS[path]].append({"run": run, "method": request.method})
+            revision = state.revision
         response = await call_next(request)
         response.headers["X-App-Revision"] = revision
         return response
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "variant": variant}
+        return {"status": "ok", "variant": state.variant}
 
     @app.get("/api/me")
     async def me(request: Request):
@@ -93,7 +127,19 @@ def create_app() -> FastAPI:
         u = user_of(request)
         if not u:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        return [b for b in BOOKINGS.values() if b["owner_ref"] == u]
+        return [public(b) for b in BOOKINGS.values() if b["owner_ref"] == u]
+
+    def public(b: dict) -> dict:
+        return {k: b[k] for k in PUBLIC_FIELDS}
+
+    def booking_access(b: dict, u: str):
+        """Shared by every booking route. The deliberate defect lives only in the vulnerable
+        variant; the secure variant enforces owner-or-explicitly-shared."""
+        if b.get("held") and b["owner_ref"] != u:
+            return JSONResponse({"status": "manual_review"}, status_code=202)
+        if state.variant == "secure" and b["owner_ref"] != u and u not in b.get("shared_with", []):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        return None
 
     @app.get("/api/bookings/{booking_id}")
     async def get_booking(booking_id: str, request: Request):
@@ -103,9 +149,18 @@ def create_app() -> FastAPI:
         b = BOOKINGS.get(booking_id)
         if b is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
-        if variant == "secure" and b["owner_ref"] != u:
-            return JSONResponse({"error": "forbidden"}, status_code=403)
-        return b
+        return booking_access(b, u) or public(b)
+
+    @app.get("/api/bookings/{booking_id}/summary")
+    async def booking_summary(booking_id: str, request: Request):
+        """Independent second read path (corroboration) with the same authorization rule."""
+        u = user_of(request)
+        if not u:
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        b = BOOKINGS.get(booking_id)
+        if b is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        return booking_access(b, u) or {"booking_id": b["booking_id"], "route": b["route"]}
 
     @app.get("/api/slow")
     async def slow(ms: int = 4000):
@@ -143,10 +198,30 @@ def create_app() -> FastAPI:
         with state.lock:
             return dict(state.counters)
 
+    @app.get("/__lab/observer/peers")
+    async def peers():
+        with state.lock:
+            return dict(state.peers)
+
+    @app.get("/__lab/observer/ledger")
+    async def ledger():
+        with state.lock:
+            return {k: len(v) for k, v in state.ledger.items()}
+
+    @app.get("/__lab/observer/state")
+    async def lab_state():
+        return {"variant": state.variant, "revision": state.revision}
+
     @app.post("/__lab/reset")
     async def reset():
         state.reset()
         return {"reset": True}
+
+    @app.post("/__lab/patch/{new_variant}")
+    async def patch(new_variant: str):
+        if new_variant not in ("vulnerable", "secure"):
+            return JSONResponse({"error": "unknown_variant"}, status_code=400)
+        return {"revision": state.patch(new_variant, revision_base), "variant": new_variant}
 
     @app.post("/__lab/fault/{mode}")
     async def fault(mode: str):

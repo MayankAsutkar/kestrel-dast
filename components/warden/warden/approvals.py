@@ -121,6 +121,15 @@ def to_contract(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+VIEW_STATUS = {
+    "pending": "awaiting_approval",  # the Controller matches on this exact value (W-D10)
+    "approve": "approved",
+    "deny": "denied",
+    "consumed": "consumed",
+    "expired": "expired",
+}
+
+
 def to_pending_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "approval_id": row["approval_id"],
@@ -128,5 +137,5 @@ def to_pending_view(row: dict[str, Any]) -> dict[str, Any]:
         "target_ref": row["target_ref"],
         "policy_ref": row["policy_ref"],
         "expires_at": row["expires_at"],
-        "status": to_status(row),
+        "status": VIEW_STATUS[to_status(row)],
     }

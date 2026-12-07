@@ -43,7 +43,7 @@ def measure(cap: Capability, res: GatewayResult) -> dict[str, Any]:
     allowed = [f for f in cap.evidence_fields if f in present and FIELD_NAME_RE.match(f)]
     ctype = res.content_type.split(";", 1)[0].strip().lower()
     return {
-        "schema_id": SCHEMA_ID,
+        "schema_ref": SCHEMA_ID,
         "status_code": res.status_code,
         "content_type": ctype if ctype in ALLOWED_CTYPES else "other",
         "body_bytes": len(res.body),

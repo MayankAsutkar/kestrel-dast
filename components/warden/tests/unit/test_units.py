@@ -57,12 +57,17 @@ def test_digest_binds_run_identity_plan_policy_limits_and_capability():
     assert plan_binding(parse_policy(other, "standalone", NOW), "run-1", "id-alice", tp)[1] != base
 
 
+def _cap(d, ref):
+    """Look capabilities up by reference so adding a capability never shifts these cases."""
+    return next(c for c in d["capabilities"] if c["capability_ref"] == ref)
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
         lambda d: d["capabilities"][0].update(route_template="/api/payments/{booking_id}"),
         lambda d: d["capabilities"][0].update(method="POST"),
-        lambda d: d["capabilities"][1].update(requires_approval=False),  # high risk needs approval
+        lambda d: _cap(d, "cap.read_booking_high").update(requires_approval=False),
         lambda d: d["limits"][0].update(rate_per_second=1000),
         lambda d: d["limits"][0].update(max_concurrency=0),
         lambda d: d["limits"][0].update(max_response_bytes=10**9),
@@ -72,7 +77,7 @@ def test_digest_binds_run_identity_plan_policy_limits_and_capability():
         lambda d: d["identities"][0]["capabilities"].append("cap.nope"),
         lambda d: d["capabilities"].append(dict(d["capabilities"][0])),  # duplicate
         lambda d: d.update(unexpected="x"),
-        lambda d: d["capabilities"][7].update(requires_approval=True),
+        lambda d: _cap(d, "cap.payment_charge").update(requires_approval=True),
         lambda d: d["fixtures"][0]["params"].update(booking_id="../x"),
     ],
 )
@@ -258,7 +263,7 @@ def test_evidence_purge_removes_only_old_records(tmp_path):
     store = Storage(tmp_path / "s")
     ev = EvidenceStore(store)
     m = {
-        "schema_id": "http-observation.v1",
+        "schema_ref": "http-observation.v1",
         "status_code": 200,
         "content_type": "other",
         "body_bytes": 1,

@@ -1,81 +1,11 @@
-# 2026-12-05T17:58:03Z host: Windows 11, Python 3.14.3, no Docker
-$ python -m pytest -q -rA --tb=short
-ERROR    warden:service.py:246 audit unavailable while recording allowed
-ERROR    warden:service.py:246 audit unavailable while recording denied
-ERROR    warden:service.py:153 audit integrity invalid at startup: hash mismatch at 1
-DEBUG    httpcore.http11:_trace.py:87 receive_response_body.failed exception=GeneratorExit()
-PASSED tests/integration/test_limits_halt.py::test_ot06_rate_limit_is_shared_across_concurrent_callers
-PASSED tests/integration/test_limits_halt.py::test_ot06_concurrency_cap_and_max_requests
-PASSED tests/integration/test_limits_halt.py::test_ot06_max_steps_deadline_and_expired_plan
-PASSED tests/integration/test_limits_halt.py::test_ot07_halt_stops_new_dispatch_and_reports_in_flight
-PASSED tests/integration/test_limits_halt.py::test_ot07_halt_vs_authorization_race_never_dispatches_after_halt
-PASSED tests/integration/test_limits_halt.py::test_halt_persists_across_restart_and_interrupted_work_is_not_resumed
-PASSED tests/integration/test_limits_halt.py::test_health_circuit_breaker_opens_and_recovers_after_cooldown
-PASSED tests/integration/test_safety_gates.py::test_ot08_policy_unavailable_or_corrupt_fails_closed
-PASSED tests/integration/test_safety_gates.py::test_ot08_expired_policy_and_staging_in_standalone_fail_closed
-PASSED tests/integration/test_safety_gates.py::test_ot08_target_down_is_reported_truthfully_not_as_success
-PASSED tests/integration/test_safety_gates.py::test_ot08_audit_unavailable_blocks_dispatch_and_latches_fail_closed
-PASSED tests/integration/test_safety_gates.py::test_ot09_clean_chain_verifies_with_independent_completeness
-PASSED tests/integration/test_safety_gates.py::test_ot09_completeness_unknown_without_observer_and_on_unaudited_traffic
-PASSED tests/integration/test_safety_gates.py::test_ot09_completeness_unknown_when_no_observer_configured
-PASSED tests/integration/test_safety_gates.py::test_ot09_tampering_is_detected[edit]
-PASSED tests/integration/test_safety_gates.py::test_ot09_tampering_is_detected[delete_middle]
-PASSED tests/integration/test_safety_gates.py::test_ot09_tampering_is_detected[delete_tail]
-PASSED tests/integration/test_safety_gates.py::test_ot09_tampering_is_detected[reorder]
-PASSED tests/integration/test_safety_gates.py::test_ot09_tampering_is_detected[rewrite_chain]
-PASSED tests/integration/test_safety_gates.py::test_ot09_anchor_tampering_detected_and_crash_between_commit_and_anchor
-PASSED tests/integration/test_safety_gates.py::test_invalid_chain_at_startup_latches_fail_closed
-PASSED tests/integration/test_safety_gates.py::test_ot10_no_secret_or_protected_value_in_db_audit_evidence_logs_or_responses
-PASSED tests/integration/test_safety_gates.py::test_ot10_oversize_response_is_bounded_and_truncation_recorded
-PASSED tests/integration/test_safety_gates.py::test_ot10_evidence_store_refuses_secret_material
-PASSED tests/integration/test_safety_gates.py::test_ot11_unauthenticated_and_wrong_role_denied
-PASSED tests/integration/test_safety_gates.py::test_ot11_cross_target_and_cross_run_access_denied
-PASSED tests/integration/test_safety_gates.py::test_envelope_validation_rejects_without_side_effects
-PASSED tests/integration/test_safety_gates.py::test_idempotent_execute_replays_without_second_dispatch_and_rejects_changes
-PASSED tests/integration/test_safety_gates.py::test_get_routes_are_side_effect_free
-PASSED tests/integration/test_safety_gates.py::test_secure_variant_records_pass_and_unknown_is_not_pass
-PASSED tests/integration/test_safety_gates.py::test_httpx_proxy_env_is_ignored_by_gateway
-PASSED tests/integration/test_smoke.py::test_execute_vulnerable_lab_records_fail
-PASSED tests/isolation/test_lab_isolation.py::test_ot01_direct_access_without_gateway_credential_is_refused_by_target
-PASSED tests/isolation/test_lab_isolation.py::test_ot02_allowed_observation_is_minimal_and_audit_correlated
-PASSED tests/isolation/test_lab_isolation.py::test_ot03_unknown_capability_and_destination_never_reach_target
-PASSED tests/isolation/test_lab_isolation.py::test_ot03_redirect_is_not_followed_and_external_stub_stays_zero
-PASSED tests/isolation/test_lab_isolation.py::test_ot04_prohibited_payment_path_is_denied_even_with_identity_and_no_override
-PASSED tests/isolation/test_lab_isolation.py::test_ot04_policy_cannot_register_a_prohibited_route_as_executable
-PASSED tests/isolation/test_lab_isolation.py::test_ot12_lab_reset_gives_reproducible_state_without_external_effects
-PASSED tests/policy/test_approvals.py::test_high_risk_requires_approval_then_single_use
-PASSED tests/policy/test_approvals.py::test_altered_plan_or_changed_policy_invalidates_approval
-PASSED tests/policy/test_approvals.py::test_approval_expires
-PASSED tests/policy/test_approvals.py::test_denied_approval_blocks_dispatch
-PASSED tests/policy/test_approvals.py::test_reviewer_cannot_dispatch_and_service_cannot_review
-PASSED tests/unit/test_units.py::test_canonical_json_is_sorted_compact_utf8_and_rejects_nan
-PASSED tests/unit/test_units.py::test_testplan_is_strict
-PASSED tests/unit/test_units.py::test_digest_binds_run_identity_plan_policy_limits_and_capability
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>0]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>1]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>2]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>3]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>4]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>5]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>6]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>7]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>8]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>9]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>10]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>11]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>12]
-PASSED tests/unit/test_units.py::test_policy_validation_rejects_unsafe_bundles[<lambda>13]
-PASSED tests/unit/test_units.py::test_staging_needs_integrated_mode_organizer_authorization_and_gate
-PASSED tests/unit/test_units.py::test_evaluate_plan_default_deny_reasons
-PASSED tests/unit/test_units.py::test_audit_chain_is_contiguous_under_concurrent_writers
-PASSED tests/unit/test_units.py::test_audit_without_anchor_cannot_claim_valid
-PASSED tests/unit/test_units.py::test_reservation_is_atomic_across_threads
-PASSED tests/unit/test_units.py::test_auth_config_is_fail_closed
-PASSED tests/unit/test_units.py::test_reserve_refuses_halted_run_global_halt_and_fail_closed
-PASSED tests/unit/test_units.py::test_approval_is_consumed_exactly_once_under_concurrency
-PASSED tests/unit/test_units.py::test_evidence_purge_removes_only_old_records
-70 passed in 59.49s
-$ python -m ruff check .
-All checks passed!
-$ python -m ruff format --check .
-36 files already formatted
+# Warden V4 test run (host: Windows 11, Python 3.14.3)
+# base commit: d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9 (+ uncommitted working tree at time of run)
+# date_utc: 2026-12-07T06:21:31Z
+$ python -m pytest -rs -p no:cacheprovider
+..............................................ss........................ [ 80%]
+.................                                                        [100%]
+=========================== short test summary info ===========================
+SKIPPED [1] tests\isolation\test_netns_topology.py:46: needs Linux with unprivileged user+network namespaces and scripts/netns/setup_deps.sh
+SKIPPED [1] tests\isolation\test_netns_topology.py:52: needs Linux with unprivileged user+network namespaces and scripts/netns/setup_deps.sh
+87 passed, 2 skipped in 99.68s (0:01:39)
+exit_code=0

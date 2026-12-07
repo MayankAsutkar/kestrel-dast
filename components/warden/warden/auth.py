@@ -9,7 +9,25 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-ROLES = {"service", "operator", "reviewer", "viewer"}
+#: `service` is the legacy all-purpose peer role (standalone only). Integrated mode requires the
+#: least-privilege roles: `controller` (authorize/execute/halt + read), `discovery` (observe +
+#: evidence read) and `verifier` (evidence read only). Authenticating a caller never authorizes
+#: target access: policy, identity binding and approval still decide every dispatch.
+ROLES = {"service", "controller", "discovery", "verifier", "operator", "reviewer", "viewer"}
+LEGACY_ROLES = {"service"}
+DISPATCH_ROLES = ("service", "controller")
+OBSERVE_ROLES = ("service", "discovery")
+HALT_ROLES = ("service", "controller", "operator")
+EVIDENCE_ROLES = (
+    "service",
+    "controller",
+    "discovery",
+    "verifier",
+    "operator",
+    "viewer",
+    "reviewer",
+)
+RUN_READ_ROLES = ("service", "controller", "operator", "viewer", "reviewer")
 
 
 class AuthError(Exception):
@@ -33,7 +51,7 @@ class Principal:
 
 
 class Authenticator:
-    def __init__(self, principals_file: str | Path | None):
+    def __init__(self, principals_file: str | Path | None, allow_legacy: bool = True):
         self._entries: list[tuple[bytes, Principal]] = []
         self.error: str | None = None
         if not principals_file:
@@ -45,6 +63,8 @@ class Authenticator:
                 roles = frozenset(p["roles"])
                 if not roles <= ROLES or not roles:
                     raise ValueError("unknown role")
+                if not allow_legacy and roles & LEGACY_ROLES:
+                    raise ValueError("legacy service role is not permitted in integrated mode")
                 digest = bytes.fromhex(p["token_sha256"])
                 if len(digest) != 32:
                     raise ValueError("bad digest")

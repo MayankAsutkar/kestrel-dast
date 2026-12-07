@@ -70,6 +70,7 @@ def build_lab_policy(
                 "scheme": "Bearer",
                 "capabilities": [
                     "cap.read_booking",
+                    "cap.read_booking_summary",
                     "cap.read_booking_high",
                     "cap.observe_basic",
                     "cap.read_slow",
@@ -84,7 +85,7 @@ def build_lab_policy(
                 "secret_env": "WARDEN_SECRET_BOB",
                 "header": "Authorization",
                 "scheme": "Bearer",
-                "capabilities": ["cap.read_booking"],
+                "capabilities": ["cap.read_booking", "cap.read_booking_summary"],
             },
         ],
         "capabilities": [
@@ -98,8 +99,32 @@ def build_lab_policy(
                 "effect_class": "read_only",
                 "risk": "low",
                 "requires_approval": False,
-                "allowed_fixture_refs": ["fx-bob-booking", "fx-alice-booking"],
+                "allowed_fixture_refs": [
+                    "fx-bob-booking",
+                    "fx-alice-booking",
+                    "fx-shared-booking",
+                    "fx-held-booking",
+                ],
                 "evidence_fields": ["booking_id", "owner_ref"],
+            },
+            {
+                # independent second read path for corroboration (same authorization rule)
+                **cap_common,
+                "capability_ref": "cap.read_booking_summary",
+                "kind": "probe",
+                "method": "GET",
+                "route_template": "/api/bookings/{booking_id}/summary",
+                "params": ["booking_id"],
+                "effect_class": "read_only",
+                "risk": "low",
+                "requires_approval": False,
+                "allowed_fixture_refs": [
+                    "fx-bob-booking",
+                    "fx-alice-booking",
+                    "fx-shared-booking",
+                    "fx-held-booking",
+                ],
+                "evidence_fields": ["booking_id", "route"],
             },
             {
                 **cap_common,
@@ -193,6 +218,8 @@ def build_lab_policy(
         "fixtures": [
             {"fixture_ref": "fx-bob-booking", "params": {"booking_id": "bk-bob-001"}},
             {"fixture_ref": "fx-alice-booking", "params": {"booking_id": "bk-alice-001"}},
+            {"fixture_ref": "fx-shared-booking", "params": {"booking_id": "bk-shared-001"}},
+            {"fixture_ref": "fx-held-booking", "params": {"booking_id": "bk-held-001"}},
         ],
         "oracles": [
             {"oracle_ref": "orc-owner-deny", "secure_status": [403, 404], "insecure_status": [200]},

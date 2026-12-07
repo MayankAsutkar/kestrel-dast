@@ -8,7 +8,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 SCHEMA_VERSION = "1.0"
 REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:\-]{0,127}$")
@@ -92,6 +92,19 @@ class AuthorizeRequest(Strict):
     test_plan: TestPlan
     identity_ref: str
 
+    @model_validator(mode="before")
+    @classmethod
+    def _plan_alias(cls, data: Any) -> Any:
+        """Peer compatibility (decision W-D08): the Controller sends the TestPlan as `plan`, the
+        contract appendix says `TestPlan`. Exactly one spelling is accepted. The digest binds the
+        plan content, never the field name, so this grants no authority."""
+        if isinstance(data, dict) and "plan" in data:
+            if "test_plan" in data:
+                raise ValueError("send exactly one of plan/test_plan")
+            data = {**data, "test_plan": data["plan"]}
+            del data["plan"]
+        return data
+
     @field_validator("run_id", "identity_ref")
     @classmethod
     def _refs(cls, v: str) -> str:
@@ -120,6 +133,11 @@ class ApprovalDecisionRequest(Strict):
 
 
 class HaltRequest(Strict):
+    reason_code: str = Field(pattern=r"^[a-z0-9_]{1,64}$")
+
+
+class ReconcileRequest(Strict):
+    resolution: Literal["no_effect_confirmed", "effect_confirmed"]
     reason_code: str = Field(pattern=r"^[a-z0-9_]{1,64}$")
 
 

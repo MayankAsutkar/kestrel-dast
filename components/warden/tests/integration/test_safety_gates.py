@@ -278,7 +278,7 @@ async def test_ot10_oversize_response_is_bounded_and_truncation_recorded(env_vul
             json=req(RUN, plan("cap.read_big", "fx-alice-booking")),
         )
         m = (await c.get(f"/v1/evidence/{r.json()['data']['evidence_refs'][0]}")).json()["data"][
-            "measurements"
+            "measurement"
         ]
     assert m["truncated"] is True and m["body_bytes"] == 65536
 
@@ -286,7 +286,7 @@ async def test_ot10_oversize_response_is_bounded_and_truncation_recorded(env_vul
 def test_ot10_evidence_store_refuses_secret_material(env_vuln):
     svc = env_vuln.app.state.svc
     m = {
-        "schema_id": "http-observation.v1",
+        "schema_ref": "http-observation.v1",
         "status_code": 200,
         "content_type": "other",
         "body_bytes": 1,
@@ -423,7 +423,7 @@ async def test_secure_variant_records_pass_and_unknown_is_not_pass(env_secure):
         r = await c.post("/v1/execute", headers=idem(), json=req(RUN, plan()))
         ev = (await c.get(f"/v1/evidence/{r.json()['data']['evidence_refs'][0]}")).json()["data"]
         assert ev["record"]["control_outcome"] == "pass"
-        assert ev["record"]["revision"] == "lab-secure-1" and ev["record"]["source"] == "actual_lab"
+        assert ev["record"]["revision"] == "lab-rev-1" and ev["record"]["source"] == "actual_lab"
         # legitimate-exception control: Bob reading his OWN booking, judged by the allow oracle
         r = await c.post(
             "/v1/execute",
@@ -431,7 +431,7 @@ async def test_secure_variant_records_pass_and_unknown_is_not_pass(env_secure):
             json=req(RUN, plan(oracle_ref="orc-own-read-allowed"), identity="id-bob"),
         )
         ev = (await c.get(f"/v1/evidence/{r.json()['data']['evidence_refs'][0]}")).json()["data"]
-        assert ev["measurements"]["status_code"] == 200
+        assert ev["measurement"]["status_code"] == 200
         assert ev["record"]["control_outcome"] == "pass"
 
 
