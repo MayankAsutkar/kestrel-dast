@@ -1,5 +1,51 @@
 # Joint release and synthetic acceptance checklist
 
+## Final local non-dispatching technical acceptance
+
+This section supersedes earlier unfinished technical items below. Base
+`bf68071`; implementation commits `a16c75a`, `39fb3bb`, `65e7639`.
+
+| Requirement | Implementation and observed evidence |
+|---|---|
+| Configured services | Signed synthetic configuration loads actual Warden, Discovery, Controller and Verification factories on four separate loopback sockets. Discovery calls Warden; Controller calls Discovery; Verification accepts explicitly fixture-labelled corroboration. Scoped credential denial and dependency loss fail closed. V1 remains unready; `/v1/verify` remains 503. |
+| Attestation/receipt persistence | Actual Warden policy authorization is attested, independently checked by Controller with a pinned key, persisted and associated with an operation-key-resolved Dispatcher receipt. Restart, expired/missing/conflicting bindings, reconciliation and reverse-transition rejection pass. Reservations are synthetic storage records only; no execute/gateway call occurs. No automatic replay is queued. |
+| Product | Actual Product proxies candidate HTTP state from actual Controller. Candidate inventory has explicit synthetic provenance; missing evidence remains unavailable; receipts are strictly decoded and paginated. The dedicated UI route `#/candidate?run=...` states that no acquired evidence or verified live finding is asserted. Mobile Edge over local TLS passed with secure cookies; certificate errors are ignored only in the isolated test browser context. |
+| Lifecycle | Same signed config restarts; generation rollback, same-generation mutation and changed existing-run context are rejected. Disabling candidate registration removes routes without deleting candidate DBs or uncertain receipts. |
+
+Validation: `integration/tests` + Discovery + Verification: **239 passed**, five
+dependency deprecation warnings. After final lifecycle assertions, focused
+network/browser and persistence tests: **3 passed**, one dependency warning.
+Product unit/contract: **127 passed**; Node UI: **21 passed**. Earlier failed
+attempts exposed the Verification V1 middleware/candidate integration defect
+and test loop/lifespan setup; those were corrected. No assertions or safety
+limits were relaxed. Tests use signed synthetic inputs, not acquired findings.
+
+The final-image Docker/Nginx run is still pending. The prior operator
+PASS_DENY_ALL_PREFLIGHT at a54116f does not validate these changes. From normal
+operator PowerShell after reviewing the local commits:
+
+```powershell
+docker compose -f compose.yaml -f compose.candidate.yaml config --quiet
+docker compose -f compose.yaml -f compose.candidate.yaml build controller discovery verification warden product
+docker compose -f compose.yaml -f compose.candidate.yaml up -d
+python integration/smoke.py --output .audit-tmp/operator-final-technical-deny-all.json
+```
+
+These commands keep candidate registration disabled and preserve volumes and
+credentials. Configured synthetic-service acceptance is reproducible with
+`python -m pytest -q integration/tests/test_candidate_acceptance.py
+integration/tests/test_attestation_persistence.py` in the existing project test
+environment. Browser acceptance requires local Playwright/Edge and the existing
+private localhost TLS fixture; missing prerequisites are recorded as a skip.
+No private signed configuration or keys are committed or overwritten.
+
+Remaining external gates: final operator image/runtime evidence, affected-owner
+D01–D07 ratification, reviewed key/provisioning lifecycle, genuine independent
+corroboration acquisition and independent final containment acceptance. A
+synthetic eligible-for-review result is not a verified live vulnerability.
+Dispatch and integrated approvals remain disabled. Classification:
+**LOCAL_NON_DISPATCHING_CANDIDATE_ACCEPTANCE_PASSED; RELEASE_BLOCKED**.
+
 ## Deployable candidate continuation
 
 Actual Discovery, Warden, Controller and Verification factories now have

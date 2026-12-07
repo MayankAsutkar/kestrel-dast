@@ -262,3 +262,17 @@ Never stage `.audit-tmp/` or `benchmarks/evaluator_private/`.
 
 See [CANDIDATE_IMPLEMENTATION_CHECKPOINT.md](CANDIDATE_IMPLEMENTATION_CHECKPOINT.md) for implemented interfaces, evidence and exact unfinished work. Local commits 28699b0 and e3a78c5 preserve the candidate handoffs and Verification validator. Combined integration/Discovery/Verification: 227 passed. Warden: 95 passed, two Linux skips. Final focused handoff rerun: four passed. Operator deny-all preflight passed at a54116f; candidate code remains inactive and has no deployment acceptance.
 
+
+## Final local non-dispatching technical acceptance
+
+Implementation commits a16c75a, 39fb3bb and 65e7639 complete the configured
+four-service loopback handoff, Controller attestation/receipt persistence,
+Product candidate HTTP/UI projections, and signed-config lifecycle checks.
+See RELEASE_ACCEPTANCE.md for the current evidence and operator commands.
+Affected integration/Discovery/Verification: 239 passed; Product Python 127
+passed; UI 21 passed. Final focused tests: three passed, including mobile Edge
+with actual Product over local TLS. No target execute/gateway calls occurred.
+Final Docker images remain unverified; operator preflight at a54116f is historical.
+D01?D07, genuine corroboration acquisition and independent containment remain
+pending. Dispatch and integrated approvals remain disabled. No keys, private
+configuration or temporary evaluator files were committed.

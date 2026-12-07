@@ -263,3 +263,17 @@ integration plus Discovery 70 passed; benchmark 4 passed. These
 component and fixture checks do not constitute active execution or independent
 containment. A Docker daemon connection from Codex was denied; the prior
 `PASS_DENY_ALL_PREFLIGHT` evidence predates Mayank's merge and these changes.
+
+## Final local non-dispatching technical acceptance
+
+Implementation commits a16c75a, 39fb3bb and 65e7639 complete the configured
+four-service loopback handoff, Controller attestation/receipt persistence,
+Product candidate HTTP/UI projections, and signed-config lifecycle checks.
+See RELEASE_ACCEPTANCE.md for the current evidence and operator commands.
+Affected integration/Discovery/Verification: 239 passed; Product Python 127
+passed; UI 21 passed. Final focused tests: three passed, including mobile Edge
+with actual Product over local TLS. No target execute/gateway calls occurred.
+Final Docker images remain unverified; operator preflight at a54116f is historical.
+D01?D07, genuine corroboration acquisition and independent containment remain
+pending. Dispatch and integrated approvals remain disabled. No keys, private
+configuration or temporary evaluator files were committed.
