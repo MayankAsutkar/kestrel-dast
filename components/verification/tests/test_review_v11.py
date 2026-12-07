@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from datetime import UTC
 from pathlib import Path
 
 import pytest
@@ -71,6 +72,61 @@ def test_candidate_field_names_match_review_schema():
     assert set(
         ReviewEvidence.model_fields["measurement"].annotation.model_fields
     ) == set(schema["ownership_measurement"]["properties"])
+
+
+def test_candidate_binding_validation_abstains_and_rejects_tamper():
+    import hashlib
+    from datetime import datetime
+
+    from verification.review_v11 import validate_candidate_evidence
+
+    record = {
+        **RECORD,
+        "artifact_digest": hashlib.sha256(
+            json.dumps(
+                MEASUREMENT, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest(),
+    }
+    expected = {
+        **{
+            key: record[key]
+            for key in ("run_id", "target_ref", "revision", "plan_id", "oracle_ref")
+        },
+        **{
+            key: MEASUREMENT[key]
+            for key in (
+                "resource_ref",
+                "identity_ref",
+                "snapshot_ref",
+                "authorization_digest",
+            )
+        },
+        "issued_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2027-01-01T00:00:00Z",
+    }
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    assert (
+        validate_candidate_evidence(
+            {"record": record, "measurement": MEASUREMENT}, expected=expected, now=now
+        )
+        == "eligible_for_review"
+    )
+    with pytest.raises(ValueError, match="digest"):
+        validate_candidate_evidence(
+            {
+                "record": record,
+                "measurement": {**MEASUREMENT, "authentication_valid": False},
+            },
+            expected=expected,
+            now=now,
+        )
+    with pytest.raises(ValueError, match="binding"):
+        validate_candidate_evidence(
+            {"record": record, "measurement": MEASUREMENT},
+            expected={**expected, "revision": "other"},
+            now=now,
+        )
 
 
 def test_optional_digest_requires_negotiation_and_is_not_an_authority():

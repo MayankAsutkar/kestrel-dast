@@ -62,3 +62,65 @@ class ReviewEvidenceRecord(EvidenceRecord):
 class ReviewEvidence(Strict):
     record: ReviewEvidenceRecord
     measurement: ReviewOwnershipMeasurement
+
+
+def validate_candidate_evidence(value, *, expected, now):
+    """Offline binding validator. Expected values must come from reviewed state.
+
+    This returns evidence eligibility, never a vulnerability verdict. It is not
+    connected to an API or integrated readiness.
+    """
+    import hashlib
+    import json
+    from datetime import datetime
+
+    evidence = ReviewEvidence.model_validate(value)
+    record, measurement = evidence.record, evidence.measurement
+    for name in ("run_id", "target_ref", "revision", "plan_id", "oracle_ref"):
+        if getattr(record, name) != expected[name]:
+            raise ValueError("record binding mismatch")
+    for name in (
+        "resource_ref",
+        "identity_ref",
+        "snapshot_ref",
+        "authorization_digest",
+    ):
+        if getattr(measurement, name) != expected[name]:
+            raise ValueError("measurement binding mismatch")
+    encoded = json.dumps(
+        measurement.model_dump(),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode()
+    if hashlib.sha256(encoded).hexdigest() != record.artifact_digest:
+        raise ValueError("artifact digest mismatch")
+    sources = {measurement.primary_source_ref, measurement.readback_source_ref}
+    if len(sources) != 2 or not sources <= set(record.provenance_refs):
+        raise ValueError("independent provenance missing")
+    if not record.audit_refs or len(set(record.audit_refs)) != len(record.audit_refs):
+        raise ValueError("audit provenance missing")
+    times = [
+        datetime.fromisoformat(measurement.primary_observed_at),
+        datetime.fromisoformat(measurement.readback_observed_at),
+    ]
+    issued = datetime.fromisoformat(expected["issued_at"])
+    observed = datetime.fromisoformat(record.observed_at)
+    if not all(issued <= stamp <= observed <= now for stamp in times):
+        raise ValueError("stale evidence")
+    if now >= datetime.fromisoformat(expected["expires_at"]):
+        raise ValueError("review expired")
+    complete = (
+        measurement.positive_control_passed
+        and measurement.negative_control_passed
+        and measurement.authentication_valid
+        and measurement.observation_complete
+    )
+    return (
+        "eligible_for_review"
+        if complete
+        and measurement.observed_access is not None
+        and measurement.observed_access == measurement.readback_access
+        else "inconclusive"
+    )
