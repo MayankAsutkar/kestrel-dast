@@ -1,0 +1,33 @@
+name: Core integration local acceptance
+on:
+  push:
+    branches: [integration/core]
+  pull_request:
+    paths:
+      - components/controller/**
+      - contracts/**
+      - integration/**
+      - compose.yaml
+      - .github/workflows/core-integration.yml
+permissions:
+  contents: read
+jobs:
+  local-gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r components/controller/requirements.lock
+      - run: python integration/setup.py && python integration/tls.py
+      - run: python integration/check.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: local-core-evidence
+          path: |
+            components/controller/evidence/v4-check-*.txt
+            components/controller/evidence/v4-local-acceptance.json
+      # No target policy, provider keys, or active scan is configured by CI.

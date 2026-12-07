@@ -17,6 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from controller.compatibility import dispatch_allowed
 from controller.reconciliation import (
     initialize_operations,
     record_dispatch,
@@ -704,7 +705,7 @@ class Orchestrator:
                     "Warden approval recorded; reauthorization queued",
                 )
 
-    def _step(self, run_id, stage, reason, summary, operation=None, **fields):
+    def _step(self, run_id, stage, reason, summary, operation=None, refs=(), **fields):
         with self._db() as db:
             row = db.execute(
                 "SELECT * FROM controller_runs WHERE run_id=?", (run_id,)
@@ -759,7 +760,28 @@ class Orchestrator:
                 + " WHERE run_id=?",
                 (stage, *fields.values(), run_id),
             )
-            self._event(db, run_id, stage, "running", reason, summary)
+            self._event(db, run_id, stage, "running", reason, summary, refs=refs)
+
+    def previous_snapshot(self, target: dict, event: dict, caller: str) -> str | None:
+        """Reuse only completed context for the exact prior revision and scope."""
+        if not event.get("previous_revision"):
+            return None
+        with self._db(readonly=True) as db:
+            rows = db.execute(
+                "SELECT target_json,snapshot_json FROM controller_runs "
+                "WHERE target_ref=? AND revision=? AND caller=? AND status='completed' "
+                "AND snapshot_json IS NOT NULL ORDER BY ended_at DESC LIMIT 100",
+                (target["target_ref"], event["previous_revision"], caller),
+            ).fetchall()
+        for row in rows:
+            old = json.loads(row["target_json"])
+            if (old["policy_ref"], old["identity_refs"], old["environment"]) == (
+                target["policy_ref"],
+                target["identity_refs"],
+                target["environment"],
+            ):
+                return json.loads(row["snapshot_json"])["snapshot_ref"]
+        return None
 
     async def halt(
         self, run_id: str, reason_code: str, idempotency_key: str, caller: str
@@ -851,6 +873,8 @@ class Orchestrator:
 
     async def advance(self, run_id: str):
         """Execute a queued job at most once. External work is bounded by limits."""
+        if not dispatch_allowed(self.mode):
+            return
         with self._db() as db:
             row = db.execute(
                 "SELECT r.* FROM controller_runs r JOIN controller_jobs j USING(run_id) WHERE r.run_id=? AND r.status='pending' AND j.state='queued' AND r.halt_requested=0",
@@ -986,6 +1010,13 @@ class Orchestrator:
                     "PLAN",
                     "snapshot_received",
                     "Discovery snapshot received",
+                    refs=sorted(
+                        {
+                            ref
+                            for endpoint in graph["endpoints"]
+                            for ref in endpoint["evidence_refs"]
+                        }
+                    )[:128],
                     snapshot_json=canonical(graph),
                 )
                 plan_data = {
@@ -995,12 +1026,15 @@ class Orchestrator:
                     "limits": limits,
                 }
                 if event:
+                    previous_snapshot_ref = self.previous_snapshot(
+                        target, event, row["caller"]
+                    )
                     impact = ImpactSet.model_validate(
                         await call(
                             "discovery",
                             "/v1/impact",
                             {
-                                "previous_snapshot_ref": None,
+                                "previous_snapshot_ref": previous_snapshot_ref,
                                 "snapshot_ref": graph["snapshot_ref"],
                                 "change_event": event,
                             },
@@ -1010,7 +1044,7 @@ class Orchestrator:
                     if (
                         impact["target_ref"] != target["target_ref"]
                         or impact["snapshot_ref"] != graph["snapshot_ref"]
-                        or impact["previous_snapshot_ref"] is not None
+                        or impact["previous_snapshot_ref"] != previous_snapshot_ref
                     ):
                         raise OrchestrationError("invalid impact binding")
                     plan_data["impact_set"] = impact
@@ -1066,9 +1100,10 @@ class Orchestrator:
                     return
                 results = []
                 start_index = 0
-            for index, plan in enumerate(plans):
-                if index < start_index:
-                    continue
+            plan_ids = [plan.get("plan_id") for plan in plans if isinstance(plan, dict)]
+            if len(plan_ids) != len(plans) or len(set(plan_ids)) != len(plan_ids):
+                raise OrchestrationError("duplicate or invalid plan IDs")
+            for plan in plans:
                 required = {
                     "schema_version",
                     "plan_id",
@@ -1095,6 +1130,9 @@ class Orchestrator:
                     or parse_time(plan["expires_at"]) <= datetime.now(UTC)
                 ):
                     raise OrchestrationError("invalid plan or binding")
+            for index, plan in enumerate(plans):
+                if index < start_index:
+                    continue
                 identity = target["identity_refs"][0]
                 payload = {"run_id": run_id, "plan": plan, "identity_ref": identity}
                 self._step(
@@ -1185,6 +1223,7 @@ class Orchestrator:
                     "VERIFY",
                     "execution_returned",
                     "Warden execution returned",
+                    refs=execution["evidence_refs"],
                     inflight=0,
                 )
                 if execution.get("status") not in {"completed", "success"}:
@@ -1255,6 +1294,7 @@ class Orchestrator:
                     "TRIAGE",
                     "verification_received",
                     "Verifier result recorded",
+                    refs=result["evidence_refs"] if result else (),
                     results_json=canonical(results),
                 )
             self._step(

@@ -56,6 +56,7 @@ except BudgetError:
                 [sys.executable, "-c", code, str(self.path), f"process-{i}"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                cwd=Path(__file__).resolve().parents[1],
             )
             for i in range(20)
         ]

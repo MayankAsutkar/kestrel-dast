@@ -1,0 +1,46 @@
+# Compatibility decisions and activation blockers
+
+Baseline: `d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9`.
+V3 text SHA256: `1df4c2bcc08c6b95dfa9953a60c10558d7ea01ef1d1beca0ed59e41b351f4892`.
+Executable candidate hash: `contracts/manifest.json`. No team ratification,
+affected-owner approval or independent safety approval has been recorded.
+All decisions below are **PENDING_OWNER_REVIEW**. This is not an activation permit.
+
+| ID | Endpoints and observed mismatch | Safe implementation/proposal | Required reviewers |
+|---|---|---|---|
+| D01 | All service boundaries. Discovery has no authenticated integrated implementation; Verification environment token is globally scoped; Warden uses digested principal files. | Distinct per-service credentials, empty target scopes, no shared database. Controller transports Bearer tokens. Discovery and Verification owners must expose scoped service identity configuration. | Prem, Mayank, Yasharth, Ojayit; independent safety reviewer |
+| D02 | Controller resolves Limits from configuration; Warden uses a richer policy-owned limits revision/digest. Equality and expiry are not jointly attested. | Controller persists immutable reference documents and rejects changed contents across restart. New contents require a new reference. Warden must independently resolve the same agreed immutable limits; do not send authority flags. | Prem, Ojayit; independent safety reviewer |
+| D03 | `/authorize`, `/execute`, approval decision. Controller used `plan`, Warden expects `test_plan`. Warden's binding also includes capability digest. No authenticated reviewer delegation protocol exists. | Lossless controller wire adapter, strict alias conflict rejection. Keep integrated approval decisions and active dispatch disabled. Agree exact canonical binding and expiry, then authenticated reviewer delegation; never forward a caller-chosen reviewer identity. | Prem, Ojayit, Yasharth; independent safety reviewer |
+| D04 | Execute/halt idempotency and uncertain recovery. Warden caches response envelopes; Controller formerly changed request IDs on retries. Warden has no authoritative reconciliation endpoint and restart stores a non-envelope interruption response. | Stable controller correlation and matching X-Request-ID. Persist uncertain executions and never replay automatically. Warden owner must define authenticated durable receipts; synthetic receipt helper remains fixture-only. | Prem, Ojayit; independent safety reviewer |
+| D05 | Discovery `TargetProfile/Limits/ChangeEvent` aliases differ from controller domain names. Verification uses `test_plan/model_suggestion_refs`. Warden returns `record+measurements`; verifier expects `record+measurement` with a different measurement schema. Controller has no approved observation source. | Explicit lossless request adapters and actual DTO tests. Candidate schema exports retain each variant. No conversion of evidence/proof semantics. Owners must agree reviewed observation capability, measurement schema, provenance and run/revision binding. | All backend owners; independent safety reviewer |
+| D06 | Verification health uses `readiness`; Product and Controller use `ready`. Product ignores Controller's ready flag. Product enforces secure cookies. | Controller accepts only exact booleans and rejects conflicting aliases. Product receives unchanged V1 projection shapes. Root TLS ingress uses fixed Controller/Product upstreams; health checks include upstream readiness. Product owner must repair its own readiness and verify browser sessions/reports. | Prem, Tanishka, Yasharth |
+| D07 | Baseline lacks combined topology and independently verified lab enrollment. | Three internal zones; only Warden on reserved target zone. Separate ingress bridge for a fixed TLS reverse proxy, no service credentials there. Non-root services, read-only roots, bounded resources, private volumes, no Docker socket. No lab service/policy is enrolled. Independent egress/effect observation remains pending. | Prem, Ojayit; independent safety reviewer |
+
+## Migration and rollback
+
+Controller wire mappings are local to the integrated HTTP client. Standalone doubles
+retain their explicit fixture protocol. Unknown fields remain visible to peer validators;
+no fallback, evidence reinterpretation, or authentication weakening is introduced.
+The V1 source text is unchanged. `contracts/schemas.json` is a candidate export of
+actual models, not a claim that their differences are ratified.
+
+`controller.compatibility.INTEGRATION_BLOCKERS` prevents API start/retest readiness
+and scheduler dispatch, even if peers assert readiness. There is no environment bypass.
+Removing these blockers requires a reviewed change citing owner decisions and the
+independent safety evidence. Approval delegation remains separately disabled.
+
+Stop the named Compose project to roll back deployment; preserve named volumes.
+Do not downgrade an immutable limits document in place or delete uncertain receipts.
+Use a new limits reference for changed caps. The additive registry table is retained
+if source is rolled back; restoring old source removes its enforcement, so keep active
+execution disabled during any rollback. Do not restore a stale DB over newer operations.
+
+## Local evidence and limits
+
+Tests exercise actual producer/consumer DTO classes, real controller state/ledger,
+non-forwarding fixture peers, and actual networked service health. They do not prove
+an integrated finding, Warden containment, reviewed approval authority or real billing.
+Root Compose initially showed unavailable published ports on internal-only networks;
+the separate TLS ingress was added from that observed failure, not as speculative scope.
+Its fixed proxy configuration follows the [NGINX proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).
+Network design references [Docker bridge networking](https://docs.docker.com/engine/network/drivers/bridge/).

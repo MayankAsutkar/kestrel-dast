@@ -1,0 +1,10 @@
+# Integration-local credentials, runtime state, caches, and build artifacts.
+.integration-local/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/.venv/
+**/*.py[cod]
+**/*.sqlite*
+**/*.db
+.env

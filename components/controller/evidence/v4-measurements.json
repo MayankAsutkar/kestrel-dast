@@ -1,0 +1,89 @@
+{
+  "provenance": "non-forwarding fixture peers, actual controller/SQLite execution",
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python": "3.11.9 (tags/v3.11.9:de54cf5, Apr  2 2024, 10:12:12) [MSC v.1938 64 bit (AMD64)]",
+  "trials": [
+    {
+      "trial": 1,
+      "v1": {
+        "wall_ms": 106.265,
+        "peer_calls": 5,
+        "status": "completed"
+      },
+      "v2": {
+        "wall_ms": 103.195,
+        "peer_calls": 6,
+        "status": "completed"
+      },
+      "cpu_seconds": 0.1094,
+      "duplicate_additional_peer_calls": 0
+    },
+    {
+      "trial": 2,
+      "v1": {
+        "wall_ms": 134.133,
+        "peer_calls": 5,
+        "status": "completed"
+      },
+      "v2": {
+        "wall_ms": 98.383,
+        "peer_calls": 6,
+        "status": "completed"
+      },
+      "cpu_seconds": 0.2188,
+      "duplicate_additional_peer_calls": 0
+    },
+    {
+      "trial": 3,
+      "v1": {
+        "wall_ms": 104.359,
+        "peer_calls": 5,
+        "status": "completed"
+      },
+      "v2": {
+        "wall_ms": 103.55,
+        "peer_calls": 6,
+        "status": "completed"
+      },
+      "cpu_seconds": 0.1406,
+      "duplicate_additional_peer_calls": 0
+    },
+    {
+      "trial": 4,
+      "v1": {
+        "wall_ms": 106.727,
+        "peer_calls": 5,
+        "status": "completed"
+      },
+      "v2": {
+        "wall_ms": 101.157,
+        "peer_calls": 6,
+        "status": "completed"
+      },
+      "cpu_seconds": 0.1406,
+      "duplicate_additional_peer_calls": 0
+    },
+    {
+      "trial": 5,
+      "v1": {
+        "wall_ms": 108.055,
+        "peer_calls": 5,
+        "status": "completed"
+      },
+      "v2": {
+        "wall_ms": 98.192,
+        "peer_calls": 6,
+        "status": "completed"
+      },
+      "cpu_seconds": 0.1875,
+      "duplicate_additional_peer_calls": 0
+    }
+  ],
+  "median_full_fixture_ms": 106.727,
+  "median_changed_fixture_ms": 101.157,
+  "real_provider_calls": 0,
+  "paid_cost": "not incurred; no provider dispatch",
+  "local_compute_cost": "unpriced: existing workstation, no measured electricity/allocation rate",
+  "cost_per_verified_finding": null,
+  "limitation": "Fixture impact is unknown, so work is not pruned. No live full-vs-targeted speedup or true-finding claim."
+}

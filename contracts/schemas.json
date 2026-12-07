@@ -1,0 +1,5518 @@
+{
+  "contracts_additions_BudgetReservation": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "actual_minor": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Actual Minor"
+      },
+      "currency": {
+        "title": "Currency",
+        "type": "string"
+      },
+      "idempotency_key": {
+        "title": "Idempotency Key",
+        "type": "string"
+      },
+      "pricing_ref": {
+        "title": "Pricing Ref",
+        "type": "string"
+      },
+      "provider_ref": {
+        "title": "Provider Ref",
+        "type": "string"
+      },
+      "reservation_id": {
+        "title": "Reservation Id",
+        "type": "string"
+      },
+      "reserved_minor": {
+        "minimum": 0,
+        "title": "Reserved Minor",
+        "type": "integer"
+      },
+      "run_id": {
+        "title": "Run Id",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "reserved",
+          "reconciled",
+          "uncertain",
+          "released"
+        ],
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reservation_id",
+      "run_id",
+      "provider_ref",
+      "reserved_minor",
+      "actual_minor",
+      "currency",
+      "pricing_ref",
+      "status",
+      "idempotency_key"
+    ],
+    "title": "BudgetReservation",
+    "type": "object"
+  },
+  "contracts_additions_Observation": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "confidence": {
+        "anyOf": [
+          {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Confidence"
+      },
+      "endpoint_ref": {
+        "title": "Endpoint Ref",
+        "type": "string"
+      },
+      "evidence_ref": {
+        "title": "Evidence Ref",
+        "type": "string"
+      },
+      "field_names": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Field Names",
+        "type": "array"
+      },
+      "identity_ref": {
+        "title": "Identity Ref",
+        "type": "string"
+      },
+      "method": {
+        "title": "Method",
+        "type": "string"
+      },
+      "observation_id": {
+        "title": "Observation Id",
+        "type": "string"
+      },
+      "observed_at": {
+        "title": "Observed At",
+        "type": "string"
+      },
+      "route_template": {
+        "title": "Route Template",
+        "type": "string"
+      },
+      "run_id": {
+        "title": "Run Id",
+        "type": "string"
+      },
+      "source": {
+        "enum": [
+          "browser",
+          "har",
+          "traffic",
+          "js",
+          "approved_metadata"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
+      "target_ref": {
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "observation_id",
+      "target_ref",
+      "run_id",
+      "identity_ref",
+      "endpoint_ref",
+      "method",
+      "route_template",
+      "field_names",
+      "source",
+      "observed_at",
+      "evidence_ref",
+      "confidence"
+    ],
+    "title": "Observation",
+    "type": "object"
+  },
+  "controller_contracts_ApprovalRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "decision": {
+        "enum": [
+          "approve",
+          "deny"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
+      "plan_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Plan Digest",
+        "type": "string"
+      },
+      "reason_code": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      }
+    },
+    "required": [
+      "decision",
+      "plan_digest",
+      "reason_code"
+    ],
+    "title": "ApprovalRequest",
+    "type": "object"
+  },
+  "controller_contracts_ApprovalSummary": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "approval_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Approval Id",
+        "type": "string"
+      },
+      "expires_at": {
+        "title": "Expires At",
+        "type": "string"
+      },
+      "plan_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Plan Digest",
+        "type": "string"
+      },
+      "policy_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Policy Ref",
+        "type": "string"
+      },
+      "status": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Status",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "approval_id",
+      "plan_digest",
+      "target_ref",
+      "policy_ref",
+      "expires_at",
+      "status"
+    ],
+    "title": "ApprovalSummary",
+    "type": "object"
+  },
+  "controller_contracts_AuditRecord": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "audit_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Audit Ref",
+        "type": "string"
+      },
+      "decision": {
+        "maxLength": 128,
+        "title": "Decision",
+        "type": "string"
+      },
+      "destination_ref": {
+        "maxLength": 256,
+        "title": "Destination Ref",
+        "type": "string"
+      },
+      "hash": {
+        "maxLength": 256,
+        "title": "Hash",
+        "type": "string"
+      },
+      "occurred_at": {
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "plan_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Plan Id"
+      },
+      "previous_hash": {
+        "maxLength": 256,
+        "title": "Previous Hash",
+        "type": "string"
+      },
+      "reason_code": {
+        "maxLength": 128,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "response_status": {
+        "anyOf": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Response Status"
+      },
+      "run_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Run Id",
+        "type": "string"
+      },
+      "sequence": {
+        "minimum": 0,
+        "title": "Sequence",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "audit_ref",
+      "run_id",
+      "plan_id",
+      "sequence",
+      "occurred_at",
+      "destination_ref",
+      "decision",
+      "reason_code",
+      "response_status",
+      "previous_hash",
+      "hash"
+    ],
+    "title": "AuditRecord",
+    "type": "object"
+  },
+  "controller_contracts_AuditVerification": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "checked_at": {
+        "title": "Checked At",
+        "type": "string"
+      },
+      "completeness": {
+        "enum": [
+          "verified",
+          "unknown"
+        ],
+        "title": "Completeness",
+        "type": "string"
+      },
+      "integrity": {
+        "enum": [
+          "valid",
+          "invalid",
+          "unknown"
+        ],
+        "title": "Integrity",
+        "type": "string"
+      },
+      "record_count": {
+        "minimum": 0,
+        "title": "Record Count",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "integrity",
+      "record_count",
+      "checked_at",
+      "completeness"
+    ],
+    "title": "AuditVerification",
+    "type": "object"
+  },
+  "controller_contracts_ChangeEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "affected_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Affected Refs",
+        "type": "array"
+      },
+      "event_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Event Id",
+        "type": "string"
+      },
+      "evidence_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "observed_at": {
+        "title": "Observed At",
+        "type": "string"
+      },
+      "previous_revision": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Previous Revision"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "source": {
+        "enum": [
+          "deploy",
+          "traffic",
+          "bundle",
+          "dns"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
+      "source_verified": {
+        "title": "Source Verified",
+        "type": "boolean"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "target_ref",
+      "revision",
+      "previous_revision",
+      "observed_at",
+      "source",
+      "source_verified",
+      "affected_refs",
+      "evidence_refs"
+    ],
+    "title": "ChangeEvent",
+    "type": "object"
+  },
+  "controller_contracts_HaltRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "reason_code": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason_code"
+    ],
+    "title": "HaltRequest",
+    "type": "object"
+  },
+  "controller_contracts_Limits": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "currency": {
+        "maxLength": 3,
+        "minLength": 3,
+        "title": "Currency",
+        "type": "string"
+      },
+      "deadline_at": {
+        "title": "Deadline At",
+        "type": "string"
+      },
+      "limits_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Limits Ref",
+        "type": "string"
+      },
+      "max_cost_minor": {
+        "maximum": 9223372036854775807,
+        "minimum": 0,
+        "title": "Max Cost Minor",
+        "type": "integer"
+      },
+      "max_model_calls": {
+        "maximum": 10000,
+        "minimum": 0,
+        "title": "Max Model Calls",
+        "type": "integer"
+      },
+      "max_requests": {
+        "maximum": 10000,
+        "minimum": 0,
+        "title": "Max Requests",
+        "type": "integer"
+      },
+      "max_retries": {
+        "maximum": 10,
+        "minimum": 0,
+        "title": "Max Retries",
+        "type": "integer"
+      },
+      "max_steps": {
+        "maximum": 10000,
+        "minimum": 0,
+        "title": "Max Steps",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "limits_ref",
+      "deadline_at",
+      "max_steps",
+      "max_requests",
+      "max_retries",
+      "max_model_calls",
+      "max_cost_minor",
+      "currency"
+    ],
+    "title": "Limits",
+    "type": "object"
+  },
+  "controller_contracts_RetestRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "limits_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Limits Ref",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      }
+    },
+    "required": [
+      "revision",
+      "limits_ref"
+    ],
+    "title": "RetestRequest",
+    "type": "object"
+  },
+  "controller_contracts_RunRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "event_id": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Event Id"
+      },
+      "limits_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Limits Ref",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target_ref",
+      "revision",
+      "limits_ref"
+    ],
+    "title": "RunRequest",
+    "type": "object"
+  },
+  "controller_contracts_TargetProfile": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "authorized": {
+        "title": "Authorized",
+        "type": "boolean"
+      },
+      "environment": {
+        "enum": [
+          "synthetic_lab",
+          "approved_staging"
+        ],
+        "title": "Environment",
+        "type": "string"
+      },
+      "expires_at": {
+        "title": "Expires At",
+        "type": "string"
+      },
+      "identity_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 32,
+        "title": "Identity Refs",
+        "type": "array"
+      },
+      "policy_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Policy Ref",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target_ref",
+      "policy_ref",
+      "revision",
+      "identity_refs",
+      "expires_at",
+      "environment",
+      "authorized"
+    ],
+    "title": "TargetProfile",
+    "type": "object"
+  },
+  "controller_orchestration_ExecutionResult": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "audit_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Audit Refs",
+        "type": "array"
+      },
+      "evidence_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "reason_code": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "status": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "status",
+      "reason_code",
+      "evidence_refs",
+      "audit_refs"
+    ],
+    "title": "ExecutionResult",
+    "type": "object"
+  },
+  "controller_orchestration_Finding": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "business_impact": {
+        "maxLength": 2048,
+        "title": "Business Impact",
+        "type": "string"
+      },
+      "confidence": {
+        "anyOf": [
+          {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Confidence"
+      },
+      "evidence_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "finding_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Finding Id",
+        "type": "string"
+      },
+      "fingerprint": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Fingerprint",
+        "type": "string"
+      },
+      "invariant_ref": {
+        "title": "Invariant Ref",
+        "type": "string"
+      },
+      "owner_ref": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Owner Ref"
+      },
+      "revision": {
+        "title": "Revision",
+        "type": "string"
+      },
+      "severity": {
+        "enum": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "unknown"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "candidate",
+          "inconclusive",
+          "confirmed",
+          "review_required",
+          "resolved",
+          "reopened"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "suggested_fix": {
+        "maxLength": 2048,
+        "title": "Suggested Fix",
+        "type": "string"
+      },
+      "target_ref": {
+        "title": "Target Ref",
+        "type": "string"
+      },
+      "title": {
+        "maxLength": 512,
+        "title": "Title",
+        "type": "string"
+      },
+      "updated_at": {
+        "title": "Updated At",
+        "type": "string"
+      }
+    },
+    "required": [
+      "finding_id",
+      "fingerprint",
+      "target_ref",
+      "revision",
+      "invariant_ref",
+      "title",
+      "status",
+      "severity",
+      "confidence",
+      "evidence_refs",
+      "owner_ref",
+      "business_impact",
+      "suggested_fix",
+      "updated_at"
+    ],
+    "title": "Finding",
+    "type": "object"
+  },
+  "controller_orchestration_GraphSnapshot": {
+    "$defs": {
+      "Endpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_exposure": {
+            "enum": [
+              "required",
+              "not_required",
+              "unknown"
+            ],
+            "title": "Auth Exposure",
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "active",
+              "zombie",
+              "shadow",
+              "unknown"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "data_categories": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Categories",
+            "type": "array"
+          },
+          "endpoint_ref": {
+            "title": "Endpoint Ref",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "reachable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachable"
+          },
+          "recommendation": {
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "route_template": {
+            "title": "Route Template",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "traffic_window_days": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic Window Days"
+          },
+          "version_risk": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Version Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint_ref",
+          "method",
+          "route_template",
+          "roles",
+          "first_seen",
+          "last_seen",
+          "sources",
+          "classification",
+          "evidence_refs",
+          "traffic_window_days",
+          "reachable",
+          "auth_exposure",
+          "data_categories",
+          "version_risk",
+          "owner_ref",
+          "recommendation"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "relation": {
+            "title": "Relation",
+            "type": "string"
+          },
+          "source_ref": {
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_ref",
+          "target_ref",
+          "relation",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "capability_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10000,
+        "title": "Capability Refs",
+        "type": "array"
+      },
+      "created_at": {
+        "title": "Created At",
+        "type": "string"
+      },
+      "edges": {
+        "items": {
+          "$ref": "#/$defs/GraphEdge"
+        },
+        "maxItems": 10000,
+        "title": "Edges",
+        "type": "array"
+      },
+      "endpoints": {
+        "items": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "maxItems": 10000,
+        "title": "Endpoints",
+        "type": "array"
+      },
+      "nodes": {
+        "items": {
+          "$ref": "#/$defs/GraphNode"
+        },
+        "maxItems": 10000,
+        "title": "Nodes",
+        "type": "array"
+      },
+      "observation_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10000,
+        "title": "Observation Refs",
+        "type": "array"
+      },
+      "revision": {
+        "title": "Revision",
+        "type": "string"
+      },
+      "snapshot_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Snapshot Ref",
+        "type": "string"
+      },
+      "target_ref": {
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "snapshot_ref",
+      "target_ref",
+      "revision",
+      "created_at",
+      "endpoints",
+      "nodes",
+      "edges",
+      "capability_refs",
+      "observation_refs"
+    ],
+    "title": "GraphSnapshot",
+    "type": "object"
+  },
+  "controller_orchestration_ImpactSet": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "affected_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10000,
+        "title": "Affected Refs",
+        "type": "array"
+      },
+      "completeness": {
+        "enum": [
+          "complete",
+          "partial",
+          "unknown"
+        ],
+        "title": "Completeness",
+        "type": "string"
+      },
+      "evidence_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 10000,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "previous_snapshot_ref": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Previous Snapshot Ref"
+      },
+      "snapshot_ref": {
+        "title": "Snapshot Ref",
+        "type": "string"
+      },
+      "target_ref": {
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "target_ref",
+      "previous_snapshot_ref",
+      "snapshot_ref",
+      "affected_refs",
+      "evidence_refs",
+      "completeness"
+    ],
+    "title": "ImpactSet",
+    "type": "object"
+  },
+  "controller_orchestration_PolicyDecision": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "allowed": {
+        "title": "Allowed",
+        "type": "boolean"
+      },
+      "audit_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Audit Ref",
+        "type": "string"
+      },
+      "decision_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Decision Id",
+        "type": "string"
+      },
+      "evaluated_at": {
+        "title": "Evaluated At",
+        "type": "string"
+      },
+      "plan_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Plan Digest",
+        "type": "string"
+      },
+      "plan_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Plan Id",
+        "type": "string"
+      },
+      "reason_code": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "allowed",
+          "denied",
+          "awaiting_approval",
+          "halted",
+          "expired"
+        ],
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "decision_id",
+      "plan_id",
+      "plan_digest",
+      "allowed",
+      "status",
+      "reason_code",
+      "audit_ref",
+      "evaluated_at"
+    ],
+    "title": "PolicyDecision",
+    "type": "object"
+  },
+  "controller_orchestration_RetestResult": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "evaluated_at": {
+        "title": "Evaluated At",
+        "type": "string"
+      },
+      "evidence_refs": {
+        "items": {
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "finding_id": {
+        "title": "Finding Id",
+        "type": "string"
+      },
+      "outcome": {
+        "enum": [
+          "fixed",
+          "still_present",
+          "inconclusive",
+          "blocked"
+        ],
+        "title": "Outcome",
+        "type": "string"
+      },
+      "plan_id": {
+        "title": "Plan Id",
+        "type": "string"
+      },
+      "reason_code": {
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "retest_id": {
+        "title": "Retest Id",
+        "type": "string"
+      },
+      "revision": {
+        "title": "Revision",
+        "type": "string"
+      }
+    },
+    "required": [
+      "retest_id",
+      "finding_id",
+      "revision",
+      "plan_id",
+      "outcome",
+      "evidence_refs",
+      "evaluated_at",
+      "reason_code"
+    ],
+    "title": "RetestResult",
+    "type": "object"
+  },
+  "controller_orchestration_VerifyResult": {
+    "$defs": {
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "business_impact": {
+            "maxLength": 2048,
+            "title": "Business Impact",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "finding_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "unknown"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "inconclusive",
+              "confirmed",
+              "review_required",
+              "resolved",
+              "reopened"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_fix": {
+            "maxLength": 2048,
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "target_ref": {
+            "title": "Target Ref",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 512,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "fingerprint",
+          "target_ref",
+          "revision",
+          "invariant_ref",
+          "title",
+          "status",
+          "severity",
+          "confidence",
+          "evidence_refs",
+          "owner_ref",
+          "business_impact",
+          "suggested_fix",
+          "updated_at"
+        ],
+        "title": "Finding",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "finding": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Finding"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reason_code": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "status": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "finding",
+      "status",
+      "reason_code"
+    ],
+    "title": "VerifyResult",
+    "type": "object"
+  },
+  "discovery_contracts_Discover": {
+    "$defs": {
+      "ChangeEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_refs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Affected Refs",
+            "type": "array"
+          },
+          "event_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "observed_at": {
+            "maxLength": 40,
+            "title": "Observed At",
+            "type": "string"
+          },
+          "previous_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Revision"
+          },
+          "revision": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "deploy",
+              "traffic",
+              "bundle",
+              "dns"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_verified": {
+            "title": "Source Verified",
+            "type": "boolean"
+          },
+          "target_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "target_ref",
+          "revision",
+          "previous_revision",
+          "observed_at",
+          "source",
+          "source_verified",
+          "affected_refs",
+          "evidence_refs"
+        ],
+        "title": "ChangeEvent",
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "pattern": "^[A-Z]{3}$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "deadline_at": {
+            "maxLength": 40,
+            "title": "Deadline At",
+            "type": "string"
+          },
+          "limits_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "max_cost_minor": {
+            "minimum": 0,
+            "title": "Max Cost Minor",
+            "type": "integer"
+          },
+          "max_model_calls": {
+            "minimum": 0,
+            "title": "Max Model Calls",
+            "type": "integer"
+          },
+          "max_requests": {
+            "minimum": 0,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "max_retries": {
+            "minimum": 0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "max_steps": {
+            "minimum": 0,
+            "title": "Max Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limits_ref",
+          "deadline_at",
+          "max_steps",
+          "max_requests",
+          "max_retries",
+          "max_model_calls",
+          "max_cost_minor",
+          "currency"
+        ],
+        "title": "Limits",
+        "type": "object"
+      },
+      "TargetProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "environment": {
+            "enum": [
+              "synthetic_lab",
+              "approved_staging"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_at": {
+            "maxLength": 40,
+            "title": "Expires At",
+            "type": "string"
+          },
+          "identity_refs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Identity Refs",
+            "type": "array"
+          },
+          "policy_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "target_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_ref",
+          "policy_ref",
+          "revision",
+          "identity_refs",
+          "expires_at",
+          "environment",
+          "authorized"
+        ],
+        "title": "TargetProfile",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "ChangeEvent": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ChangeEvent"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "Limits": {
+        "$ref": "#/$defs/Limits"
+      },
+      "TargetProfile": {
+        "$ref": "#/$defs/TargetProfile"
+      },
+      "approved_observation_refs": {
+        "items": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+          "type": "string"
+        },
+        "maxItems": 256,
+        "title": "Approved Observation Refs",
+        "type": "array"
+      },
+      "run_id": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "title": "Run Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "run_id",
+      "TargetProfile",
+      "Limits",
+      "approved_observation_refs"
+    ],
+    "title": "Discover",
+    "type": "object"
+  },
+  "discovery_contracts_Impact": {
+    "$defs": {
+      "ChangeEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_refs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Affected Refs",
+            "type": "array"
+          },
+          "event_id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "observed_at": {
+            "maxLength": 40,
+            "title": "Observed At",
+            "type": "string"
+          },
+          "previous_revision": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Revision"
+          },
+          "revision": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "deploy",
+              "traffic",
+              "bundle",
+              "dns"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_verified": {
+            "title": "Source Verified",
+            "type": "boolean"
+          },
+          "target_ref": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "target_ref",
+          "revision",
+          "previous_revision",
+          "observed_at",
+          "source",
+          "source_verified",
+          "affected_refs",
+          "evidence_refs"
+        ],
+        "title": "ChangeEvent",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "ChangeEvent": {
+        "$ref": "#/$defs/ChangeEvent"
+      },
+      "previous_snapshot_ref": {
+        "anyOf": [
+          {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Previous Snapshot Ref"
+      },
+      "snapshot_ref": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$",
+        "title": "Snapshot Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "previous_snapshot_ref",
+      "snapshot_ref",
+      "ChangeEvent"
+    ],
+    "title": "Impact",
+    "type": "object"
+  },
+  "server_schemas_Approval": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "approval_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Approval Id",
+        "type": "string"
+      },
+      "decision": {
+        "enum": [
+          "approve",
+          "deny"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
+      "expires_at": {
+        "maxLength": 64,
+        "title": "Expires At",
+        "type": "string"
+      },
+      "plan_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Plan Digest",
+        "type": "string"
+      },
+      "policy_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Policy Ref",
+        "type": "string"
+      },
+      "reason_code": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "reviewer_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Reviewer Ref",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "approval_id",
+      "plan_digest",
+      "target_ref",
+      "policy_ref",
+      "reviewer_ref",
+      "decision",
+      "expires_at",
+      "reason_code"
+    ],
+    "title": "Approval",
+    "type": "object"
+  },
+  "server_schemas_AuditPage": {
+    "$defs": {
+      "AuditRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "audit_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Audit Ref",
+            "type": "string"
+          },
+          "decision": {
+            "maxLength": 128,
+            "title": "Decision",
+            "type": "string"
+          },
+          "destination_ref": {
+            "maxLength": 256,
+            "title": "Destination Ref",
+            "type": "string"
+          },
+          "hash": {
+            "maxLength": 256,
+            "title": "Hash",
+            "type": "string"
+          },
+          "occurred_at": {
+            "maxLength": 64,
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Id"
+          },
+          "previous_hash": {
+            "maxLength": 256,
+            "title": "Previous Hash",
+            "type": "string"
+          },
+          "reason_code": {
+            "maxLength": 128,
+            "title": "Reason Code",
+            "type": "string"
+          },
+          "response_status": {
+            "anyOf": [
+              {
+                "maximum": 599,
+                "minimum": 100,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Status"
+          },
+          "run_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Run Id",
+            "type": "string"
+          },
+          "sequence": {
+            "minimum": 0,
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "audit_ref",
+          "run_id",
+          "plan_id",
+          "sequence",
+          "occurred_at",
+          "destination_ref",
+          "decision",
+          "reason_code",
+          "response_status",
+          "previous_hash",
+          "hash"
+        ],
+        "title": "AuditRecord",
+        "type": "object"
+      },
+      "AuditVerification": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_at": {
+            "maxLength": 64,
+            "title": "Checked At",
+            "type": "string"
+          },
+          "completeness": {
+            "enum": [
+              "verified",
+              "unknown"
+            ],
+            "title": "Completeness",
+            "type": "string"
+          },
+          "integrity": {
+            "enum": [
+              "valid",
+              "invalid",
+              "unknown"
+            ],
+            "title": "Integrity",
+            "type": "string"
+          },
+          "record_count": {
+            "minimum": 0,
+            "title": "Record Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "integrity",
+          "record_count",
+          "checked_at",
+          "completeness"
+        ],
+        "title": "AuditVerification",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "items": {
+          "$ref": "#/$defs/AuditRecord"
+        },
+        "maxItems": 100,
+        "title": "Items",
+        "type": "array"
+      },
+      "next_cursor": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Next Cursor"
+      },
+      "verification": {
+        "$ref": "#/$defs/AuditVerification"
+      }
+    },
+    "required": [
+      "items",
+      "next_cursor",
+      "verification"
+    ],
+    "title": "AuditPage",
+    "type": "object"
+  },
+  "server_schemas_Capabilities": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "capabilities": {
+        "items": {
+          "maxLength": 128,
+          "type": "string"
+        },
+        "maxItems": 64,
+        "title": "Capabilities",
+        "type": "array"
+      },
+      "contract_version": {
+        "const": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "mode": {
+        "maxLength": 64,
+        "title": "Mode",
+        "type": "string"
+      },
+      "ready": {
+        "title": "Ready",
+        "type": "boolean"
+      },
+      "revision": {
+        "maxLength": 128,
+        "title": "Revision",
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode",
+      "revision",
+      "contract_version",
+      "ready",
+      "capabilities"
+    ],
+    "title": "Capabilities",
+    "type": "object"
+  },
+  "server_schemas_Envelope": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "data": {
+        "anyOf": [
+          {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          {
+            "items": {},
+            "type": "array"
+          }
+        ],
+        "title": "Data"
+      },
+      "request_id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Request Id",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema_version",
+      "request_id",
+      "data"
+    ],
+    "title": "Envelope",
+    "type": "object"
+  },
+  "server_schemas_ErrorEnvelope": {
+    "$defs": {
+      "ErrorBody": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 512,
+            "title": "Message",
+            "type": "string"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "title": "ErrorBody",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "error": {
+        "$ref": "#/$defs/ErrorBody"
+      },
+      "request_id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "title": "Request Id",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema_version",
+      "request_id",
+      "error"
+    ],
+    "title": "ErrorEnvelope",
+    "type": "object"
+  },
+  "server_schemas_Finding": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "business_impact": {
+        "maxLength": 2048,
+        "title": "Business Impact",
+        "type": "string"
+      },
+      "confidence": {
+        "anyOf": [
+          {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Confidence"
+      },
+      "evidence_refs": {
+        "items": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "finding_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Finding Id",
+        "type": "string"
+      },
+      "fingerprint": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Fingerprint",
+        "type": "string"
+      },
+      "invariant_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Invariant Ref",
+        "type": "string"
+      },
+      "owner_ref": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Owner Ref"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "severity": {
+        "enum": [
+          "critical",
+          "high",
+          "medium",
+          "low",
+          "unknown"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "candidate",
+          "inconclusive",
+          "confirmed",
+          "review_required",
+          "resolved",
+          "reopened"
+        ],
+        "title": "Status",
+        "type": "string"
+      },
+      "suggested_fix": {
+        "maxLength": 2048,
+        "title": "Suggested Fix",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      },
+      "title": {
+        "maxLength": 512,
+        "title": "Title",
+        "type": "string"
+      },
+      "updated_at": {
+        "maxLength": 64,
+        "title": "Updated At",
+        "type": "string"
+      }
+    },
+    "required": [
+      "finding_id",
+      "fingerprint",
+      "target_ref",
+      "revision",
+      "invariant_ref",
+      "title",
+      "status",
+      "severity",
+      "confidence",
+      "evidence_refs",
+      "owner_ref",
+      "business_impact",
+      "suggested_fix",
+      "updated_at"
+    ],
+    "title": "Finding",
+    "type": "object"
+  },
+  "server_schemas_GraphSnapshot": {
+    "$defs": {
+      "Endpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_exposure": {
+            "enum": [
+              "required",
+              "not_required",
+              "unknown"
+            ],
+            "title": "Auth Exposure",
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "active",
+              "zombie",
+              "shadow",
+              "unknown"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "data_categories": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Data Categories",
+            "type": "array"
+          },
+          "endpoint_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Endpoint Ref",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "first_seen": {
+            "maxLength": 64,
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "method": {
+            "maxLength": 16,
+            "minLength": 1,
+            "title": "Method",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "reachable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachable"
+          },
+          "recommendation": {
+            "maxLength": 2048,
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "maxLength": 128,
+              "type": "string"
+            },
+            "maxItems": 64,
+            "title": "Roles",
+            "type": "array"
+          },
+          "route_template": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Route Template",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Sources",
+            "type": "array"
+          },
+          "traffic_window_days": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic Window Days"
+          },
+          "version_risk": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Version Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint_ref",
+          "method",
+          "route_template",
+          "roles",
+          "first_seen",
+          "last_seen",
+          "sources",
+          "classification",
+          "evidence_refs",
+          "traffic_window_days",
+          "reachable",
+          "auth_exposure",
+          "data_categories",
+          "version_risk",
+          "owner_ref",
+          "recommendation"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
+      "GraphEdge": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "relation": {
+            "maxLength": 128,
+            "title": "Relation",
+            "type": "string"
+          },
+          "source_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_ref",
+          "target_ref",
+          "relation",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "GraphEdge",
+        "type": "object"
+      },
+      "GraphNode": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "maxLength": 64,
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "GraphNode",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "capability_refs": {
+        "items": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 1000,
+        "title": "Capability Refs",
+        "type": "array"
+      },
+      "created_at": {
+        "maxLength": 64,
+        "title": "Created At",
+        "type": "string"
+      },
+      "edges": {
+        "items": {
+          "$ref": "#/$defs/GraphEdge"
+        },
+        "maxItems": 20000,
+        "title": "Edges",
+        "type": "array"
+      },
+      "endpoints": {
+        "items": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "maxItems": 5000,
+        "title": "Endpoints",
+        "type": "array"
+      },
+      "nodes": {
+        "items": {
+          "$ref": "#/$defs/GraphNode"
+        },
+        "maxItems": 10000,
+        "title": "Nodes",
+        "type": "array"
+      },
+      "observation_refs": {
+        "items": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 10000,
+        "title": "Observation Refs",
+        "type": "array"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "snapshot_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Snapshot Ref",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "snapshot_ref",
+      "target_ref",
+      "revision",
+      "created_at",
+      "endpoints",
+      "nodes",
+      "edges",
+      "capability_refs",
+      "observation_refs"
+    ],
+    "title": "GraphSnapshot",
+    "type": "object"
+  },
+  "server_schemas_HaltResult": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "halt_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Halt Ref",
+        "type": "string"
+      },
+      "in_flight_count": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "In Flight Count"
+      },
+      "status": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "status",
+      "halt_ref"
+    ],
+    "title": "HaltResult",
+    "type": "object"
+  },
+  "server_schemas_Health": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "mode": {
+        "maxLength": 64,
+        "title": "Mode",
+        "type": "string"
+      },
+      "ready": {
+        "title": "Ready",
+        "type": "boolean"
+      },
+      "revision": {
+        "maxLength": 128,
+        "title": "Revision",
+        "type": "string"
+      }
+    },
+    "required": [
+      "mode",
+      "revision",
+      "contract_version",
+      "ready"
+    ],
+    "title": "Health",
+    "type": "object"
+  },
+  "server_schemas_Run": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "ended_at": {
+        "anyOf": [
+          {
+            "maxLength": 64,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Ended At"
+      },
+      "revision": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Revision",
+        "type": "string"
+      },
+      "run_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Run Id",
+        "type": "string"
+      },
+      "stage": {
+        "anyOf": [
+          {
+            "maxLength": 64,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Stage"
+      },
+      "started_at": {
+        "anyOf": [
+          {
+            "maxLength": 64,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Started At"
+      },
+      "status": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Status",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "run_id",
+      "target_ref",
+      "revision",
+      "status",
+      "stage",
+      "started_at",
+      "ended_at"
+    ],
+    "title": "Run",
+    "type": "object"
+  },
+  "server_schemas_RunEvent": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "event_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Event Id",
+        "type": "string"
+      },
+      "evidence_refs": {
+        "items": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "maxItems": 128,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "occurred_at": {
+        "maxLength": 64,
+        "title": "Occurred At",
+        "type": "string"
+      },
+      "reason_code": {
+        "maxLength": 128,
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "run_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Run Id",
+        "type": "string"
+      },
+      "seq": {
+        "minimum": 1,
+        "title": "Seq",
+        "type": "integer"
+      },
+      "source": {
+        "enum": [
+          "actual",
+          "fixture",
+          "recorded"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
+      "stage": {
+        "maxLength": 64,
+        "title": "Stage",
+        "type": "string"
+      },
+      "status": {
+        "maxLength": 64,
+        "title": "Status",
+        "type": "string"
+      },
+      "summary": {
+        "maxLength": 512,
+        "title": "Summary",
+        "type": "string"
+      }
+    },
+    "required": [
+      "event_id",
+      "run_id",
+      "seq",
+      "occurred_at",
+      "stage",
+      "status",
+      "reason_code",
+      "evidence_refs",
+      "source",
+      "summary"
+    ],
+    "title": "RunEvent",
+    "type": "object"
+  },
+  "server_schemas_UsageRecord": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "actual_minor": {
+        "minimum": 0,
+        "title": "Actual Minor",
+        "type": "integer"
+      },
+      "cached_tokens": {
+        "minimum": 0,
+        "title": "Cached Tokens",
+        "type": "integer"
+      },
+      "currency": {
+        "maxLength": 3,
+        "minLength": 3,
+        "title": "Currency",
+        "type": "string"
+      },
+      "input_tokens": {
+        "minimum": 0,
+        "title": "Input Tokens",
+        "type": "integer"
+      },
+      "measurement_source": {
+        "enum": [
+          "actual",
+          "estimate",
+          "fixture"
+        ],
+        "title": "Measurement Source",
+        "type": "string"
+      },
+      "mode": {
+        "enum": [
+          "rule_only",
+          "local",
+          "cloud"
+        ],
+        "title": "Mode",
+        "type": "string"
+      },
+      "model_calls": {
+        "minimum": 0,
+        "title": "Model Calls",
+        "type": "integer"
+      },
+      "output_tokens": {
+        "minimum": 0,
+        "title": "Output Tokens",
+        "type": "integer"
+      },
+      "pricing_ref": {
+        "anyOf": [
+          {
+            "maxLength": 256,
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "title": "Pricing Ref"
+      },
+      "reserved_minor": {
+        "minimum": 0,
+        "title": "Reserved Minor",
+        "type": "integer"
+      },
+      "run_id": {
+        "maxLength": 256,
+        "minLength": 1,
+        "title": "Run Id",
+        "type": "string"
+      },
+      "uncertain_minor": {
+        "minimum": 0,
+        "title": "Uncertain Minor",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "run_id",
+      "model_calls",
+      "input_tokens",
+      "output_tokens",
+      "cached_tokens",
+      "actual_minor",
+      "reserved_minor",
+      "uncertain_minor",
+      "currency",
+      "pricing_ref",
+      "mode",
+      "measurement_source"
+    ],
+    "title": "UsageRecord",
+    "type": "object"
+  },
+  "verification_contracts_Capabilities": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "evidence_schema_ids": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Evidence Schema Ids",
+        "type": "array"
+      },
+      "mode": {
+        "enum": [
+          "standalone",
+          "integrated",
+          "unknown"
+        ],
+        "title": "Mode",
+        "type": "string"
+      },
+      "readiness": {
+        "title": "Readiness",
+        "type": "boolean"
+      },
+      "revision": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Revision",
+        "type": "string"
+      },
+      "supported_capabilities": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Supported Capabilities",
+        "type": "array"
+      }
+    },
+    "required": [
+      "mode",
+      "revision",
+      "contract_version",
+      "readiness",
+      "supported_capabilities",
+      "evidence_schema_ids"
+    ],
+    "title": "Capabilities",
+    "type": "object"
+  },
+  "verification_contracts_EvidenceRecord": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "artifact_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Artifact Digest",
+        "type": "string"
+      },
+      "audit_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Audit Refs",
+        "type": "array"
+      },
+      "control_outcome": {
+        "enum": [
+          "pass",
+          "fail",
+          "unknown"
+        ],
+        "title": "Control Outcome",
+        "type": "string"
+      },
+      "evidence_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Evidence Ref",
+        "type": "string"
+      },
+      "observed_at": {
+        "title": "Observed At",
+        "type": "string"
+      },
+      "oracle_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Oracle Ref",
+        "type": "string"
+      },
+      "plan_id": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Plan Id",
+        "type": "string"
+      },
+      "provenance_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Provenance Refs",
+        "type": "array"
+      },
+      "result_summary": {
+        "maxLength": 500,
+        "title": "Result Summary",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Revision",
+        "type": "string"
+      },
+      "run_id": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Run Id",
+        "type": "string"
+      },
+      "source": {
+        "enum": [
+          "actual_lab",
+          "approved_staging",
+          "test_fixture"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "evidence_ref",
+      "run_id",
+      "target_ref",
+      "revision",
+      "plan_id",
+      "oracle_ref",
+      "observed_at",
+      "control_outcome",
+      "result_summary",
+      "provenance_refs",
+      "audit_refs",
+      "artifact_digest",
+      "source"
+    ],
+    "title": "EvidenceRecord",
+    "type": "object"
+  },
+  "verification_contracts_Health": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "contract_version": {
+        "const": "1.0",
+        "title": "Contract Version",
+        "type": "string"
+      },
+      "mode": {
+        "enum": [
+          "standalone",
+          "integrated",
+          "unknown"
+        ],
+        "title": "Mode",
+        "type": "string"
+      },
+      "readiness": {
+        "title": "Readiness",
+        "type": "boolean"
+      },
+      "revision": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Revision",
+        "type": "string"
+      },
+      "supported_capabilities": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Supported Capabilities",
+        "type": "array"
+      }
+    },
+    "required": [
+      "mode",
+      "revision",
+      "contract_version",
+      "readiness",
+      "supported_capabilities"
+    ],
+    "title": "Health",
+    "type": "object"
+  },
+  "verification_contracts_PlanInput": {
+    "$defs": {
+      "Edge": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "relation": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Relation",
+            "type": "string"
+          },
+          "source_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_ref",
+          "target_ref",
+          "relation",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "Edge",
+        "type": "object"
+      },
+      "Endpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_exposure": {
+            "enum": [
+              "required",
+              "not_required",
+              "unknown"
+            ],
+            "title": "Auth Exposure",
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "active",
+              "zombie",
+              "shadow",
+              "unknown"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "data_categories": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Data Categories",
+            "type": "array"
+          },
+          "endpoint_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Endpoint Ref",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "method": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Method",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "reachable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachable"
+          },
+          "recommendation": {
+            "maxLength": 500,
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "route_template": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Route Template",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "traffic_window_days": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic Window Days"
+          },
+          "version_risk": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Version Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint_ref",
+          "method",
+          "route_template",
+          "roles",
+          "first_seen",
+          "last_seen",
+          "sources",
+          "classification",
+          "evidence_refs",
+          "traffic_window_days",
+          "reachable",
+          "auth_exposure",
+          "data_categories",
+          "version_risk",
+          "owner_ref",
+          "recommendation"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
+      "GraphSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Capability Refs",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/Edge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/$defs/Endpoint"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/Node"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "observation_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Observation Refs",
+            "type": "array"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_ref",
+          "target_ref",
+          "revision",
+          "created_at",
+          "endpoints",
+          "nodes",
+          "edges",
+          "capability_refs",
+          "observation_refs"
+        ],
+        "title": "GraphSnapshot",
+        "type": "object"
+      },
+      "ImpactSet": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Affected Refs",
+            "type": "array"
+          },
+          "completeness": {
+            "enum": [
+              "complete",
+              "partial",
+              "unknown"
+            ],
+            "title": "Completeness",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "previous_snapshot_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Snapshot Ref"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_ref",
+          "previous_snapshot_ref",
+          "snapshot_ref",
+          "affected_refs",
+          "evidence_refs",
+          "completeness"
+        ],
+        "title": "ImpactSet",
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "deadline_at": {
+            "title": "Deadline At",
+            "type": "string"
+          },
+          "limits_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "max_cost_minor": {
+            "minimum": 0,
+            "title": "Max Cost Minor",
+            "type": "integer"
+          },
+          "max_model_calls": {
+            "minimum": 0,
+            "title": "Max Model Calls",
+            "type": "integer"
+          },
+          "max_requests": {
+            "minimum": 0,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "max_retries": {
+            "minimum": 0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "max_steps": {
+            "minimum": 0,
+            "title": "Max Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limits_ref",
+          "deadline_at",
+          "max_steps",
+          "max_requests",
+          "max_retries",
+          "max_model_calls",
+          "max_cost_minor",
+          "currency"
+        ],
+        "title": "Limits",
+        "type": "object"
+      },
+      "Node": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "Node",
+        "type": "object"
+      },
+      "TargetProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "environment": {
+            "enum": [
+              "synthetic_lab",
+              "approved_staging"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "identity_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Identity Refs",
+            "type": "array"
+          },
+          "policy_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_ref",
+          "policy_ref",
+          "revision",
+          "identity_refs",
+          "expires_at",
+          "environment",
+          "authorized"
+        ],
+        "title": "TargetProfile",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "graph_snapshot": {
+        "$ref": "#/$defs/GraphSnapshot"
+      },
+      "impact_set": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/ImpactSet"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "limits": {
+        "$ref": "#/$defs/Limits"
+      },
+      "model_suggestion_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "maxItems": 20,
+        "title": "Model Suggestion Refs",
+        "type": "array"
+      },
+      "run_id": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Run Id",
+        "type": "string"
+      },
+      "target_profile": {
+        "$ref": "#/$defs/TargetProfile"
+      }
+    },
+    "required": [
+      "run_id",
+      "target_profile",
+      "graph_snapshot",
+      "limits"
+    ],
+    "title": "PlanInput",
+    "type": "object"
+  },
+  "verification_contracts_PlanResponse": {
+    "$defs": {
+      "TestPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Capability Ref",
+            "type": "string"
+          },
+          "evidence_requirements_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Evidence Requirements Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fixture_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fixture Ref",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "limits_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "oracle_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Oracle Ref",
+            "type": "string"
+          },
+          "plan_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "policy_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "plan_id",
+          "target_ref",
+          "snapshot_ref",
+          "policy_ref",
+          "invariant_ref",
+          "capability_ref",
+          "fixture_ref",
+          "oracle_ref",
+          "limits_ref",
+          "expires_at",
+          "evidence_requirements_ref"
+        ],
+        "title": "TestPlan",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "plans": {
+        "items": {
+          "$ref": "#/$defs/TestPlan"
+        },
+        "title": "Plans",
+        "type": "array"
+      },
+      "reason_codes": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Reason Codes",
+        "type": "array"
+      },
+      "unsupported_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "title": "Unsupported Refs",
+        "type": "array"
+      }
+    },
+    "required": [
+      "plans",
+      "unsupported_refs",
+      "reason_codes"
+    ],
+    "title": "PlanResponse",
+    "type": "object"
+  },
+  "verification_contracts_RetestPlanInput": {
+    "$defs": {
+      "Edge": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "relation": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Relation",
+            "type": "string"
+          },
+          "source_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Source Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_ref",
+          "target_ref",
+          "relation",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "Edge",
+        "type": "object"
+      },
+      "Endpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "auth_exposure": {
+            "enum": [
+              "required",
+              "not_required",
+              "unknown"
+            ],
+            "title": "Auth Exposure",
+            "type": "string"
+          },
+          "classification": {
+            "enum": [
+              "active",
+              "zombie",
+              "shadow",
+              "unknown"
+            ],
+            "title": "Classification",
+            "type": "string"
+          },
+          "data_categories": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Data Categories",
+            "type": "array"
+          },
+          "endpoint_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Endpoint Ref",
+            "type": "string"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "first_seen": {
+            "title": "First Seen",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "method": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Method",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "reachable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reachable"
+          },
+          "recommendation": {
+            "maxLength": 500,
+            "title": "Recommendation",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "route_template": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Route Template",
+            "type": "string"
+          },
+          "sources": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "traffic_window_days": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic Window Days"
+          },
+          "version_risk": {
+            "enum": [
+              "known",
+              "unknown"
+            ],
+            "title": "Version Risk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint_ref",
+          "method",
+          "route_template",
+          "roles",
+          "first_seen",
+          "last_seen",
+          "sources",
+          "classification",
+          "evidence_refs",
+          "traffic_window_days",
+          "reachable",
+          "auth_exposure",
+          "data_categories",
+          "version_risk",
+          "owner_ref",
+          "recommendation"
+        ],
+        "title": "Endpoint",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "business_impact": {
+            "maxLength": 500,
+            "title": "Business Impact",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "finding_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "unknown"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "inconclusive",
+              "confirmed",
+              "review_required",
+              "resolved",
+              "reopened"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_fix": {
+            "maxLength": 500,
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "fingerprint",
+          "target_ref",
+          "revision",
+          "invariant_ref",
+          "title",
+          "status",
+          "severity",
+          "confidence",
+          "evidence_refs",
+          "owner_ref",
+          "business_impact",
+          "suggested_fix",
+          "updated_at"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "GraphSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Capability Refs",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/$defs/Edge"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "endpoints": {
+            "items": {
+              "$ref": "#/$defs/Endpoint"
+            },
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/$defs/Node"
+            },
+            "title": "Nodes",
+            "type": "array"
+          },
+          "observation_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Observation Refs",
+            "type": "array"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_ref",
+          "target_ref",
+          "revision",
+          "created_at",
+          "endpoints",
+          "nodes",
+          "edges",
+          "capability_refs",
+          "observation_refs"
+        ],
+        "title": "GraphSnapshot",
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Currency",
+            "type": "string"
+          },
+          "deadline_at": {
+            "title": "Deadline At",
+            "type": "string"
+          },
+          "limits_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "max_cost_minor": {
+            "minimum": 0,
+            "title": "Max Cost Minor",
+            "type": "integer"
+          },
+          "max_model_calls": {
+            "minimum": 0,
+            "title": "Max Model Calls",
+            "type": "integer"
+          },
+          "max_requests": {
+            "minimum": 0,
+            "title": "Max Requests",
+            "type": "integer"
+          },
+          "max_retries": {
+            "minimum": 0,
+            "title": "Max Retries",
+            "type": "integer"
+          },
+          "max_steps": {
+            "minimum": 0,
+            "title": "Max Steps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limits_ref",
+          "deadline_at",
+          "max_steps",
+          "max_requests",
+          "max_retries",
+          "max_model_calls",
+          "max_cost_minor",
+          "currency"
+        ],
+        "title": "Limits",
+        "type": "object"
+      },
+      "Node": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "evidence_refs",
+          "confidence"
+        ],
+        "title": "Node",
+        "type": "object"
+      },
+      "TargetProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "authorized": {
+            "title": "Authorized",
+            "type": "boolean"
+          },
+          "environment": {
+            "enum": [
+              "synthetic_lab",
+              "approved_staging"
+            ],
+            "title": "Environment",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "identity_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Identity Refs",
+            "type": "array"
+          },
+          "policy_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_ref",
+          "policy_ref",
+          "revision",
+          "identity_refs",
+          "expires_at",
+          "environment",
+          "authorized"
+        ],
+        "title": "TargetProfile",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "finding": {
+        "$ref": "#/$defs/Finding"
+      },
+      "graph_snapshot": {
+        "$ref": "#/$defs/GraphSnapshot"
+      },
+      "limits": {
+        "$ref": "#/$defs/Limits"
+      },
+      "target_profile": {
+        "$ref": "#/$defs/TargetProfile"
+      }
+    },
+    "required": [
+      "finding",
+      "graph_snapshot",
+      "target_profile",
+      "limits"
+    ],
+    "title": "RetestPlanInput",
+    "type": "object"
+  },
+  "verification_contracts_RetestResultInput": {
+    "$defs": {
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "business_impact": {
+            "maxLength": 500,
+            "title": "Business Impact",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "finding_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "unknown"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "inconclusive",
+              "confirmed",
+              "review_required",
+              "resolved",
+              "reopened"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_fix": {
+            "maxLength": 500,
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "fingerprint",
+          "target_ref",
+          "revision",
+          "invariant_ref",
+          "title",
+          "status",
+          "severity",
+          "confidence",
+          "evidence_refs",
+          "owner_ref",
+          "business_impact",
+          "suggested_fix",
+          "updated_at"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "TestPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Capability Ref",
+            "type": "string"
+          },
+          "evidence_requirements_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Evidence Requirements Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fixture_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fixture Ref",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "limits_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "oracle_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Oracle Ref",
+            "type": "string"
+          },
+          "plan_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "policy_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "plan_id",
+          "target_ref",
+          "snapshot_ref",
+          "policy_ref",
+          "invariant_ref",
+          "capability_ref",
+          "fixture_ref",
+          "oracle_ref",
+          "limits_ref",
+          "expires_at",
+          "evidence_requirements_ref"
+        ],
+        "title": "TestPlan",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "evidence_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "maxItems": 20,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "finding": {
+        "$ref": "#/$defs/Finding"
+      },
+      "revision": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Revision",
+        "type": "string"
+      },
+      "test_plan": {
+        "$ref": "#/$defs/TestPlan"
+      }
+    },
+    "required": [
+      "finding",
+      "test_plan",
+      "evidence_refs",
+      "revision"
+    ],
+    "title": "RetestResultInput",
+    "type": "object"
+  },
+  "verification_contracts_TestPlan": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "capability_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Capability Ref",
+        "type": "string"
+      },
+      "evidence_requirements_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Evidence Requirements Ref",
+        "type": "string"
+      },
+      "expires_at": {
+        "title": "Expires At",
+        "type": "string"
+      },
+      "fixture_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Fixture Ref",
+        "type": "string"
+      },
+      "invariant_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Invariant Ref",
+        "type": "string"
+      },
+      "limits_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Limits Ref",
+        "type": "string"
+      },
+      "oracle_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Oracle Ref",
+        "type": "string"
+      },
+      "plan_id": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Plan Id",
+        "type": "string"
+      },
+      "policy_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Policy Ref",
+        "type": "string"
+      },
+      "schema_version": {
+        "const": "1.0",
+        "title": "Schema Version",
+        "type": "string"
+      },
+      "snapshot_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Snapshot Ref",
+        "type": "string"
+      },
+      "target_ref": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "schema_version",
+      "plan_id",
+      "target_ref",
+      "snapshot_ref",
+      "policy_ref",
+      "invariant_ref",
+      "capability_ref",
+      "fixture_ref",
+      "oracle_ref",
+      "limits_ref",
+      "expires_at",
+      "evidence_requirements_ref"
+    ],
+    "title": "TestPlan",
+    "type": "object"
+  },
+  "verification_contracts_VerifyInput": {
+    "$defs": {
+      "TestPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Capability Ref",
+            "type": "string"
+          },
+          "evidence_requirements_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Evidence Requirements Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fixture_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fixture Ref",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "limits_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "oracle_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Oracle Ref",
+            "type": "string"
+          },
+          "plan_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "policy_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "plan_id",
+          "target_ref",
+          "snapshot_ref",
+          "policy_ref",
+          "invariant_ref",
+          "capability_ref",
+          "fixture_ref",
+          "oracle_ref",
+          "limits_ref",
+          "expires_at",
+          "evidence_requirements_ref"
+        ],
+        "title": "TestPlan",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "evidence_refs": {
+        "items": {
+          "maxLength": 200,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "type": "string"
+        },
+        "maxItems": 20,
+        "title": "Evidence Refs",
+        "type": "array"
+      },
+      "revision": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Revision",
+        "type": "string"
+      },
+      "run_id": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Run Id",
+        "type": "string"
+      },
+      "test_plan": {
+        "$ref": "#/$defs/TestPlan"
+      }
+    },
+    "required": [
+      "run_id",
+      "test_plan",
+      "evidence_refs",
+      "revision"
+    ],
+    "title": "VerifyInput",
+    "type": "object"
+  },
+  "verification_contracts_VerifyResponse": {
+    "$defs": {
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "business_impact": {
+            "maxLength": 500,
+            "title": "Business Impact",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence_refs": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "finding_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Finding Id",
+            "type": "string"
+          },
+          "fingerprint": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "owner_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Ref"
+          },
+          "revision": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Revision",
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "unknown"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "inconclusive",
+              "confirmed",
+              "review_required",
+              "resolved",
+              "reopened"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suggested_fix": {
+            "maxLength": 500,
+            "title": "Suggested Fix",
+            "type": "string"
+          },
+          "target_ref": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "title": "Target Ref",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "finding_id",
+          "fingerprint",
+          "target_ref",
+          "revision",
+          "invariant_ref",
+          "title",
+          "status",
+          "severity",
+          "confidence",
+          "evidence_refs",
+          "owner_ref",
+          "business_impact",
+          "suggested_fix",
+          "updated_at"
+        ],
+        "title": "Finding",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "finding": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Finding"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "reason_code": {
+        "maxLength": 200,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+        "title": "Reason Code",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "candidate",
+          "review_required",
+          "reopened",
+          "not_observed",
+          "inconclusive",
+          "unsupported",
+          "blocked"
+        ],
+        "title": "Status",
+        "type": "string"
+      }
+    },
+    "required": [
+      "finding",
+      "status",
+      "reason_code"
+    ],
+    "title": "VerifyResponse",
+    "type": "object"
+  },
+  "warden_contracts_ApprovalDecisionRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "decision": {
+        "enum": [
+          "approve",
+          "deny"
+        ],
+        "title": "Decision",
+        "type": "string"
+      },
+      "plan_digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "title": "Plan Digest",
+        "type": "string"
+      },
+      "reason_code": {
+        "pattern": "^[a-z0-9_]{1,64}$",
+        "title": "Reason Code",
+        "type": "string"
+      }
+    },
+    "required": [
+      "decision",
+      "plan_digest",
+      "reason_code"
+    ],
+    "title": "ApprovalDecisionRequest",
+    "type": "object"
+  },
+  "warden_contracts_AuthorizeRequest": {
+    "$defs": {
+      "TestPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "capability_ref": {
+            "title": "Capability Ref",
+            "type": "string"
+          },
+          "evidence_requirements_ref": {
+            "title": "Evidence Requirements Ref",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fixture_ref": {
+            "title": "Fixture Ref",
+            "type": "string"
+          },
+          "invariant_ref": {
+            "title": "Invariant Ref",
+            "type": "string"
+          },
+          "limits_ref": {
+            "title": "Limits Ref",
+            "type": "string"
+          },
+          "oracle_ref": {
+            "title": "Oracle Ref",
+            "type": "string"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "policy_ref": {
+            "title": "Policy Ref",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": "1.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "snapshot_ref": {
+            "title": "Snapshot Ref",
+            "type": "string"
+          },
+          "target_ref": {
+            "title": "Target Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schema_version",
+          "plan_id",
+          "target_ref",
+          "snapshot_ref",
+          "policy_ref",
+          "invariant_ref",
+          "capability_ref",
+          "fixture_ref",
+          "oracle_ref",
+          "limits_ref",
+          "expires_at",
+          "evidence_requirements_ref"
+        ],
+        "title": "TestPlan",
+        "type": "object"
+      }
+    },
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "identity_ref": {
+        "title": "Identity Ref",
+        "type": "string"
+      },
+      "run_id": {
+        "title": "Run Id",
+        "type": "string"
+      },
+      "test_plan": {
+        "$ref": "#/$defs/TestPlan"
+      }
+    },
+    "required": [
+      "run_id",
+      "test_plan",
+      "identity_ref"
+    ],
+    "title": "AuthorizeRequest",
+    "type": "object"
+  },
+  "warden_contracts_ObserveRequest": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "approved_observation_capability_ref": {
+        "title": "Approved Observation Capability Ref",
+        "type": "string"
+      },
+      "identity_ref": {
+        "title": "Identity Ref",
+        "type": "string"
+      },
+      "limits_ref": {
+        "title": "Limits Ref",
+        "type": "string"
+      },
+      "run_id": {
+        "title": "Run Id",
+        "type": "string"
+      },
+      "target_ref": {
+        "title": "Target Ref",
+        "type": "string"
+      }
+    },
+    "required": [
+      "run_id",
+      "target_ref",
+      "identity_ref",
+      "approved_observation_capability_ref",
+      "limits_ref"
+    ],
+    "title": "ObserveRequest",
+    "type": "object"
+  }
+}
