@@ -18,7 +18,7 @@ active scanning stays blocked until they do. Decisions and peer change requests:
 cd components\warden
 py -3.14 -m venv .venv            # any Python >= 3.11 works; pack asks for 3.12
 .\.venv\Scripts\python.exe -m pip install -r requirements.lock
-.\.venv\Scripts\python.exe -m pytest                       # 89 collected (2 are Linux-only), ~1.5 min, loopback only
+.\.venv\Scripts\python.exe -m pytest                       # 96 collected (2 are Linux-only), ~1.5 min, loopback only
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe scripts\demo_standalone.py      # real lab + real Warden server

@@ -1,11 +1,11 @@
 # Warden V4 test run (host: Windows 11, Python 3.14.3)
-# base commit: d8ee9d17442a3851fdf0b81f6d8b1415e9c9fdc9 (+ uncommitted working tree at time of run)
-# date_utc: 2026-12-07T06:21:31Z
+# base commit: aeda8ac4a5a9d1bcd2cb1242e46d60bbbc69df41 (+ uncommitted working tree at time of run)
+# date_utc: 2026-12-07T07:09:22Z
 $ python -m pytest -rs -p no:cacheprovider
-..............................................ss........................ [ 80%]
-.................                                                        [100%]
+.....................................................ss................. [ 75%]
+........................                                                 [100%]
 =========================== short test summary info ===========================
 SKIPPED [1] tests\isolation\test_netns_topology.py:46: needs Linux with unprivileged user+network namespaces and scripts/netns/setup_deps.sh
 SKIPPED [1] tests\isolation\test_netns_topology.py:52: needs Linux with unprivileged user+network namespaces and scripts/netns/setup_deps.sh
-87 passed, 2 skipped in 99.68s (0:01:39)
+94 passed, 2 skipped in 128.46s (0:02:08)
 exit_code=0
