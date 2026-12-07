@@ -31,7 +31,14 @@ KESTREL_MODE=integrated KESTREL_CONTROLLER_URL=https://<controller-host> \
 KESTREL_COOKIE_SECURE=1 python -m server.app   # serve behind HTTPS
 ```
 
-If the banner says `CONTROLLER UNAVAILABLE` or `MODE MISMATCH`, stop. The
+Variant C, real Controller code on synthetic peers (rehearsal only, not live):
+start the Controller per `components/controller/README.md` on 127.0.0.1:8101
+with test-only tokens, then
+`KESTREL_MODE=standalone KESTREL_CONTROLLER_URL=http://127.0.0.1:8101 python -m server.app`.
+Before presenting, run `scripts/real_controller_check.py`. The banner still says
+STANDALONE: say so.
+
+If the banner says `CONTROLLER UNAVAILABLE`, `CONTROLLER NOT READY` or `MODE MISMATCH`, stop. The
 product deliberately shows no data, and fixture data must not be substituted.
 
 ## Timeline

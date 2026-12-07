@@ -55,8 +55,10 @@ Test IDs refer to the acceptance matrix (T-T01 … T-T12). Evidence is in
 | C-16 | K15 | Blind labels kept out of the repo | `.gitignore`, `test_cli_refuses_private_labels_inside_repo` | — | implemented_unverified |
 | C-17 | K19 | Fresh-clone install and run commands documented and executed | `README.md`, `evidence/test-report.md` (fresh venv run) | fixture | implemented_unverified |
 | C-18 | K15, M03 | Benchmark results from a real application | Needs integrated Controller + evaluator labels | — | blocked (peers) |
-| C-19 | T-T12 | Same UI works against the real Controller | Not run in this branch | — | blocked (integration) |
+| C-19 | T-T12 | Same UI works against the real Controller | Real Controller code (`integration/core` `51644fa`) in its standalone mode: `evidence/real-controller/bff-check.txt` (20/20), `browser-check.txt` (18/18). Joint five-service topology not yet run | actual Controller, synthetic peers | implemented_unverified (integrated topology pending) |
 | C-20 | K19 | Docker image builds and runs | `docker build` + container smoke test (non-root, headers, fixture-labelled meta, fail-closed config), `evidence/test-report.md` | fixture | implemented_unverified |
+| C-22 | D06 | Product readiness follows the Controller's own `ready` flag; not-ready and unavailable are never shown as ready | `test_controller_not_ready_propagates_to_product_readiness`; `evidence/real-controller/readiness-check.txt` | fixture + actual Controller | implemented_unverified |
+| C-23 | U02 | Viewer role cannot start, halt, retest or register through the product; a rejected token cannot read | `evidence/real-controller/bff-check.txt`, `browser-check.txt` | actual Controller, synthetic peers | implemented_unverified |
 | C-21 | K18 | Dependencies pinned and licenses recorded | `requirements.lock`, `package-lock.json`, `evidence/security-review.md` | — | implemented_unverified |
 
 Reviewer: _pending_ (requested in `evidence/handoff.md`).

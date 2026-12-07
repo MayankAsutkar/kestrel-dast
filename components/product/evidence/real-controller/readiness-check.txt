@@ -1,0 +1,24 @@
+Readiness propagation (D06, Prem's REQUEST_TANISHKA) against the real Controller
+Controller source: origin/integration/core 51644fade2bd1da7fa0583b57884ed39ae1dfe58,
+run locally in its own standalone mode (synthetic peers), 127.0.0.1:8101.
+Product: integration/product working tree, KESTREL_MODE=standalone, 127.0.0.1:8105.
+Date: 2026-12-07. Synthetic data only; no Warden or target was contacted by the product.
+
+1. Controller configured with identities and limits
+   controller GET /v1/health -> {"mode":"standalone","contract_version":"1.0","ready":true}
+   product    GET /v1/health -> ready: true
+   product    /api/meta controller -> reachable true, compatible true, ready true, reason null
+
+2. Controller configured with empty identities and limits (KESTREL_IDENTITIES='{}', KESTREL_LIMITS='{}')
+   controller GET /v1/health -> {"mode":"standalone","contract_version":"1.0","ready":false}
+   product    GET /v1/health -> ready: false        (before the fix this reported true)
+   product    /api/meta controller -> reachable true, compatible true, ready false,
+                                      reason "controller_not_ready"
+
+3. Controller process stopped
+   product    GET /v1/health -> ready: false
+   product    /api/meta controller -> reachable false, compatible false, ready false,
+                                      reason "dependency_unavailable"
+
+Automated equivalent: tests/contract/test_product_api.py::
+  test_controller_not_ready_propagates_to_product_readiness (fixture scenario "not_ready").

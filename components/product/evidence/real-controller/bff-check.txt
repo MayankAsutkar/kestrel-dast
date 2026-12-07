@@ -1,0 +1,21 @@
+PASS  controller reachable, compatible and ready  reason=None mode=standalone
+PASS  product readiness equals controller readiness
+PASS  target registration answered with a contract envelope  200
+PASS  run accepted  {"schema_version":"1.0","request_id":"b6523da3-e121-40c6-8398-4c7972cd8e43","data":{"run_id":"6d04a91e-5365-49df-b1c3-c68bd06569e7","status":"pending"},"meta":{
+PASS  run reached a terminal status  6d04a91e-5365-49df-b1c3-c68bd06569e7 completed
+PASS  GET events decodes  200
+PASS  GET inventory decodes  200
+PASS  GET findings decodes  200
+PASS  GET usage decodes  200
+PASS  GET audit decodes  200
+PASS  GET approvals decodes  200
+PASS  GET report.json  200
+PASS  GET report.md  200
+PASS  finding detail
+PASS  finding ticket
+PASS  retest on unchanged revision refused  409 conflict
+PASS  viewer cannot start a run  403
+PASS  viewer cannot halt  403
+PASS  viewer can read the run
+PASS  rejected token cannot read  401
+run_id 6d04a91e-5365-49df-b1c3-c68bd06569e7; 0 failure(s)
