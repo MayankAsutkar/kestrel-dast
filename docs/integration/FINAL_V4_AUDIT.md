@@ -1,5 +1,24 @@
 # V4 compatibility audit — working evidence, not activation approval
 
+## Joint-merge update
+
+Warden `b66e343` and Verification `e4e5ed7` are present in the integration
+branch through `e535924` and `e4bccae`; prior local test pacing is preserved.
+On this merged tree, Warden 94 passed / 2 Linux skips, Verification 149 passed,
+Controller 76 passed / 7 subtests, Discovery 11 passed, Product 126 passed,
+integration 18 passed and benchmark 4 passed. These are local component and
+fixture tests, not a joint deployment or safety acceptance. Warden's owner
+change adds request correlation, strict JSON/body handling and idempotency
+hardening; Verification adds integrated evidence-loader and fail-closed tests.
+
+The offline Option B candidate is in `contracts/v1_1_option_b.candidate.schema.json`
+and `contracts/v1_1_option_b.REVIEW.md`. It separates the existing planning
+digest from Warden's authorization digest, and explicitly leaves provenance,
+scope, evidence truth and all runtime gates for joint review. The real V1
+consumer rejects the proposed extra field, so version negotiation is required.
+No owner or independent reviewer has approved the candidate. Docker access is
+still denied in this environment; final topology containment remains untested.
+
 ## Remaining-blocker review, 2026-12-07
 
 The revision test failure was a test pacing defect, not a shared test database:

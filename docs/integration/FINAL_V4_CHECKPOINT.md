@@ -96,3 +96,27 @@ risks. Controller suite: 76 passed and 7 subtests passed; integration suite:
 again failed to write `.git/FETCH_HEAD`; the GitHub API lists
 no `integration/discovery`. Docker daemon access remains denied; no new build,
 deployment or independent containment verification was possible.
+
+## Joint candidate after teammate merges
+
+HEAD `e4bccaebeb4fe8048dfcf23a19bcb5ce4be70f80` contains Warden
+`b66e3431515ef8b8897e3ab9c4da2539cd298962` via merge `e535924` and
+Verification `e4e5ed74d62bd26c9b27d8bee77c006ff4994541` via merge `e4bccae`.
+The prior Warden timing fix and read-only receipt route are retained. The
+merges were performed externally after an attempted local merge failed to lock
+`ORIG_HEAD`. API branch listing still has no `integration/discovery`.
+
+On the merged code: Controller 76 passed plus 7 subtests; Warden 94 passed,
+2 Linux namespace skips; Verification 149 passed; Discovery 11 passed; Product
+126 passed; integration 18 passed including four candidate tests; benchmark
+4 passed. Component suites are separate local tests, not combined deployment
+acceptance. Verification ran with the documented lock in a local Python 3.14
+environment. Docker daemon named-pipe access remains denied inside this session;
+Compose configuration validated but build failed on the Docker buildx lock.
+No new runtime, Product connectivity or containment checks were possible.
+
+`contracts/v1_1_option_b.candidate.schema.json` and `v1_1_option_b.REVIEW.md`
+are offline review fragments, not a complete or ratified V1.1 protocol. Tests
+exercise schema shapes and the actual V1 consumer's rejection of the additional
+member. Runtime gates and existing contracts remain unchanged. D01–D07 owner
+decisions and independent containment acceptance remain outstanding.
