@@ -1,5 +1,42 @@
 # Final V4 audit checkpoint
 
+## CI acceptance correction after d427720
+
+Failed Actions run `47841503535` and its `local-core-evidence` artifact were
+retrieved with gh. Check 1 is Controller + integration pytest: its collection
+error was missing `jsonschema`, omitted by the workflow's Controller-only
+dependency install. Check 3 is Ruff formatting: the candidate registration
+block in `controller/api.py` needed formatting. Remote check 2 already passed.
+The later operator logs for local checks 2/3 instead say `No module named ruff`:
+they used global Python 3.14, not the project environment. No global packages
+were modified. Both project environments have pinned Ruff 0.17.6.
+
+CI now installs the existing candidate schema test dependency and pinned
+transitives along with the Controller lock. Push/PR coverage includes the final
+integration branch, all components, benchmark code and Compose overlays. Check 6
+explicitly validates root + candidate Compose. The source manifest covers
+tracked working source/config across all five components and deployment inputs,
+excluding generated evidence and evaluator-private data; a temporary-Git fixture
+regression verifies selection and changed-working-file hashing. Reports record
+pytest/Ruff/jsonschema versions and the selected Compose files.
+
+Reproduced missing-module and formatting failures using an isolated venv with
+only the workflow Controller lock and tracked d427720 source. Applied the reviewed
+patch to a separate detached worktree with no local packages or Playwright tree.
+Installed both pinned dependency files, generated fresh deny-all setup/TLS only
+there, and ran checks independently and through the full acceptance script.
+Full result: all six checks exit 0, PASS_LOCAL_GATES. Pytest: 152 passed,
+7 subtests passed, 1 existing browser-prerequisite skip, 1 non-blocking Starlette
+warning. Tools: pytest 9.2.0, Ruff 0.17.6, jsonschema 4.26.0. Manifest: 236 files;
+all component sources, workflow, locks and both Compose files were verified.
+
+Environment limitation: local Windows Python 3.11.9 matches the workflow's
+requested 3.11 minor version; the failed runner selected Ubuntu Python 3.11.18.
+A successful remote rerun has not yet been observed. No acceptance checks,
+assertions, dispatch gates or owner approvals were removed. Operator-regenerated
+root evidence logs/inventory remain untouched and are excluded from staging;
+clean-checkout logs, setup keys, venv and private artifacts stay in .audit-tmp.
+
 ## Final operator evidence review - 2026-12-07
 
 Implementation checkout: `ecb4f4296d289658f5f9f0ee2da61fa6f450286a`;

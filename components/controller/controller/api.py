@@ -875,8 +875,12 @@ def create_app(config: dict | None = None) -> FastAPI:
         app.state.scheduler.resume_after_approval(matched_run, result)
         return success(request, result)
 
-    if config.get("candidate_backend") is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+    if (
+        config.get("candidate_backend") is not None
+        or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic"
+    ):
         from contracts.candidate_runtime import configure_candidate
+
         configure_candidate(app, "controller", config.get("candidate_backend"))
     return app
 
