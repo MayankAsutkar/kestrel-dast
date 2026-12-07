@@ -207,3 +207,59 @@ Warden includes scoped roles, policy/limits pinning, binding and additive receip
 
 ### #8
 Product now propagates Controller readiness. Product's 126 Python tests and 20 UI tests passed locally; the owner handoff records real Controller testing in standalone mode with synthetic peers, not joint deployment. Docker access prevented a fresh combined check. Please review D06 and provide joint TLS browser/report, pagination, role-denial and unavailable-dependency evidence. Keep this issue open.
+
+## Final branch technical addendum (after `71f788d`)
+
+Branch `integration/final` incorporates all five owner deliveries. The original
+VoyageHack statement and full V3/V4 plan text are not in this checkout; their
+hash and derived requirements in the existing register remain the available
+local reference. GitHub issues #5–#8 were re-read and remain open. This section
+records new work only; earlier matrices remain historical evidence, not current
+test counts.
+
+| Issue | New implementation and actual check | Status and remaining blocker |
+|---|---|---|
+| #5 | Discovery's bounded V1 parser now rejects duplicate JSON fields at either envelope depth, non-finite constants and malformed JSON. Four negative requests run through its actual ASGI API; integrated mode continues to reject fixture access. | PARTIALLY_IMPLEMENTED. No authenticated run/target scoped Warden observation, trusted run revision, authenticated deployment event or live snapshot. D01/D05/D07 and independent containment remain required. |
+| #6 | `verification/review_v11.py` adds an offline-only strict Option B VerifyInput and proposed corroborated-ownership DTO, with shape and V1 rejection tests. It is not imported into active verification. | OWNER_DECISION_REQUIRED. Warden's `http-observation.v1` still cannot establish ownership or trusted revision; no real reviewed producer or approved trust validation exists. D03/D05. |
+| #7 | Controller now rejects reused and malformed integrated peer credentials before creating clients; no Warden wire or policy activation changed. | PARTIALLY_IMPLEMENTED. Distinct tokens do not prove target/run scope. Warden observation's `revision` derives from a target header, and `/v1/observe` has no independently bound run revision. D01–D05/D07 and independent review remain. |
+| #8 | Product report and browser findings collection now refuse a repeated cursor or a nonterminal cursor at the ten-page bound; reports mark findings unavailable instead of giving partial totals. | PARTIALLY_IMPLEMENTED. Actual combined TLS browser and post-change Docker evidence remain absent. D06 owner acceptance remains. |
+
+The Warden observation producer supplies run/target/identity, endpoint and
+evidence refs, and aggregate audit refs. Its target application revision is
+not a trusted run binding. A future versioned observation must carry a
+policy-resolved capability and independently reviewed run revision, with
+authenticated provenance; Discovery must validate these before making an
+immutable graph. Do not synthesize that revision from the caller, HTTP header,
+or offline fixture. The reviewed ownership schema additionally needs distinct
+control and readback sources before Verification can produce a finding.
+
+### Updated GitHub issue comment drafts (not posted)
+
+* **#5:** Mayank's `275222d` offline inventory is merged. Actual ASGI tests
+  confirm immutable fixture snapshots, conservative partial/unknown impact and
+  integrated no-fixture fallback. The final branch additionally rejects
+  duplicate/non-finite JSON. Integrated scoped Warden observation, trusted
+  revision binding and authenticated deployment events remain missing; D01,
+  D05 and D07 require owner and safety review. Keep open.
+* **#6:** A strict offline Option B DTO and negative V1/schema tests now exist.
+  Warden `http-observation.v1` lacks independently corroborated ownership
+  controls and trusted run revision; Verification must keep rejecting it.
+  D03/D05, authenticated producer provenance and real fresh-retest examples
+  remain outstanding. Keep open.
+* **#7:** Warden local regressions passed 95 with two Linux skips. Controller
+  now refuses duplicate peer tokens, but server-side scopes, immutable shared
+  limits, reviewer delegation, authoritative reconciliation and trusted
+  observation revision need D01–D05/D07 decisions. No independent final
+  containment acceptance exists. Keep dispatch off and issue open.
+* **#8:** Product passed 127 Python, 21 Node UI and four fixture browser tests.
+  Findings now fail closed when pagination is incomplete, including reports.
+  The earlier deny-all preflight predates these changes; combined TLS browser,
+  real Controller pagination and D06 owner acceptance remain. Keep open.
+
+Local regression on this branch: Controller 77 passed plus 7 subtests;
+Verification 152 passed; Warden 95 passed with two Linux namespace skips;
+Product 127 Python, 21 Node UI and 4 fixture Edge browser tests passed;
+integration plus Discovery 70 passed; benchmark 4 passed. These
+component and fixture checks do not constitute active execution or independent
+containment. A Docker daemon connection from Codex was denied; the prior
+`PASS_DENY_ALL_PREFLIGHT` evidence predates Mayank's merge and these changes.

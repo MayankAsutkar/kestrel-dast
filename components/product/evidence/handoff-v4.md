@@ -123,6 +123,7 @@ Controller-reported ledger value, not a provider invoice. Benchmark results in
   This SHA-recording edit is a docs-only follow-up commit.
 - Path scope: `components/product/` only.
 - Not merged into main.
+
 # Final integration candidate addendum
 
 Reports and the browser findings view now reject repeated or still-open
@@ -130,4 +131,3 @@ pagination cursors at the ten-page bound. Reports mark incomplete findings
 unavailable rather than showing partial totals. Final-branch checks: 127
 Product Python, 21 Node UI and four fixture browser tests passed. Combined
 post-change TLS browser and D06 owner acceptance remain pending.
-

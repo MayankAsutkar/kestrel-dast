@@ -224,3 +224,36 @@ Discovery: 11 passed. Integration: 55 passed before a final Verification DTO
 assertion; the four focused Discovery tests passed afterward. Contract export
 drift, lint and formatting checks passed. The fixture graph has no reviewed
 capability references, so DTO decoding is not an integrated plan approval.
+
+## Final integration branch checkpoint
+
+Started from clean tracked tree at `71f788d57f659f9bf75efa128f556019f25ffc7f`
+on `integration/final`; fetched remote references without changing team branches.
+All five owner deliveries remain in HEAD. GitHub issues #5–#8 were re-read and
+remain open. The complete original VoyageHack/V3/V4 source text is unavailable
+in this checkout; existing hash and requirement register remain the reference.
+
+New reviewed corrections: Controller refuses shared or malformed peer tokens;
+Discovery rejects duplicate/non-finite/malformed V1 JSON; Product refuses
+partial findings pagination in reports and UI. Verification gained offline-only
+strict Option B review DTOs, not a runtime evidence validator. A current Warden
+observation cannot attest a reviewed application revision: the evidence record
+uses an untrusted target header and `/v1/observe` has no trusted run revision.
+Do not use its observation as a verified finding or enable integrated Discovery.
+
+Local tests after these changes: Controller 77 passed plus 7 subtests;
+Verification 152 passed; Product 127 Python, 21 Node UI, four fixture Edge
+browser; Warden 95 passed with two Linux namespace skips; integration plus
+Discovery 70 passed; benchmark 4 passed when its
+required private temp directory was used. A first combined Warden/benchmark
+attempt failed only because benchmark temp was inside `.audit-tmp` rather than
+`benchmarks/evaluator_private`; the test and data-isolation rule were not
+weakened. Warden's separate suite exited 0; 97 tests were collected.
+Ruff lint passed; the merged Discovery API already fails whole-file Ruff
+format due existing formatting, so that file was not wholesale reformatted.
+
+The Docker named pipe is inaccessible from this process. No post-Discovery,
+post-correction five-service preflight or combined TLS browser run is claimed.
+The earlier operator `PASS_DENY_ALL_PREFLIGHT` predates these changes and is
+not independent containment. Leave dispatch and integrated approvals disabled.
+Never stage `.audit-tmp/` or `benchmarks/evaluator_private/`.

@@ -38,3 +38,19 @@ fails. Rollback and approval conditions are in `DECISIONS.md` and `RUNBOOK.md`.
 * **#8 — leave open.** Product readiness propagation and local Controller-backed
   testing are available; final integrated TLS/browser and error-state evidence
   remain outstanding. D06 owner acceptance is required.
+
+## Final branch acceptance delta
+
+The current branch adds strict local compatibility checks for peer credential
+separation, Discovery JSON integrity, a disabled V1.1 Verification review DTO,
+and complete Product findings pagination. These do not change any activation
+gate. The previous operator deny-all preflight is valid evidence for its
+recorded images only; it predates the Discovery merge and current changes.
+
+Final acceptance remains **BLOCKED**. An operator must rebuild affected images
+and rerun the deny-all preflight on the final source, preserving state. Then
+the D01–D07 owners must ratify the shared contract and an independent reviewer
+must accept synthetic scope, provenance and containment before any dispatch or
+integrated approval is enabled. A post-approval synthetic vertical slice and
+connected TLS browser checks have not been performed. No real target or paid
+provider operation is authorized by this document.
