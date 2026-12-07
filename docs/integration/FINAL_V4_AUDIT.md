@@ -4,8 +4,11 @@
 
 The operator's 2026-12-07 08:07:36 UTC report records
 `PASS_DENY_ALL_PREFLIGHT` for the five real services and ingress. A reviewed
-copy is [operator-deny-all-runtime.json](evidence/operator-deny-all-runtime.json)
-(SHA-256 `13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`).
+copy is [operator-deny-all-runtime.json](evidence/operator-deny-all-runtime.json).
+The original file's SHA-256 is
+`13493330f929f31f41d794321b4320ee1cf120d0704a1cb482a0edb1c8b87be8`; Git
+normalizes its line endings, producing committed-blob SHA-256
+`8c51f7e77e368b64b38a3ba7a991e7beac1a12cb17526e1ee0bbe3d24862a2fa`.
 The report's Compose configuration digest matches the configuration rendered
 locally; the service set and recorded network memberships match that config.
 All five report V1, unready and non-root; ingress reports localhost-only binding
