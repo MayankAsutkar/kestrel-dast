@@ -4,6 +4,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 
 from .contracts import FixtureRow
+from .inventory import reviewed_inventory
 
 
 def canonical(value):
@@ -15,7 +16,7 @@ def ref(prefix, *parts):
     return f"{prefix}-{digest}"
 
 
-def build_snapshot(target, revision, run_id, rows: list[FixtureRow]):
+def build_snapshot(target, revision, run_id, rows: list[FixtureRow], inventory_context=None):
     grouped = defaultdict(list)
     observations = {}
     for row in rows:
@@ -30,6 +31,9 @@ def build_snapshot(target, revision, run_id, rows: list[FixtureRow]):
     nodes = []
     edges = []
     signatures = {}
+    reviews = {
+        (item.method, item.route_template): item for item in inventory_context.reviews
+    } if inventory_context else {}
     for (method, route), group in sorted(grouped.items()):
         endpoint_ref = ref("endpoint", target, method, route)
         source_refs = sorted({row.evidence_ref for row in group})
@@ -47,6 +51,8 @@ def build_snapshot(target, revision, run_id, rows: list[FixtureRow]):
             owner_ref=None,
             recommendation="Review traffic history, ownership, access policy and data classification.",
         ))
+        if inventory_context:
+            endpoints[-1].update(reviewed_inventory(group, inventory_context.window, reviews.get((method, route))))
         signatures[endpoint_ref] = sorted({
             (row.role, row.identity_ref, tuple(sorted(set(row.field_names)))) for row in group
         })
@@ -63,13 +69,27 @@ def build_snapshot(target, revision, run_id, rows: list[FixtureRow]):
         roles_to_evidence[edge["source_ref"]].update(edge["evidence_refs"])
     nodes.extend(dict(id=key, kind="role", evidence_refs=sorted(value), confidence=None)
                  for key, value in sorted(roles_to_evidence.items()))
+    snapshot_parts = (target, revision, run_id, observations)
+    if inventory_context:
+        snapshot_parts += (inventory_context.model_dump(),)
     snapshot = dict(
-        snapshot_ref=ref("snapshot", target, revision, run_id, observations),
+        snapshot_ref=ref("snapshot", *snapshot_parts),
         target_ref=target, revision=revision, created_at=datetime.now(UTC).isoformat(),
         endpoints=endpoints, nodes=nodes, edges=edges, capability_refs=[],
         observation_refs=sorted(observations),
     )
-    return dict(snapshot=snapshot, signatures=signatures, observations=observations)
+    return dict(
+        snapshot=snapshot, signatures=signatures, observations=observations,
+        inventory_context=inventory_context.model_dump() if inventory_context else None,
+    )
+
+
+def inventory_signatures(record):
+    fields = ("classification", "reachable", "auth_exposure", "data_categories", "version_risk", "owner_ref", "sources")
+    return {
+        endpoint["endpoint_ref"]: tuple(endpoint[field] for field in fields)
+        for endpoint in record["snapshot"]["endpoints"]
+    }
 
 
 def compare(current, previous):
@@ -79,7 +99,12 @@ def compare(current, previous):
     if previous:
         before = previous["signatures"]
         after = current["signatures"]
-        affected = {key for key in before.keys() | after.keys() if before.get(key) != after.get(key)}
+        before_inventory = inventory_signatures(previous)
+        after_inventory = inventory_signatures(current)
+        affected = {
+            key for key in before.keys() | after.keys()
+            if before.get(key) != after.get(key) or before_inventory.get(key) != after_inventory.get(key)
+        }
         evidence = {
             r for record in (current, previous) for endpoint in record["snapshot"]["endpoints"]
             if endpoint["endpoint_ref"] in affected for r in endpoint["evidence_refs"]
