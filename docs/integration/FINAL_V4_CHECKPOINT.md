@@ -257,3 +257,8 @@ post-correction five-service preflight or combined TLS browser run is claimed.
 The earlier operator `PASS_DENY_ALL_PREFLIGHT` predates these changes and is
 not independent containment. Leave dispatch and integrated approvals disabled.
 Never stage `.audit-tmp/` or `benchmarks/evaluator_private/`.
+
+## Inactive functional candidate continuation
+
+See [CANDIDATE_IMPLEMENTATION_CHECKPOINT.md](CANDIDATE_IMPLEMENTATION_CHECKPOINT.md) for implemented interfaces, evidence and exact unfinished work. Local commits 28699b0 and e3a78c5 preserve the candidate handoffs and Verification validator. Combined integration/Discovery/Verification: 227 passed. Warden: 95 passed, two Linux skips. Final focused handoff rerun: four passed. Operator deny-all preflight passed at a54116f; candidate code remains inactive and has no deployment acceptance.
+
