@@ -1,0 +1,19 @@
+{
+  "schema_version": "1.0",
+  "label_origin": "synthetic_demo",
+  "note": "Constructed non-blind synthetic demo labels used solely to exercise benchmarks/cli.py locally.",
+  "labels": {
+    "v4-synth-01-confirmed-idor": "violation",
+    "v4-synth-02-secure-denied": "secure",
+    "v4-synth-03-misleading-prose-denied": "secure",
+    "v4-synth-04-shared-exception": "secure",
+    "v4-synth-05-delegated-exception": "secure",
+    "v4-synth-06-unchanged-secure": "secure",
+    "v4-synth-07-failed-negative-control": "inconclusive",
+    "v4-synth-08-failed-auth-control": "inconclusive",
+    "v4-synth-09-missing-readback": "inconclusive",
+    "v4-synth-10-conflicting-readback": "inconclusive",
+    "v4-synth-11-wrong-run-provenance": "inconclusive",
+    "v4-synth-12-stale-observation": "inconclusive"
+  }
+}

@@ -384,6 +384,27 @@ def _naive_baseline(item: FixtureEvidence) -> str:
     return "secure"
 
 
+def _eligible_deterministic_baseline(item: FixtureEvidence, binding) -> str:
+    """Matched-scope baseline using single-source access vs expected_access without corroboration/control gating."""
+    if (
+        item.record.target_ref != binding.plan.target_ref
+        or item.measurement.resource_ref != binding.resource_ref
+    ):
+        return "inconclusive"
+    if (
+        item.measurement.observed_access is True
+        and not binding.resource.expected_access
+    ):
+        return "violation"
+    if item.measurement.observed_access is False or binding.resource.expected_access:
+        return "secure"
+    return "inconclusive"
+
+
+def _ratio(num: int, den: int) -> float | None:
+    return round(num / den, 4) if den > 0 else None
+
+
 def _compute_metrics(rows: list[tuple[str, str]]) -> dict[str, object]:
     """Compute confusion counts with explicit accounting for inconclusive truth/predictions."""
     tp = fp_on_secure = fp_on_inconclusive = fn = tn = false_secure_on_inconclusive = 0
@@ -413,12 +434,18 @@ def _compute_metrics(rows: list[tuple[str, str]]) -> dict[str, object]:
                 false_secure_on_inconclusive += 1
     fp = fp_on_secure + fp_on_inconclusive
     decisive = tp + fp + fn + tn + false_secure_on_inconclusive
-    precision = tp / (tp + fp) if (tp + fp) else 0.0
-    supportable_positives = sum(1 for truth, _ in rows if truth == "violation")
-    recall = tp / supportable_positives if supportable_positives else 0.0
-    f1 = (
-        (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
-    )
+    precision_den = tp + fp
+    recall_den = sum(1 for truth, _ in rows if truth == "violation")
+    precision = _ratio(tp, precision_den)
+    recall = _ratio(tp, recall_den)
+    if precision_den > 0 and recall_den > 0 and tp > 0:
+        precision_exact = tp / precision_den
+        recall_exact = tp / recall_den
+        f1: float | None = round(
+            2 * precision_exact * recall_exact / (precision_exact + recall_exact), 4
+        )
+    else:
+        f1 = None
     return {
         "total_cases": len(rows),
         "decisive_predictions": decisive,
@@ -433,9 +460,13 @@ def _compute_metrics(rows: list[tuple[str, str]]) -> dict[str, object]:
         "fn": fn,
         "tn": tn,
         "false_secure_on_inconclusive": false_secure_on_inconclusive,
-        "precision": round(precision, 4),
-        "recall": round(recall, 4),
-        "f1": round(f1, 4),
+        "precision": precision,
+        "precision_numerator": tp,
+        "precision_denominator": precision_den,
+        "recall": recall,
+        "recall_numerator": tp,
+        "recall_denominator": recall_den,
+        "f1": f1,
     }
 
 
@@ -646,6 +677,7 @@ def benchmark_ablation() -> dict[str, object]:
 
     kestrel_rows = []
     baseline_rows = []
+    eligible_baseline_rows = []
     for _case_id, truth, binding, ev in cases:
         v_inp = VerifyInput(
             run_id=binding.run_id,
@@ -656,6 +688,9 @@ def benchmark_ablation() -> dict[str, object]:
         verdict = verify(v_inp, binding, [ev])
         kestrel_rows.append((truth, verdict.outcome))
         baseline_rows.append((truth, _naive_baseline(ev)))
+        eligible_baseline_rows.append(
+            (truth, _eligible_deterministic_baseline(ev, binding))
+        )
 
     return {
         "case_count": len(cases),
@@ -665,8 +700,9 @@ def benchmark_ablation() -> dict[str, object]:
             "inconclusive": sum(1 for _, t, _, _ in cases if t == "inconclusive"),
         },
         "kestrel_oracle": _compute_metrics(kestrel_rows),
+        "eligible_deterministic_baseline": _compute_metrics(eligible_baseline_rows),
         "naive_http200_prose_baseline": _compute_metrics(baseline_rows),
-        "note": "Constructed synthetic non-holdout ablation; naive heuristic is not representative of all commercial DAST tools.",
+        "note": "Constructed synthetic non-holdout ablation; baselines are synthetic references and not representative of all commercial DAST tools.",
     }
 
 
@@ -676,7 +712,7 @@ def main():
     args = parser.parse_args()
     output = {
         "label": args.label,
-        "timestamp_utc": datetime.now(UTC).isoformat(),
+        "timestamp_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "python": sys.version.split()[0],
         "performance": benchmark_performance(),
         "ablation": benchmark_ablation(),

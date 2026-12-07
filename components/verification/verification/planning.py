@@ -228,18 +228,38 @@ def plan(
             seen_rejected.add(ref)
             rejected_suggestions.append(ref)
 
+    endpoint_by_ref = {ep.endpoint_ref: ep for ep in graph.endpoints}
+    resource_endpoints: dict[str, list] = defaultdict(list)
+    for ref in eligible_refs:
+        if ref in endpoint_by_ref:
+            resource_endpoints[ref].append(endpoint_by_ref[ref])
+    for edge in graph.edges:
+        if edge.source_ref in eligible_refs and edge.target_ref in endpoint_by_ref:
+            resource_endpoints[edge.source_ref].append(endpoint_by_ref[edge.target_ref])
+        elif edge.target_ref in eligible_refs and edge.source_ref in endpoint_by_ref:
+            resource_endpoints[edge.target_ref].append(endpoint_by_ref[edge.source_ref])
+
+    def _context_priority(resource_ref: str) -> int:
+        linked = resource_endpoints.get(resource_ref, ())
+        if any(ep.auth_exposure == "not_required" for ep in linked):
+            return 0
+        if any(ep.classification in {"shadow", "zombie"} for ep in linked):
+            return 1
+        return 2
+
     priority = {"sensitive": 0, "ordinary": 1, "unknown": 2}
     default_rank = len(suggestions) + 1
     candidates.sort(
         key=lambda r: (
             priority[r.impact],
+            _context_priority(r.resource_ref),
             suggestion_rank.get(r.resource_ref, default_rank),
             r.resource_ref,
         )
     )
     review_hash, limits_hash = digest(review.model_dump()), digest(limits.model_dump())
     expiry = min((deadline, review.expires_at), key=parse_utc)
-    issued = now.astimezone(UTC).isoformat()
+    issued = now.astimezone(UTC).isoformat().replace("+00:00", "Z")
     bindings = []
     for resource in candidates[:cap]:
         scope = ResolvedScope(

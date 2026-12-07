@@ -324,3 +324,148 @@ def test_integrated_mode_requires_approval_and_ready_warden(tmp_path):
         ]["readiness"]
         is False
     )
+
+
+def test_warden_v4_wire_format_compatibility_and_fail_closed_measurements(tmp_path):
+    """Ensure Warden's ready/503/executable_capability_refs & plural measurements work fail-closed."""
+    item, _, _ = _sample_item(tmp_path)
+
+    def warden_native_handler(req: httpx.Request) -> httpx.Response:
+        if req.headers.get("authorization") != "Bearer warden-tok":
+            return httpx.Response(401, json={"error": {"code": "UNAUTHENTICATED"}})
+        if req.url.path == "/v1/health":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "w-h-native",
+                    "data": {
+                        "service": "warden",
+                        "mode": "integrated",
+                        "revision": "warden-v4-1",
+                        "contract_version": "1.0",
+                        "ready": True,
+                        "checks": {"policy": True, "auth": True},
+                    },
+                },
+            )
+        if req.url.path == "/v1/capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "w-c-native",
+                    "data": {
+                        "contract_version": "1.0",
+                        "mode": "integrated",
+                        "supported_endpoints": ["authorize", "execute", "evidence"],
+                        "executable_capability_refs": [CAPABILITY],
+                        "evidence_schema_ids": [SCHEMA],
+                        "unsupported": ["mutating_dispatch"],
+                    },
+                },
+            )
+        if req.url.path == "/v1/evidence/obs-http-only":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "w-ev-http",
+                    "data": {
+                        "record": json.loads(item.record.model_dump_json()),
+                        "measurements": {
+                            "schema_id": "http-observation.v1",
+                            "status_code": 200,
+                            "body_bytes": 128,
+                        },
+                    },
+                },
+            )
+        return httpx.Response(404, json={"error": {"code": "NOT_FOUND"}})
+
+    client_ok = WardenClient(
+        "http://warden.internal",
+        "warden-tok",
+        transport=httpx.MockTransport(warden_native_handler),
+    )
+    assert client_ok.verify_ready() is True
+    health = client_ok.check_health()
+    assert health.readiness is True
+    assert health.mode == "integrated"
+    caps = client_ok.check_capabilities()
+    assert CAPABILITY in caps.supported_capabilities
+
+    # Unreviewed Warden `http-observation.v1` must never coerce into proof: fail closed!
+    with pytest.raises(UnknownEvidenceSchema):
+        client_ok.read_evidence(["obs-http-only"], allow_fixture_source=True)
+
+    # HTTP 503 with Warden Envelope data {"ready": False} reports readiness=False without crashing
+    def warden_503_handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/health":
+            return httpx.Response(
+                503,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "w-503",
+                    "data": {
+                        "service": "warden",
+                        "mode": "integrated",
+                        "revision": "warden-v4-1",
+                        "contract_version": "1.0",
+                        "ready": False,
+                        "checks": {"policy": False},
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    client_503 = WardenClient(
+        "http://warden.internal",
+        "warden-tok",
+        transport=httpx.MockTransport(warden_503_handler),
+    )
+    assert client_503.check_health().readiness is False
+    assert client_503.verify_ready() is False
+
+    # Conflicting ready vs readiness or inconsistent 503 + ready=True fails closed
+    def conflicting_handler(req: httpx.Request) -> httpx.Response:
+        if req.url.path == "/v1/health":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "w-conflict",
+                    "data": {
+                        "mode": "integrated",
+                        "revision": "warden-v4-1",
+                        "contract_version": "1.0",
+                        "ready": True,
+                        "readiness": False,
+                    },
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "schema_version": "1.0",
+                "request_id": "w-cap-conflict",
+                "data": {
+                    "mode": "integrated",
+                    "contract_version": "1.0",
+                    "supported_capabilities": [CAPABILITY],
+                    "executable_capability_refs": ["other-cap"],
+                    "evidence_schema_ids": [SCHEMA],
+                },
+            },
+        )
+
+    client_conflict = WardenClient(
+        "http://warden.internal",
+        "warden-tok",
+        transport=httpx.MockTransport(conflicting_handler),
+    )
+    with pytest.raises(ConnectionError, match="Conflicting"):
+        client_conflict.check_health()
+    with pytest.raises(ConnectionError, match="Conflicting"):
+        client_conflict.check_capabilities()
+    assert client_conflict.verify_ready() is False

@@ -45,6 +45,7 @@ class _Caller:
     principal: str
     targets: frozenset[str] | None = None
     runs: frozenset[str] | None = None
+    scoped: bool = False
 
     def allows(
         self, *, target_ref: str | None = None, run_id: str | None = None
@@ -73,50 +74,158 @@ def invalid_constant(value):
     raise ValueError("non-finite JSON number")
 
 
+def _parse_scope_collection(raw: object, label: str) -> frozenset[str]:
+    if isinstance(raw, str | bytes) or not isinstance(
+        raw, list | tuple | set | frozenset
+    ):
+        raise TypeError(f"Invalid {label} scope collection.")
+    items: list[str] = []
+    for entry in raw:
+        if not isinstance(entry, str) or "*" in entry:
+            raise ValueError(f"Wildcard {label} scopes are not permitted.")
+        try:
+            items.append(_REF_ADAPTER.validate_python(entry))
+        except ValidationError as exc:
+            raise ValueError(f"Invalid {label} reference in principal scope.") from exc
+    return frozenset(items)
+
+
+def _token_digest_bytes(
+    secret: str | None, token_sha256: object | None
+) -> tuple[bytes, str]:
+    if token_sha256 is not None:
+        if not isinstance(token_sha256, str) or len(token_sha256) != 64:
+            raise ValueError("Invalid token_sha256 digest length.")
+        try:
+            raw_digest = bytes.fromhex(token_sha256)
+        except ValueError as exc:
+            raise ValueError("Invalid token_sha256 hex digest.") from exc
+        if len(raw_digest) != 32:
+            raise ValueError("Invalid token_sha256 digest size.")
+        return raw_digest, token_sha256.lower()
+    if not isinstance(secret, str) or not secret.strip():
+        raise ValueError("Principal token or token_sha256 is required.")
+    digest_bytes = hashlib.sha256(secret.encode("utf-8")).digest()
+    return digest_bytes, digest_bytes.hex()
+
+
+def _principal_from_record(
+    record: Mapping[str, object], *, secret: str | None = None, require_targets: bool
+) -> tuple[bytes, _Caller]:
+    raw_targets = record.get("targets")
+    raw_runs = record.get("runs")
+    if require_targets and raw_targets is None:
+        raise ValueError("Scoped principals must declare explicit targets.")
+    targets = (
+        _parse_scope_collection(raw_targets, "targets")
+        if raw_targets is not None
+        else None
+    )
+    runs = _parse_scope_collection(raw_runs, "runs") if raw_runs is not None else None
+    token_sha256 = record.get("token_sha256")
+    raw_secret = secret if secret is not None else record.get("token")
+    if raw_secret is not None and not isinstance(raw_secret, str):
+        raise ValueError("Principal token must be a string.")
+    digest_bytes, hex_digest = _token_digest_bytes(raw_secret, token_sha256)
+    raw_id = record.get("principal_id") or record.get("principal")
+    principal = str(raw_id) if raw_id else f"caller-{hex_digest[:12]}"
+    scoped = targets is not None or runs is not None
+    return digest_bytes, _Caller(principal, targets, runs, scoped=scoped)
+
+
+def load_service_principals(
+    raw: object, *, require_targets: bool = True
+) -> list[tuple[bytes, _Caller]]:
+    """Parse strict scoped principal configuration from JSON file/env payloads."""
+    entries: list[tuple[bytes, _Caller]] = []
+    if isinstance(raw, Mapping):
+        if "principals" in raw and isinstance(raw["principals"], list):
+            records = raw["principals"]
+            for rec in records:
+                if not isinstance(rec, Mapping):
+                    raise TypeError("Invalid principal entry.")
+                entries.append(
+                    _principal_from_record(rec, require_targets=require_targets)
+                )
+            return entries
+        for secret, meta in raw.items():
+            if (
+                not isinstance(secret, str)
+                or not secret
+                or not isinstance(meta, Mapping)
+            ):
+                raise ValueError("Invalid service token mapping entry.")
+            entries.append(
+                _principal_from_record(
+                    meta, secret=secret, require_targets=require_targets
+                )
+            )
+        return entries
+    if isinstance(raw, list):
+        for rec in raw:
+            if not isinstance(rec, Mapping):
+                raise TypeError("Invalid principal entry.")
+            entries.append(_principal_from_record(rec, require_targets=require_targets))
+        return entries
+    raise TypeError("Unsupported service principals configuration shape.")
+
+
 def _build_principals(
     token: str | None,
     tokens: Mapping[str, Mapping[str, object]] | None,
-) -> list[tuple[bytes, _Caller]]:
-    entries: list[tuple[bytes, _Caller]] = []
+    *,
+    principals_file: str | Path | None = None,
+    tokens_json: str | None = None,
+) -> tuple[list[tuple[bytes, _Caller]], bool]:
     if tokens is not None:
+        entries: list[tuple[bytes, _Caller]] = []
         for secret, meta in tokens.items():
             if not secret:
                 continue
-            principal = str(
-                meta.get("principal")
-                or f"caller-{hashlib.sha256(secret.encode()).hexdigest()[:12]}"
-            )
-            raw_targets = meta.get("targets")
-            raw_runs = meta.get("runs")
-            targets = (
-                frozenset(str(item) for item in raw_targets)
-                if raw_targets is not None
-                else None
-            )
-            runs = (
-                frozenset(str(item) for item in raw_runs)
-                if raw_runs is not None
-                else None
-            )
             entries.append(
-                (f"Bearer {secret}".encode(), _Caller(principal, targets, runs))
+                _principal_from_record(meta, secret=secret, require_targets=False)
             )
-        return entries
+        return entries, True
+    if principals_file:
+        try:
+            raw = json.loads(
+                Path(principals_file).read_text(encoding="utf-8"),
+                object_pairs_hook=unique_object,
+                parse_constant=invalid_constant,
+            )
+            entries = load_service_principals(raw, require_targets=True)
+            return entries, bool(entries)
+        except (OSError, ValueError, TypeError):
+            _LOG.error("Invalid KESTREL_SERVICE_PRINCIPALS_FILE; failing closed.")
+            return [], False
+    if tokens_json:
+        try:
+            raw = json.loads(
+                tokens_json,
+                object_pairs_hook=unique_object,
+                parse_constant=invalid_constant,
+            )
+            entries = load_service_principals(raw, require_targets=True)
+            return entries, bool(entries)
+        except (ValueError, TypeError):
+            _LOG.error("Invalid KESTREL_SERVICE_TOKENS; failing closed.")
+            return [], False
     if token:
-        principal = f"caller-{hashlib.sha256(token.encode('utf-8')).hexdigest()[:12]}"
-        entries.append((f"Bearer {token}".encode(), _Caller(principal)))
-    return entries
+        digest_bytes, hex_digest = _token_digest_bytes(token, None)
+        principal = f"caller-{hex_digest[:12]}"
+        return [(digest_bytes, _Caller(principal, scoped=False))], True
+    return [], False
 
 
 def _authenticate(
     header_value: str, entries: list[tuple[bytes, _Caller]]
 ) -> _Caller | None:
-    if not entries:
+    if not entries or not header_value.startswith("Bearer ") or len(header_value) <= 7:
         return None
-    supplied = header_value.encode("utf-8")
+    supplied = hashlib.sha256(header_value[7:].encode("utf-8")).digest()
     matched: _Caller | None = None
-    for expected, caller in entries:
-        if secrets.compare_digest(supplied, expected):
+    for expected_digest, caller in entries:
+        if secrets.compare_digest(supplied, expected_digest):
             matched = caller
     return matched
 
@@ -127,14 +236,30 @@ def create_app(
     mode=None,
     token=None,
     tokens: Mapping[str, Mapping[str, object]] | None = None,
+    principals_file: str | Path | None = None,
     warden_client: WardenClient | None = None,
     integrated_policy_approved: bool | None = None,
     enable_p1_mock: bool | None = None,
 ):
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
     token = token if token is not None else os.getenv("KESTREL_SERVICE_TOKEN", "")
+    resolved_principals_file = (
+        principals_file
+        if principals_file is not None
+        else os.getenv("KESTREL_SERVICE_PRINCIPALS_FILE", "").strip() or None
+    )
+    resolved_tokens_json = (
+        os.getenv("KESTREL_SERVICE_TOKENS", "").strip() or None
+        if principals_file is None and resolved_principals_file is None
+        else None
+    )
     version = os.getenv("KESTREL_CONTRACT_VERSION", "1.0")
-    auth_entries = _build_principals(token, tokens)
+    auth_entries, principals_ok = _build_principals(
+        token,
+        tokens,
+        principals_file=resolved_principals_file,
+        tokens_json=resolved_tokens_json,
+    )
 
     p1_enabled = (
         enable_p1_mock
@@ -184,13 +309,19 @@ def create_app(
         return {"schema_version": "1.0", "request_id": rid, "data": data}
 
     def ready():
-        if version != "1.0" or not auth_entries or not repo.available():
+        if (
+            version != "1.0"
+            or not principals_ok
+            or not auth_entries
+            or not repo.available()
+        ):
             return False
         if mode == "standalone":
             return True
         if mode == "integrated":
             return bool(
                 integrated_approved
+                and all(caller.scoped for _, caller in auth_entries)
                 and warden_client is not None
                 and warden_client.verify_ready()
             )

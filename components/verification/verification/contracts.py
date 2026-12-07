@@ -34,7 +34,7 @@ UTCStamp = Annotated[str, AfterValidator(validate_utc)]
 
 
 def now_utc() -> str:
-    return datetime.now(UTC).isoformat()
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 class Strict(BaseModel):
