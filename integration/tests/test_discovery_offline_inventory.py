@@ -186,3 +186,23 @@ def test_integrated_discovery_never_loads_fixture_corpus(tmp_path, monkeypatch):
             response = getattr(client, method)(path)
             assert response.status_code == 503
             assert response.json()["error"]["code"] == "dependency_unavailable"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"schema_version":"1.0","schema_version":"1.0","request_id":"r1","data":{}}',
+        b'{"schema_version":"1.0","request_id":"r1","data":{"run_id":"a","run_id":"b"}}',
+        b'{"schema_version":"1.0","request_id":"r1","data":{"run_id":NaN}}',
+        b'{"schema_version":"1.0","request_id":"r1","data":{',
+    ],
+)
+def test_discovery_rejects_ambiguous_and_malformed_json(tmp_path, body):
+    with TestClient(create_app(state_dir=tmp_path, mode="standalone")) as client:
+        response = client.post(
+            "/v1/discover",
+            content=body,
+            headers={"Idempotency-Key": "malformed"},
+        )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_schema"

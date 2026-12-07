@@ -4,7 +4,7 @@ import { enc, get, post } from './api.js';
 import { handleAuthError, isCurrent, link, refreshSession, state } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
-  FINDING_GROUPS, approvalState, countBy, describeHalt, edgeEvidence, explainError,
+  FINDING_GROUPS, approvalState, collectFindingPages, countBy, describeHalt, edgeEvidence, explainError,
   formatConfidence, formatMinor, formatTime, inventoryFields, isSafeId, isTerminal,
   localToUtcIso, measurementNote, mergeEvents, nextDelay, parseRefList, severityClass, show,
   stageTrail, statusClass,
@@ -43,16 +43,10 @@ function needRun(root, ctx, title) {
 }
 
 async function allFindings(runId) {
-  const items = [];
-  let cursor = null;
-  for (let i = 0; i < 10; i += 1) {
+  return collectFindingPages(async (cursor) => {
     const q = cursor ? `?cursor=${enc(cursor)}` : '';
-    const page = (await get(`/api/v1/runs/${enc(runId)}/findings${q}`)).data;
-    items.push(...page.items);
-    cursor = page.next_cursor;
-    if (!cursor) break;
-  }
-  return items;
+    return (await get(`/api/v1/runs/${enc(runId)}/findings${q}`)).data;
+  });
 }
 
 function bars(counts, unknownKey = 'unknown') {
@@ -759,6 +753,20 @@ async function reportsPage(root, ctx) {
     status, h('section', { class: 'card' }, preview));
 }
 
+async function candidate(root, ctx) {
+  if (!needRun(root, ctx, 'Synthetic candidate')) return;
+  const after = ctx.params.get('after');
+  const page = (await get(`/api/v1/candidate/runs/${enc(ctx.runId)}${after ? `?after=${enc(after)}` : ''}`)).data;
+  if (page.source !== 'synthetic_candidate' || page.verified_live_finding !== false) throw Object.assign(new Error('Invalid candidate provenance'), { code: 'invalid_upstream' });
+  const inventoryData = page.inventory.status === 'available' ? page.inventory.data.endpoints : null;
+  mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
+    inventoryData ? table(['Method', 'Route', 'Classification'], inventoryData.map((item) => [item.method, item.route_template, item.classification]), 'Candidate inventory') : alertBox('warning', 'Inventory unavailable', 'No candidate snapshot is available.'),
+    h('p', {}, 'Evidence: unavailable. No verified live finding is asserted.'),
+    table(['Operation', 'Receipt state'], page.receipts.items.map((item) => [item.operation_id, item.receipt ? item.receipt.outcome : 'unavailable']), 'Candidate receipts'),
+    page.receipts.next_cursor ? h('a', { href: link('candidate', { run: ctx.runId, after: page.receipts.next_cursor }) }, 'Next receipts page (more records remain)') : h('p', {}, 'End of receipt page.'));
+}
+
 export const PAGES = {
+  candidate,
   overview, onboarding, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
 };

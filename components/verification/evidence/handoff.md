@@ -46,3 +46,12 @@ Status: **`WORKSTREAM_READY` / `LOCAL_READY`**; integrated status: **`INTEGRATIO
 
 ## Git
 - Strictly on branch `integration/verification` from `52d81d4` (`d8ee9d1` ancestor); only `components/verification/` and `benchmarks/` changed; zero hidden labels/secrets/caches; push exclusively to `HEAD:refs/heads/integration/verification`.
+
+# Final integration candidate addendum
+
+`verification/review_v11.py` defines offline-only strict DTOs for the unratified
+Option B authorization digest and proposed corroborated ownership measurement.
+It is not imported by the active API, Warden client, readiness or triage.
+Current `http-observation.v1` cannot establish ownership or trusted run
+revision, and remains unsupported. Final-branch Verification tests: 152 passed.
+D03/D05 owner and independent safety approvals remain pending.

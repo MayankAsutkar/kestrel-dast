@@ -48,3 +48,20 @@ characters, alphanumeric initial character and `[A-Za-z0-9_.:-]` thereafter),
 preserving its strict parser. The `expires_at` member has V1's exported schema
 shape only: V1's actual UTC validation still runs in its model and is not
 represented by the exported string type. Passing JSON Schema is insufficient.
+
+## Offline candidate DTO implementation
+
+`components/verification/verification/review_v11.py` now provides strict
+offline-only DTOs for this proposed VerifyInput extension and corroborated
+ownership shape. The active V1 API, Warden client, readiness and verdict logic
+do not import them. Tests require explicit V1 rejection of the added field and
+reject fixture-labelled or `http-observation.v1` evidence from the proposed
+live shape. Shape decoding alone does not authenticate provenance, verify an
+artifact digest, establish two independent sources or grant authority.
+
+Warden's current `/v1/observe` does not provide a trusted reviewed application
+revision. Its evidence record revision comes from a target response header;
+Discovery must not use it as the run revision. D05 needs a negotiated Warden
+producer version with a policy-resolved capability and independently reviewed
+run context, plus a matching Discovery consumer and positive/negative actual
+producer tests. Until ratification, no V1.1 advertisement or fallback is allowed.

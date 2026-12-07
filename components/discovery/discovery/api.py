@@ -39,6 +39,19 @@ def respond(request, *, data=None, error=None, status=200):
     return JSONResponse(payload, status_code=status)
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON field")
+        result[key] = value
+    return result
+
+
+def reject_constant(_value):
+    raise ValueError("Non-finite JSON value")
+
+
 async def parse(request, dto):
     body = bytearray()
     async for chunk in request.stream():
@@ -46,12 +59,17 @@ async def parse(request, dto):
             raise Problem(400, "invalid_schema", "Request is too large")
         body.extend(chunk)
     try:
-        envelope = Envelope.model_validate_json(body)
+        document = json.loads(
+            body,
+            object_pairs_hook=unique_fields,
+            parse_constant=reject_constant,
+        )
+        envelope = Envelope.model_validate(document)
         request.state.request_id = envelope.request_id
         if envelope.schema_version != VERSION:
             raise Problem(409, "invalid_schema", "Expected contract version 1.0")
         return dto.model_validate(envelope.data)
-    except ValidationError:
+    except (ValidationError, ValueError, UnicodeDecodeError):
         raise Problem(400, "invalid_schema", "Invalid request fields") from None
 
 
@@ -71,7 +89,7 @@ def load_fixtures(path):
     return corpora
 
 
-def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES):
+def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backend=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
     ready = mode == "standalone" and os.getenv("KESTREL_CONTRACT_VERSION", VERSION) == VERSION
@@ -234,6 +252,9 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES):
             result = inferred_spec(result)
         return respond(request, data=result)
 
+    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+        from contracts.candidate_runtime import configure_candidate
+        configure_candidate(app, "discovery", candidate_backend)
     return app
 
 

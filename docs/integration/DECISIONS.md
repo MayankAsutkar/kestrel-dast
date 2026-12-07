@@ -1,5 +1,9 @@
 # Compatibility decisions and activation blockers
 
+Current owner requests and final operator evidence are consolidated in
+[FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md). D01-D07
+remain pending; Docker deny-all acceptance grants no dispatch or reviewer authority.
+
 ## Current integration addendum
 
 This register's table below describes the original baseline mismatches and
@@ -56,3 +60,22 @@ Root Compose initially showed unavailable published ports on internal-only netwo
 the separate TLS ingress was added from that observed failure, not as speculative scope.
 Its fixed proxy configuration follows the [NGINX proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html).
 Network design references [Docker bridge networking](https://docs.docker.com/engine/network/drivers/bridge/).
+
+## Final integration candidate update
+
+No D01–D07 decision has acquired recorded owner or independent safety approval.
+The final branch now checks that Controller's three peer bearer tokens are
+distinct, but provisioning, target/run scopes and credential lifecycle still
+need D01 ratification. Product now refuses incomplete findings pagination;
+D06 still needs connected TLS/browser and owner acceptance. Discovery rejects
+ambiguous JSON, but remains offline-only in integrated mode.
+
+For D05, Warden's existing `/v1/observe` output includes run, target, identity,
+endpoint and evidence references with aggregate audit refs. It has no trusted
+application revision in the request or result; the separate evidence record's
+revision derives from a target response header. A versioned producer contract
+must bind the independently reviewed run revision, resolved observation
+capability and policy provenance before Discovery accepts observations.
+Verification's new `review_v11.py` DTO only checks the proposed ownership
+shape; it grants no trust or verdict. Reject `http-observation.v1` as ownership
+proof. D02/D03/D04/D07 remain as stated above. All active gates stay closed.

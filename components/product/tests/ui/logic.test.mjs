@@ -3,10 +3,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  approvalState, countBy, describeHalt, edgeEvidence, explainError, formatConfidence, formatMinor,
+  approvalState, collectFindingPages, countBy, describeHalt, edgeEvidence, explainError, formatConfidence, formatMinor,
   formatTime, inventoryFields, isSafeId, isTerminal, localToUtcIso, measurementNote, mergeEvents,
   nextDelay, parseEnvelope, parseRefList, safeHref, show, stageTrail,
 } from '../../ui/js/logic.js';
+
+test('findings totals require complete bounded pagination', async () => {
+  assert.deepEqual(await collectFindingPages(async (cursor) => cursor
+    ? { items: ['second'], next_cursor: null }
+    : { items: ['first'], next_cursor: 'next' }), ['first', 'second']);
+  await assert.rejects(collectFindingPages(async () => ({ items: [], next_cursor: 'same' })),
+    { code: 'pagination_incomplete' });
+  await assert.rejects(collectFindingPages(async (cursor) => ({ items: [], next_cursor: cursor ? `${cursor}x` : 'x' }), 2),
+    { code: 'pagination_incomplete' });
+});
 
 test('missing values render as unknown, never zero or success', () => {
   assert.equal(show(null), 'unknown');

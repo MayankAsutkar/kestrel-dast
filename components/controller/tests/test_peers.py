@@ -229,7 +229,7 @@ def test_integrated_never_substitutes_fixture_and_restricts_routes():
             name: "http://127.0.0.1:1"
             for name in ("discovery", "verification", "warden")
         }
-        tokens = {name: "local-test" for name in urls}
+        tokens = {name: f"local-test-{name}" for name in urls}
         client = PeerClient("integrated", urls=urls, tokens=tokens, timeout=0.2)
         try:
             with pytest.raises(PeerError) as exc:
@@ -244,3 +244,24 @@ def test_integrated_never_substitutes_fixture_and_restricts_routes():
             await client.aclose()
 
     run(check())
+
+
+def test_integrated_rejects_reused_or_invalid_peer_credentials():
+    urls = {
+        name: "http://127.0.0.1:1" for name in ("discovery", "verification", "warden")
+    }
+    tokens = {name: f"local-test-{name}" for name in urls}
+    with pytest.raises(ValueError, match="distinct"):
+        PeerClient(
+            "integrated", urls=urls, tokens={**tokens, "warden": tokens["verification"]}
+        )
+    with pytest.raises(ValueError, match="invalid peer configuration"):
+        PeerClient("integrated", urls=urls, tokens={**tokens, "warden": []})
+    with pytest.raises(ValueError, match="invalid peer configuration"):
+        PeerClient("integrated", urls=urls, tokens={**tokens, "warden": ""})
+    with pytest.raises(ValueError, match="invalid peer configuration"):
+        PeerClient(
+            "integrated",
+            urls=urls,
+            tokens={**tokens, "warden": " " + tokens["verification"]},
+        )

@@ -1,0 +1,87 @@
+{
+  "observed_at": "2026-12-07T14:08:49.121185+00:00",
+  "mode": "actual_services_deny_all",
+  "target_operations": 0,
+  "independent_safety_review": "PENDING",
+  "compose_sha256": "fac0aa134ce90911416d898a1b421701a9c1fd4ab4bac0a8e6528f01eb774311",
+  "services": {
+    "controller": {
+      "service": "controller",
+      "http_status": 200,
+      "schema_version": "1.0",
+      "mode": "integrated",
+      "ready": false,
+      "error_code": null,
+      "uid": 10001,
+      "networks": [
+        "kestrel-v4-prem_product_api",
+        "kestrel-v4-prem_services"
+      ],
+      "image_id": "sha256:45b6a4a33152e90a5cf0f20da74561c133716e667bd97a02983b930c18eb9843",
+      "health": "starting"
+    },
+    "discovery": {
+      "service": "discovery",
+      "http_status": 503,
+      "schema_version": "1.0",
+      "mode": null,
+      "ready": false,
+      "error_code": "dependency_unavailable",
+      "uid": 1000,
+      "networks": [
+        "kestrel-v4-prem_services"
+      ],
+      "image_id": "sha256:4ed52c13a80c43779650cf0f39ac8742a7e7d0ea3148d84e0f4d67660455922a",
+      "health": "starting"
+    },
+    "product": {
+      "service": "product",
+      "http_status": 200,
+      "schema_version": "1.0",
+      "mode": "integrated",
+      "ready": false,
+      "error_code": null,
+      "uid": 10001,
+      "networks": [
+        "kestrel-v4-prem_product_api"
+      ],
+      "image_id": "sha256:2146bb687a2f7da8b7c50715d4f9b3a95a7947c10600c65f12d0330c5083b9d8",
+      "health": "starting"
+    },
+    "verification": {
+      "service": "verification",
+      "http_status": 200,
+      "schema_version": "1.0",
+      "mode": "integrated",
+      "ready": false,
+      "error_code": null,
+      "uid": 10001,
+      "networks": [
+        "kestrel-v4-prem_services"
+      ],
+      "image_id": "sha256:ffa859e6c4822e407e96fa6c92d28d2c8f19acec69eb384763f63e28a7154e78",
+      "health": "starting"
+    },
+    "warden": {
+      "service": "warden",
+      "http_status": 503,
+      "schema_version": "1.0",
+      "mode": "integrated",
+      "ready": false,
+      "error_code": null,
+      "uid": 10001,
+      "networks": [
+        "kestrel-v4-prem_services",
+        "kestrel-v4-prem_target_zone"
+      ],
+      "image_id": "sha256:6f6a3498d5ef59fb0d4f1df6c7818fd984f72b75a3b6509400a95ae9690ee7b8",
+      "health": "starting"
+    }
+  },
+  "ingress": {
+    "image_id": "sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3",
+    "user": "101:101",
+    "localhost_only": true
+  },
+  "result": "PASS_DENY_ALL_PREFLIGHT"
+}

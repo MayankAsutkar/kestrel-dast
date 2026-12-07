@@ -41,6 +41,26 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
 
+class CandidateReceipt(Strict):
+    receipt_id: Ref
+    run_id: Ref
+    plan_id: Ref
+    target_ref: Ref
+    state: Literal["in_flight", "completed", "failed", "cancelled", "interrupted"]
+    outcome: Literal[
+        "in_flight",
+        "uncertain",
+        "completed",
+        "failed",
+        "reconciled_no_effect_confirmed",
+        "reconciled_effect_confirmed",
+    ]
+    started_ms: NonNegative
+    ended_ms: NonNegative | None
+    reconciled_by: Ref | None
+    replay_blocked: bool
+
+
 class Envelope(Strict):
     schema_version: Literal["1.0"]
     request_id: Annotated[str, Field(min_length=1, max_length=128)]

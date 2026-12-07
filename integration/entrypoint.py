@@ -12,4 +12,10 @@ if not isinstance(settings, dict) or any(
 ):
     raise SystemExit("Invalid service configuration")
 os.environ.update(settings)
+if os.environ.get("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+    # Shared candidate package is an explicitly mounted, read-only source.
+    shared = "/candidate-shared"
+    if not Path(shared, "contracts", "candidate_runtime.py").is_file():
+        raise SystemExit("Candidate shared package is unavailable")
+    os.environ["PYTHONPATH"] = shared + os.pathsep + os.environ.get("PYTHONPATH", "")
 os.execvp(sys.argv[1], sys.argv[1:])

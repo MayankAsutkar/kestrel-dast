@@ -4,7 +4,7 @@ This branch runs the five actual component services in a **deny-all integration 
 
 ## Prerequisites and first start
 
-Use the repository root on `feature/integration-v1`, Python with the controller dependencies installed, Docker Engine and Compose. The checked local environment used Python 3.11.9 for V4 acceptance and Docker Engine 29.8.2 / Compose 5.6.0. The existing controller lock is in `components/controller/`.
+Use the repository root on the authorized integration branch (`integration/final` for the final candidate), Python with the controller dependencies installed, Docker Engine and Compose. The checked local environment used Python 3.11.9 for V4 acceptance and Docker Engine 29.8.2 / Compose 5.6.0. The existing controller lock is in `components/controller/`.
 
 ```powershell
 python integration/setup.py
@@ -66,3 +66,24 @@ docker compose up -d
 These commands affect only the `kestrel-v4-prem` Compose project and preserve named volumes and uncertain-operation records. Never use `docker system prune`, a global volume prune, or a cleanup command against another project. For a disposable **new** local preflight, stop the named project and inspect `docker compose config --volumes` and `docker compose ps -a` before considering a project-specific volume removal. Do not reset an existing run with uncertain Warden receipts or approvals; reconcile them first through an owner-reviewed protocol. No automatic destructive reset command is provided.
 
 Rollback of source uses the same project stop while retaining state. Do not restore a stale Controller database over newer operations or change an immutable limits reference in place. A later activation requires signed-off interface decisions, owner changes, independent containment tests on the final topology, and the joint G1–G10 run described in the V4 package. This branch makes none of those approvals.
+
+## Final branch deny-all rerun
+
+The previous operator preflight predates the Discovery merge and final branch
+corrections. From normal operator PowerShell, with existing credentials and
+volumes untouched, rebuild only changed services and capture a fresh result:
+
+```powershell
+Set-Location 'D:\TBO\Prem-Workspace-20261204-194823\Kestrel'
+docker compose -f compose.yaml config --quiet
+docker compose -f compose.yaml build controller discovery verification product
+docker compose -f compose.yaml up -d
+docker compose -f compose.yaml ps -a
+python integration/smoke.py --output .audit-tmp/operator-final-deny-all-runtime.json
+```
+
+The smoke output must report `PASS_DENY_ALL_PREFLIGHT` with all five services
+unready, no enrolled target and localhost-only ingress. A passing report
+establishes deny-all startup and its recorded checks, not independent network
+containment, ownership proof or authorization to dispatch. Preserve the
+timestamp, source commit and image IDs when returning evidence for review.

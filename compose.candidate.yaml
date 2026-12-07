@@ -1,0 +1,15 @@
+# Optional packaging only. Registration stays disabled unless operator-provisioned
+# runtime secrets explicitly select synthetic mode and signed fixture inputs.
+services:
+  discovery:
+    volumes:
+      - "./contracts:/candidate-shared/contracts:ro"
+  warden:
+    volumes:
+      - "./contracts:/candidate-shared/contracts:ro"
+  controller:
+    volumes:
+      - "./contracts:/candidate-shared/contracts:ro"
+  verification:
+    volumes:
+      - "./contracts:/candidate-shared/contracts:ro"

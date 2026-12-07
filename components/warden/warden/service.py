@@ -60,6 +60,26 @@ STATUS_HTTP = {
 }
 
 
+def observation_item(
+    req: ObserveRequest, route, cap: Capability, record: dict, measurement: dict, evidence_ref: str
+) -> dict:
+    """Exact V1 observe item; it does not attest a reviewed run revision."""
+    return {
+        "observation_id": f"obs-{uuid.uuid4().hex}",
+        "target_ref": req.target_ref,
+        "run_id": req.run_id,
+        "identity_ref": req.identity_ref,
+        "endpoint_ref": route.endpoint_ref,
+        "method": cap.method,
+        "route_template": route.route_template,
+        "field_names": measurement.get("allowlisted_fields_present", []),
+        "source": "traffic",
+        "observed_at": record.get("observed_at", iso(utcnow())),
+        "evidence_ref": evidence_ref,
+        "confidence": None,
+    }
+
+
 @dataclass
 class Settings:
     mode: str
@@ -612,22 +632,7 @@ class WardenService:
                 return Outcome(out.status, out.reason_code, evidence_refs, audit_refs), observations
             evidence_refs += out.evidence_refs
             rec, meas = self.evidence.get(out.evidence_refs[0]) or ({}, {})
-            observations.append(
-                {
-                    "observation_id": f"obs-{uuid.uuid4().hex}",
-                    "target_ref": req.target_ref,
-                    "run_id": req.run_id,
-                    "identity_ref": req.identity_ref,
-                    "endpoint_ref": route.endpoint_ref,
-                    "method": cap.method,
-                    "route_template": route.route_template,
-                    "field_names": meas.get("allowlisted_fields_present", []),
-                    "source": "traffic",
-                    "observed_at": rec.get("observed_at", iso(utcnow())),
-                    "evidence_ref": out.evidence_refs[0],
-                    "confidence": None,
-                }
-            )
+            observations.append(observation_item(req, route, cap, rec, meas, out.evidence_refs[0]))
         last = Outcome(
             "completed", "observation_recorded", evidence_refs, audit_refs, cacheable=True
         )

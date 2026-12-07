@@ -55,7 +55,7 @@ def _json(status: int, body: dict[str, Any]) -> JSONResponse:
     return JSONResponse(status_code=status, content=body, headers={"Cache-Control": "no-store"})
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, candidate_backend=None) -> FastAPI:
     svc = WardenService(settings or Settings.from_env())
     app = FastAPI(title="Kestrel Warden", version="0.1.0", docs_url=None, redoc_url=None)
     app.state.svc = svc
@@ -344,4 +344,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         p = principal_of(request)
         return _json(200, envelope_ok(rid(request), await svc.audit_verification(p, run_id)))
 
+    import os
+    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+        from contracts.candidate_runtime import configure_candidate
+        configure_candidate(app, "warden", candidate_backend)
     return app

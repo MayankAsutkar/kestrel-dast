@@ -161,7 +161,7 @@ def test_durable_replay_has_stable_header_and_envelope_correlation():
                 n: "http://127.0.0.1:1" for n in ("discovery", "verification", "warden")
             },
             tokens={
-                n: "synthetic-test-only"
+                n: f"synthetic-test-only-{n}"
                 for n in ("discovery", "verification", "warden")
             },
         )

@@ -15,21 +15,56 @@ EVIDENCE = ROOT / "components/controller/evidence"
 
 
 def source_manifest():
-    paths = []
-    for name in (
-        "components/controller/controller",
-        "components/controller/tests",
-        "contracts",
-        "integration",
-    ):
-        paths.extend(
-            p
-            for p in (ROOT / name).rglob("*")
-            if p.is_file()
-            and "__pycache__" not in p.parts
-            and p.suffix in {".py", ".json", ".conf"}
+    # Hash tracked working files from every imported component and deployment
+    # input. Generated evidence and private evaluator data are never manifested.
+    tracked = (
+        subprocess.check_output(
+            [
+                "git",
+                "ls-files",
+                "-z",
+                "--",
+                "components",
+                "contracts",
+                "integration",
+                "benchmarks",
+                ".github/workflows",
+                "compose*.yaml",
+            ],
+            cwd=ROOT,
         )
-    paths.append(ROOT / "compose.yaml")
+        .decode()
+        .split("\0")
+    )
+    excluded = {"evidence", "evaluator_private", "results", "__pycache__"}
+    suffixes = {
+        ".py",
+        ".json",
+        ".conf",
+        ".yaml",
+        ".yml",
+        ".js",
+        ".mjs",
+        ".html",
+        ".css",
+        ".toml",
+        ".lock",
+        ".txt",
+        ".sh",
+        ".sql",
+    }
+    paths = [
+        ROOT / name
+        for name in tracked
+        if name
+        and not excluded.intersection(Path(name).parts)
+        and (
+            (ROOT / name).suffix in suffixes
+            or Path(name).name.startswith("Dockerfile")
+            or Path(name).name == ".dockerignore"
+        )
+        and (ROOT / name).is_file()
+    ]
     return {
         p.relative_to(ROOT).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(paths)
@@ -72,7 +107,16 @@ def main():
         ],
         [sys.executable, "contracts/export.py", "--check"],
         [sys.executable, "-m", "pip", "check"],
-        ["docker", "compose", "config", "--quiet"],
+        [
+            "docker",
+            "compose",
+            "-f",
+            "compose.yaml",
+            "-f",
+            "compose.candidate.yaml",
+            "config",
+            "--quiet",
+        ],
     ]
     report = {
         "observed_at": datetime.now(UTC).isoformat(),
@@ -84,7 +128,14 @@ def main():
         ).strip(),
         "checks": [],
         "source_sha256": source_manifest(),
+        "compose_files": ["compose.yaml", "compose.candidate.yaml"],
+        "tool_versions": {},
     }
+    for package in ("pytest", "ruff", "jsonschema"):
+        try:
+            report["tool_versions"][package] = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            report["tool_versions"][package] = None
     failed = False
     for index, command in enumerate(checks):
         start = time.perf_counter()

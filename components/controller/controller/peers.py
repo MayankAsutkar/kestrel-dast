@@ -110,6 +110,18 @@ class PeerClient:
                 raise ValueError(
                     "all authenticated integrated peers must be configured"
                 )
+            # Reject reused credentials before constructing any clients. Distinct
+            # tokens are necessary but do not by themselves prove peer scope.
+            if any(
+                not isinstance(token, str)
+                or not token
+                or not token.isascii()
+                or any(ord(char) <= 32 or ord(char) == 127 for char in token)
+                for token in tokens.values()
+            ):
+                raise ValueError("invalid peer configuration")
+            if len(set(tokens.values())) != len(_ROUTES):
+                raise ValueError("integrated peer credentials must be distinct")
             for name in _ROUTES:
                 url = urlsplit(urls[name])
                 token = tokens[name]

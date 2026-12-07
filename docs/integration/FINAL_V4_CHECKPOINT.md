@@ -1,5 +1,82 @@
 # Final V4 audit checkpoint
 
+## CI acceptance correction after d427720
+
+Failed Actions run `47841503535` and its `local-core-evidence` artifact were
+retrieved with gh. Check 1 is Controller + integration pytest: its collection
+error was missing `jsonschema`, omitted by the workflow's Controller-only
+dependency install. Check 3 is Ruff formatting: the candidate registration
+block in `controller/api.py` needed formatting. Remote check 2 already passed.
+The later operator logs for local checks 2/3 instead say `No module named ruff`:
+they used global Python 3.14, not the project environment. No global packages
+were modified. Both project environments have pinned Ruff 0.17.6.
+
+CI now installs the existing candidate schema test dependency and pinned
+transitives along with the Controller lock. Push/PR coverage includes the final
+integration branch, all components, benchmark code and Compose overlays. Check 6
+explicitly validates root + candidate Compose. The source manifest covers
+tracked working source/config across all five components and deployment inputs,
+excluding generated evidence and evaluator-private data; a temporary-Git fixture
+regression verifies selection and changed-working-file hashing. Reports record
+pytest/Ruff/jsonschema versions and the selected Compose files.
+
+Reproduced missing-module and formatting failures using an isolated venv with
+only the workflow Controller lock and tracked d427720 source. Applied the reviewed
+patch to a separate detached worktree with no local packages or Playwright tree.
+Installed both pinned dependency files, generated fresh deny-all setup/TLS only
+there, and ran checks independently and through the full acceptance script.
+Full result: all six checks exit 0, PASS_LOCAL_GATES. Pytest: 152 passed,
+7 subtests passed, 1 existing browser-prerequisite skip, 1 non-blocking Starlette
+warning. Tools: pytest 9.2.0, Ruff 0.17.6, jsonschema 4.26.0. Manifest: 236 files;
+all component sources, workflow, locks and both Compose files were verified.
+
+Environment limitation: local Windows Python 3.11.9 matches the workflow's
+requested 3.11 minor version; the failed runner selected Ubuntu Python 3.11.18.
+A successful remote rerun has not yet been observed. No acceptance checks,
+assertions, dispatch gates or owner approvals were removed. Operator-regenerated
+root evidence logs/inventory remain untouched and are excluded from staging;
+clean-checkout logs, setup keys, venv and private artifacts stay in .audit-tmp.
+
+## Final operator evidence review - 2026-12-07
+
+Implementation checkout: `ecb4f4296d289658f5f9f0ee2da61fa6f450286a`;
+local HEAD and the existing remote-tracking integration/final ref matched.
+Operator associates the build/run with this checkout. The JSON does not record
+source SHA, dirty status or source labels, so it is not image-source attestation.
+Reviewed report: [operator-final-technical-deny-all.json](evidence/operator-final-technical-deny-all.json),
+observed 2026-12-07 14:08:49 UTC, PASS_DENY_ALL_PREFLIGHT. All five services
+report ready=false, non-root UIDs, expected network memberships and localhost
+only ingress. All backend Docker healthchecks were `starting` at capture.
+Operator confirms Engine 29.8.2 / Compose 5.6.0, combined root+candidate config
+validation, five successful image builds and six containers started/remained
+running. The focused network/browser/persistence rerun reports **3 passed,
+1 non-blocking Starlette warning in 16.72 s**. No builds/tests were repeated for
+this evidence update.
+
+Smoke's default `docker compose config` call has no explicit -f list; absent
+COMPOSE_FILE it hashes root only. Its recorded digest equals the historical
+root-only digest. Combined-overlay validation/build is operator-confirmed;
+the JSON does not attest the combined overlay hash or candidate mount state.
+`target_operations: 0` is a smoke constant, not independent traffic evidence.
+Raw SHA256: `7ffedb5ca96b17c8c1a64beb01c10361bc48472c37c3710dbd3c1cc7407bd561`.
+Committed blob SHA256 (Git newline normalization):
+`85da7edcca5061ae0ed174f93b2a190c464d6d1e40f6f8aac67ba20773151247`.
+
+Historical Nginx read-only errors are not a current reported failure. Current
+process/ingress checks pass; no fresh timestamped Nginx logs were supplied.
+The Starlette warning is a deprecation warning, not a test failure.
+
+**Completed:** local non-dispatching candidate, isolated configured services,
+actual Controller-backed Product mobile TLS view, persistent attestations and
+receipts, and operator-confirmed final Docker deny-all packaging checks.
+**Pending:** combined-overlay/source provenance attestation, D01-D07 ratification,
+genuine acquired corroboration, independent final containment and authorized
+active end-to-end acceptance. Dispatch and integrated approvals stay disabled.
+See [FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md) for exact
+owners/decisions, independent checklist, evidence scope and issue #5-#8 updates.
+Older sections below retain historical evidence and do not override this update.
+
+
 As of 2026-12-07, working branch `feature/integration-v1`, starting HEAD
 `492dfabb1425fb91eede864ff106c41ce5044f91`. Audit is **incomplete**; this is not
 an approval or release recommendation. Dispatch remains blocked by
@@ -224,3 +301,55 @@ Discovery: 11 passed. Integration: 55 passed before a final Verification DTO
 assertion; the four focused Discovery tests passed afterward. Contract export
 drift, lint and formatting checks passed. The fixture graph has no reviewed
 capability references, so DTO decoding is not an integrated plan approval.
+
+## Final integration branch checkpoint
+
+Started from clean tracked tree at `71f788d57f659f9bf75efa128f556019f25ffc7f`
+on `integration/final`; fetched remote references without changing team branches.
+All five owner deliveries remain in HEAD. GitHub issues #5–#8 were re-read and
+remain open. The complete original VoyageHack/V3/V4 source text is unavailable
+in this checkout; existing hash and requirement register remain the reference.
+
+New reviewed corrections: Controller refuses shared or malformed peer tokens;
+Discovery rejects duplicate/non-finite/malformed V1 JSON; Product refuses
+partial findings pagination in reports and UI. Verification gained offline-only
+strict Option B review DTOs, not a runtime evidence validator. A current Warden
+observation cannot attest a reviewed application revision: the evidence record
+uses an untrusted target header and `/v1/observe` has no trusted run revision.
+Do not use its observation as a verified finding or enable integrated Discovery.
+
+Local tests after these changes: Controller 77 passed plus 7 subtests;
+Verification 152 passed; Product 127 Python, 21 Node UI, four fixture Edge
+browser; Warden 95 passed with two Linux namespace skips; integration plus
+Discovery 70 passed; benchmark 4 passed when its
+required private temp directory was used. A first combined Warden/benchmark
+attempt failed only because benchmark temp was inside `.audit-tmp` rather than
+`benchmarks/evaluator_private`; the test and data-isolation rule were not
+weakened. Warden's separate suite exited 0; 97 tests were collected.
+Ruff lint passed; the merged Discovery API already fails whole-file Ruff
+format due existing formatting, so that file was not wholesale reformatted.
+
+The Docker named pipe is inaccessible from this process. No post-Discovery,
+post-correction five-service preflight or combined TLS browser run is claimed.
+The earlier operator `PASS_DENY_ALL_PREFLIGHT` predates these changes and is
+not independent containment. Leave dispatch and integrated approvals disabled.
+Never stage `.audit-tmp/` or `benchmarks/evaluator_private/`.
+
+## Inactive functional candidate continuation
+
+See [CANDIDATE_IMPLEMENTATION_CHECKPOINT.md](CANDIDATE_IMPLEMENTATION_CHECKPOINT.md) for implemented interfaces, evidence and exact unfinished work. Local commits 28699b0 and e3a78c5 preserve the candidate handoffs and Verification validator. Combined integration/Discovery/Verification: 227 passed. Warden: 95 passed, two Linux skips. Final focused handoff rerun: four passed. Operator deny-all preflight passed at a54116f; candidate code remains inactive and has no deployment acceptance.
+
+
+## Final local non-dispatching technical acceptance
+
+Implementation commits a16c75a, 39fb3bb and 65e7639 complete the configured
+four-service loopback handoff, Controller attestation/receipt persistence,
+Product candidate HTTP/UI projections, and signed-config lifecycle checks.
+See RELEASE_ACCEPTANCE.md for the current evidence and operator commands.
+Affected integration/Discovery/Verification: 239 passed; Product Python 127
+passed; UI 21 passed. Final focused tests: three passed, including mobile Edge
+with actual Product over local TLS. No target execute/gateway calls occurred.
+Final Docker images remain unverified; operator preflight at a54116f is historical.
+D01-D07, genuine corroboration acquisition and independent containment remain
+pending. Dispatch and integrated approvals remain disabled. No keys, private
+configuration or temporary evaluator files were committed.
