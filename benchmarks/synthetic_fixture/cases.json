@@ -162,6 +162,14 @@
           "readback_access": true,
           "stale_primary": true,
           "result_summary": "Pre-plan cached observation"
+        },
+        {
+          "case_id": "v4-synth-13-unsupported-http-obs",
+          "resource_ref": "res-private-sensitive",
+          "observed_access": true,
+          "readback_access": true,
+          "override_schema_ref": "http-observation.v1",
+          "result_summary": "status=200 bytes=128 fields=id outcome=pass"
         }
       ]
     }

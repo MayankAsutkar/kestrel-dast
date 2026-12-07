@@ -1,72 +1,72 @@
 {
-  "label": "v4-final",
-  "timestamp_utc": "2026-12-07T03:55:33.045033Z",
+  "label": "v4-issue6",
+  "timestamp_utc": "2026-12-07T07:15:31.725146Z",
   "python": "3.13.15",
   "performance": {
     "plan_scaling": {
       "10": {
         "trials": 15,
-        "p50_ms": 6.027,
-        "p95_ms": 8.345,
-        "mean_ms": 6.474,
-        "ops_per_sec": 154.5
+        "p50_ms": 5.836,
+        "p95_ms": 6.396,
+        "mean_ms": 5.908,
+        "ops_per_sec": 169.3
       },
       "50": {
         "trials": 15,
-        "p50_ms": 14.835,
-        "p95_ms": 17.148,
-        "mean_ms": 14.762,
-        "ops_per_sec": 67.7
+        "p50_ms": 12.453,
+        "p95_ms": 13.963,
+        "mean_ms": 12.671,
+        "ops_per_sec": 78.9
       },
       "100": {
         "trials": 15,
-        "p50_ms": 15.22,
-        "p95_ms": 16.407,
-        "mean_ms": 15.428,
-        "ops_per_sec": 64.8
+        "p50_ms": 15.105,
+        "p95_ms": 16.146,
+        "mean_ms": 15.319,
+        "ops_per_sec": 65.3
       },
       "128": {
         "trials": 15,
-        "p50_ms": 18.738,
-        "p95_ms": 28.459,
-        "mean_ms": 20.743,
-        "ops_per_sec": 48.2
+        "p50_ms": 16.41,
+        "p95_ms": 16.874,
+        "mean_ms": 16.282,
+        "ops_per_sec": 61.4
       }
     },
     "db_store_20_plans": {
       "trials": 20,
-      "p50_ms": 5.46,
-      "p95_ms": 7.27,
-      "mean_ms": 5.548,
-      "ops_per_sec": 180.3
+      "p50_ms": 4.985,
+      "p95_ms": 5.983,
+      "mean_ms": 5.179,
+      "ops_per_sec": 193.1
     },
     "db_fetch_20_evidence": {
       "trials": 20,
-      "p50_ms": 3.673,
-      "p95_ms": 4.322,
-      "mean_ms": 3.721,
-      "ops_per_sec": 268.8
+      "p50_ms": 3.487,
+      "p95_ms": 5.03,
+      "mean_ms": 3.737,
+      "ops_per_sec": 267.6
     },
     "verify_plus_triage": {
       "trials": 20,
-      "p50_ms": 4.079,
-      "p95_ms": 4.856,
-      "mean_ms": 4.127,
-      "ops_per_sec": 242.3
+      "p50_ms": 3.792,
+      "p95_ms": 4.425,
+      "mean_ms": 3.961,
+      "ops_per_sec": 252.5
     },
     "retest_plan_plus_result": {
       "trials": 20,
-      "p50_ms": 18.26,
-      "p95_ms": 21.992,
-      "mean_ms": 18.685,
-      "ops_per_sec": 53.5
+      "p50_ms": 16.824,
+      "p95_ms": 19.834,
+      "mean_ms": 17.387,
+      "ops_per_sec": 57.5
     },
     "deduplication": {
       "observations": 50,
       "unique_findings": 10,
       "reduction_ratio": 5.0
     },
-    "peak_memory_kib": 1007.6,
+    "peak_memory_kib": 1006.7,
     "llm_calls": 0,
     "external_api_cost_minor_inr": 0
   },

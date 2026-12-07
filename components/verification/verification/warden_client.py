@@ -7,7 +7,7 @@ from urllib.parse import urlparse
 import httpx
 from pydantic import TypeAdapter, ValidationError
 
-from .contracts import Capabilities, Envelope, Health, Ref
+from .contracts import Capabilities, Envelope, EvidenceRecord, Health, Ref
 from .core import CAPABILITY, SCHEMA, FixtureEvidence
 from .repository import UnknownEvidenceSchema
 
@@ -220,24 +220,30 @@ def _parse_evidence_item(
     allow_fixture_source: bool,
 ) -> FixtureEvidence:
     data = envelope.data
-    if isinstance(data, dict):
-        # Warden emits plural `measurements` (`schema_id`); fixtures emit `measurement` (`schema_ref`).
-        # Fail closed on unrecognized or unreviewed schemas before model coercion.
-        if "measurements" in data:
-            measurements = data.get("measurements")
-            schema_id = (
-                measurements.get("schema_id") or measurements.get("schema_ref")
-                if isinstance(measurements, dict)
-                else None
-            )
-            if schema_id not in allowed_schemas:
-                raise UnknownEvidenceSchema()
-        elif isinstance(data.get("measurement"), dict):
-            schema_ref = data["measurement"].get("schema_ref") or data[
-                "measurement"
-            ].get("schema_id")
-            if schema_ref not in allowed_schemas:
-                raise UnknownEvidenceSchema()
+    if not isinstance(data, dict):
+        raise ConnectionError("Warden returned invalid evidence payload.")
+    try:
+        EvidenceRecord.model_validate(data.get("record"))
+    except ValidationError as exc:
+        raise ConnectionError("Warden returned invalid evidence payload.") from exc
+    # Warden 567bad9+ emits singular `measurement` (`schema_ref`); legacy emitted `measurements` (`schema_id`).
+    # Always fail closed on unreviewed schemas (such as `http-observation.v1`) without coercion.
+    if "measurements" in data:
+        measurements = data.get("measurements")
+        schema_id = (
+            measurements.get("schema_id") or measurements.get("schema_ref")
+            if isinstance(measurements, dict)
+            else None
+        )
+        if schema_id not in allowed_schemas:
+            raise UnknownEvidenceSchema()
+    if "measurement" in data:
+        measurement = data.get("measurement")
+        if not isinstance(measurement, dict):
+            raise ConnectionError("Warden returned invalid evidence payload.")
+        schema_ref = measurement.get("schema_ref") or measurement.get("schema_id")
+        if schema_ref not in allowed_schemas:
+            raise UnknownEvidenceSchema()
     try:
         item = FixtureEvidence.model_validate(data)
     except ValidationError as exc:
