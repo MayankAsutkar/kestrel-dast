@@ -176,6 +176,55 @@ async def test_reviewer_identity_comes_from_the_relayed_credential_not_a_claim(t
 
 
 # ------------------------------------------------------- D04 uncertain receipts
+@pytest.mark.anyio
+async def test_transport_failure_is_uncertain_and_blocks_replay_after_restart(
+    env_vuln, monkeypatch
+):
+    import httpx
+
+    run = "run-transport-uncertain"
+    p = plan(plan_id="plan-transport-uncertain")
+    calls = []
+
+    class FailedStream:
+        async def __aenter__(self):
+            calls.append("request_started")
+            raise httpx.ReadError("connection lost after request")
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class FailedClient:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+        def stream(self, *_args, **_kwargs):
+            return FailedStream()
+
+    async with env_vuln.client("ctl") as ctl:
+        with monkeypatch.context() as patch:
+            patch.setattr("warden.gateway.httpx.AsyncClient", FailedClient)
+            failed = await ctl.post("/v1/execute", headers=idem(), json=req(run, p))
+        assert failed.status_code == 502 and "transport_error" in failed.text
+        receipts = (await ctl.get(f"/v1/runs/{run}/receipts")).json()["data"]["items"]
+        assert len(receipts) == 1
+        assert receipts[0]["outcome"] == "uncertain" and receipts[0]["replay_blocked"] is True
+    env_vuln.restart()
+    async with env_vuln.client("ctl") as ctl:
+        retry = await ctl.post("/v1/execute", headers=idem(), json=req(run, p))
+        assert retry.status_code == 403 and "uncertain_prior_outcome" in retry.text
+        assert (await ctl.get(f"/v1/runs/{run}/receipts")).json()["data"]["items"][0][
+            "replay_blocked"
+        ] is True
+    assert calls == ["request_started"]
+
+
 async def _cancel_in_flight(env, run, p):
     async with env.client("ctl") as ctl, env.client("operator-1") as op:
         t = asyncio.create_task(ctl.post("/v1/execute", headers=idem(), json=req(run, p)))
