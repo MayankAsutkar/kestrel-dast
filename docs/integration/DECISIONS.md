@@ -1,8 +1,9 @@
 # Compatibility decisions and activation blockers
 
 Current owner requests and final operator evidence are consolidated in
-[FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md). D01-D07
-remain pending; Docker deny-all acceptance grants no dispatch or reviewer authority.
+[FINAL_OWNER_REVIEW_PACKET.md](FINAL_OWNER_REVIEW_PACKET.md), with Yasharth's `Y1`–`Y6` engineering closure notes in
+[YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md) and Mayank's runtime notes in [MAYANK_COMPLETION_SUMMARY.md](MAYANK_COMPLETION_SUMMARY.md). D01-D07
+remain pending (`PENDING_OWNER_REVIEW` / `PENDING_INDEPENDENT_REVIEW`); Docker deny-all acceptance and offline tests grant no dispatch or reviewer authority.
 
 ## Current integration addendum
 

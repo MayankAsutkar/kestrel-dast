@@ -6,8 +6,10 @@ deployment starts the actual services in deny-all mode. No lab target or paid pr
 is configured, and unavailable services never fall back to fixtures.
 
 See [the integration runbook](docs/integration/RUNBOOK.md),
-[decision register](docs/integration/DECISIONS.md), and
-[Prem's handoff](docs/integration/HANDOFF.md) for current evidence and limitations.
+[decision register](docs/integration/DECISIONS.md),
+[Yasharth's engineering completion report](docs/integration/YASHARTH_COMPLETION.md),
+[Mayank's completion summary](docs/integration/MAYANK_COMPLETION_SUMMARY.md), and
+[Prem's handoff](docs/integration/HANDOFF.md) for current evidence, CI workflows, and remaining release blockers (`RELEASE_BLOCKED`).
 The controller has independently tested durable orchestration, bounded peer transport,
 authenticated control APIs, a conservative budget ledger and a fixture-only model gateway.
 
