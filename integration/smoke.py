@@ -94,6 +94,47 @@ def mounted_content(container):
     return result
 
 
+def image_content(service, container):
+    """Compare Dockerfile COPY inputs with files in the read-only application root."""
+    copied = {
+        "controller": ("controller/", "scripts/demo.py", "requirements.lock"),
+        "discovery": ("discovery/", "fixtures/", "requirements.lock"),
+        "verification": (
+            "verification/",
+            "policies/",
+            "requirements.lock",
+            "pyproject.toml",
+        ),
+        "warden": ("warden/", "lab/", "requirements.lock", "pyproject.toml"),
+        "product": (
+            "server/",
+            "ui/",
+            "fixtures/",
+            "benchmarks/__init__.py",
+            "benchmarks/scoring/",
+            "benchmarks/runner/",
+            "requirements.lock",
+        ),
+    }
+    prefix = f"components/{service}/"
+    manifest = {
+        name.removeprefix(prefix): value
+        for name, value in source_manifest().items()
+        if name.startswith(prefix)
+        and name.removeprefix(prefix).startswith(copied[service])
+    }
+    assert manifest, "missing image source inputs"
+    paths = ["/app/" + name for name in manifest]
+    actual = command("docker", "exec", container["Id"], "sha256sum", *paths)
+    observed = [line.split()[0] for line in actual.splitlines()]
+    assert observed == list(manifest.values()), "image source content mismatch"
+    return {
+        "files": manifest,
+        "image_id": container["Image"],
+        "method": "tracked COPY input bytes compared with read-only /app files; build process and dependency installation unattested",
+    }
+
+
 def health_settled(status):
     return status in (None, "healthy", "unhealthy")
 
@@ -175,6 +216,7 @@ def main():
             ),
             "mounts": mount_summary(container),
             "mounted_content": mounted_content(container),
+            "image_content": image_content(service, container),
         }
     for name in config["networks"]:
         network = json.loads(

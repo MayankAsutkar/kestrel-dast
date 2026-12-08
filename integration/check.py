@@ -145,9 +145,23 @@ def main():
     failed = False
     for index, command in enumerate(checks):
         start = time.perf_counter()
-        result = subprocess.run(
-            command, cwd=ROOT, text=True, capture_output=True, timeout=180, check=False
-        )
+        try:
+            result = subprocess.run(
+                command,
+                cwd=ROOT,
+                text=True,
+                capture_output=True,
+                timeout=180,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            result = subprocess.CompletedProcess(
+                command,
+                124,
+                (error.stdout or b"").decode(errors="replace"),
+                (error.stderr or b"").decode(errors="replace")
+                + "\nAcceptance command timed out after 180 seconds.\n",
+            )
         log = evidence / f"v4-check-{index + 1}.txt"
         log.write_text(result.stdout + result.stderr, encoding="utf-8")
         record = {

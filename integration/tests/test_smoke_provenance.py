@@ -125,3 +125,31 @@ def test_mounted_content_excludes_secrets_and_detects_runtime_changes(
     monkeypatch.setattr(smoke, "command", lambda *args: "0" * 64 + "  file")
     with pytest.raises(AssertionError, match="mounted content mismatch"):
         smoke.mounted_content(container)
+
+
+def test_image_content_binds_copy_inputs_and_rejects_mismatch(monkeypatch):
+    import pytest
+
+    manifest = {
+        "components/controller/controller/api.py": "a" * 64,
+        "components/controller/requirements.lock": "b" * 64,
+        "components/controller/tests/private-test.py": "c" * 64,
+    }
+    monkeypatch.setattr(smoke, "source_manifest", lambda: manifest)
+    monkeypatch.setattr(
+        smoke,
+        "command",
+        lambda *args: (
+            "a" * 64
+            + "  /app/controller/api.py\n"
+            + "b" * 64
+            + "  /app/requirements.lock"
+        ),
+    )
+    container = {"Id": "cid", "Image": "sha256:fixture"}
+    result = smoke.image_content("controller", container)
+    assert set(result["files"]) == {"controller/api.py", "requirements.lock"}
+    assert result["image_id"] == container["Image"]
+    monkeypatch.setattr(smoke, "command", lambda *args: "d" * 64 + "  changed")
+    with pytest.raises(AssertionError, match="image source content mismatch"):
+        smoke.image_content("controller", container)
