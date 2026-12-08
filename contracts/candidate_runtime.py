@@ -68,39 +68,6 @@ def configure_candidate(app, service, backend=None):
     generation = document.get("generation", 1)
     if type(generation) is not int or generation < 1:
         raise ValueError("invalid configuration generation")
-    with sqlite3.connect(document["state_path"] + ".configuration") as db:
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS configuration (generation INTEGER PRIMARY KEY, digest TEXT NOT NULL)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS reviewed_contexts (run_id TEXT PRIMARY KEY, body TEXT NOT NULL)"
-        )
-        db.execute("BEGIN IMMEDIATE")
-        fingerprint = hashlib.sha256(canonical(document)).hexdigest()
-        previous = db.execute(
-            "SELECT generation,digest FROM configuration ORDER BY generation DESC LIMIT 1"
-        ).fetchone()
-        if previous and (
-            generation < previous[0]
-            or generation == previous[0]
-            and fingerprint != previous[1]
-        ):
-            raise ValueError("candidate configuration rollback or mutation")
-        for context in contexts:
-            encoded_context = canonical(context.model_dump()).decode()
-            prior_context = db.execute(
-                "SELECT body FROM reviewed_contexts WHERE run_id=?", (context.run_id,)
-            ).fetchone()
-            if prior_context and prior_context[0] != encoded_context:
-                raise ValueError("candidate reviewed run context is immutable")
-            db.execute(
-                "INSERT OR IGNORE INTO reviewed_contexts VALUES (?,?)",
-                (context.run_id, encoded_context),
-            )
-        db.execute(
-            "INSERT OR IGNORE INTO configuration VALUES (?,?)",
-            (generation, fingerprint),
-        )
     batches = (
         {
             run: ReviewedObservationBatch.model_validate(batch)
@@ -223,6 +190,39 @@ def configure_candidate(app, service, backend=None):
     else:
         raise ValueError(
             "candidate runtime registration is not implemented for this service"
+        )
+    with sqlite3.connect(document["state_path"] + ".configuration") as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS configuration (generation INTEGER PRIMARY KEY, digest TEXT NOT NULL)"
+        )
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS reviewed_contexts (run_id TEXT PRIMARY KEY, body TEXT NOT NULL)"
+        )
+        db.execute("BEGIN IMMEDIATE")
+        fingerprint = hashlib.sha256(canonical(document)).hexdigest()
+        previous = db.execute(
+            "SELECT generation,digest FROM configuration ORDER BY generation DESC LIMIT 1"
+        ).fetchone()
+        if previous and (
+            generation < previous[0]
+            or generation == previous[0]
+            and fingerprint != previous[1]
+        ):
+            raise ValueError("candidate configuration rollback or mutation")
+        for context in contexts:
+            encoded_context = canonical(context.model_dump()).decode()
+            prior_context = db.execute(
+                "SELECT body FROM reviewed_contexts WHERE run_id=?", (context.run_id,)
+            ).fetchone()
+            if prior_context and prior_context[0] != encoded_context:
+                raise ValueError("candidate reviewed run context is immutable")
+            db.execute(
+                "INSERT OR IGNORE INTO reviewed_contexts VALUES (?,?)",
+                (context.run_id, encoded_context),
+            )
+        db.execute(
+            "INSERT OR IGNORE INTO configuration VALUES (?,?)",
+            (generation, fingerprint),
         )
     register_candidate(app, backend)
     if service == "controller":
