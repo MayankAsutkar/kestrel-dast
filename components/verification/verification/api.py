@@ -346,7 +346,9 @@ def create_app(
                 rid, "unauthenticated", "Service authentication required.", 401
             )
         request.state.caller = caller
-        if request.url.path == "/candidate/v1.1/refresh" and hasattr(app.state, "candidate_backend"):
+        if request.url.path == "/candidate/v1.1/refresh" and hasattr(
+            app.state, "candidate_backend"
+        ):
             # Explicit synthetic registration owns its strict V1.1 envelope and
             # scoped credentials. V1 readiness and evidence gates still apply
             # to every V1 operation; this route cannot produce a finding.
@@ -690,8 +692,12 @@ def create_app(
             )
         return success(request.state.rid, head.finding.model_dump())
 
-    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+    if (
+        candidate_backend is not None
+        or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic"
+    ):
         from contracts.candidate_runtime import configure_candidate
+
         configure_candidate(app, "verification", candidate_backend)
     return app
 
