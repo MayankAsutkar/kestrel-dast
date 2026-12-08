@@ -83,3 +83,45 @@ def test_wait_settled_times_out_without_hanging(monkeypatch):
         "cid", 5, sleep=lambda s: None, now=iter(range(0, 100, 3)).__next__
     )
     assert out["State"]["Health"]["Status"] == "starting"
+
+
+def test_mounted_content_excludes_secrets_and_detects_runtime_changes(
+    tmp_path, monkeypatch
+):
+    import pytest
+
+    public = tmp_path / "nginx.conf"
+    public.write_bytes(b"public configuration\n")
+    secret = tmp_path / "private"
+    secret.write_bytes(b"never include")
+    container = {
+        "Id": "container",
+        "Mounts": [
+            {
+                "Destination": "/etc/nginx/nginx.conf",
+                "Source": str(public),
+                "Type": "bind",
+                "RW": False,
+            },
+            {
+                "Destination": "/run/secrets/runtime",
+                "Source": str(secret),
+                "Type": "bind",
+                "RW": False,
+            },
+        ],
+    }
+    calls = []
+
+    def read(*args):
+        calls.append(args)
+        return hashlib.sha256(public.read_bytes()).hexdigest() + "  file"
+
+    monkeypatch.setattr(smoke, "command", read)
+    report = smoke.mounted_content(container)
+    assert set(report) == {"/etc/nginx/nginx.conf"}
+    assert len(calls) == 1
+    assert "never include" not in json.dumps(report)
+    monkeypatch.setattr(smoke, "command", lambda *args: "0" * 64 + "  file")
+    with pytest.raises(AssertionError, match="mounted content mismatch"):
+        smoke.mounted_content(container)

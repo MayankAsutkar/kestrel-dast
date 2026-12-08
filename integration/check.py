@@ -1,5 +1,6 @@
 """Run local owned acceptance gates and preserve exact command results."""
 
+import argparse
 import hashlib
 import importlib.metadata
 import json
@@ -72,6 +73,11 @@ def source_manifest():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--output-dir", type=Path, default=EVIDENCE)
+    args = parser.parse_args()
+    evidence = args.output_dir.resolve()
+    evidence.mkdir(parents=True, exist_ok=True)
     checks = [
         [
             sys.executable,
@@ -142,19 +148,19 @@ def main():
         result = subprocess.run(
             command, cwd=ROOT, text=True, capture_output=True, timeout=180, check=False
         )
-        log = EVIDENCE / f"v4-check-{index + 1}.txt"
+        log = evidence / f"v4-check-{index + 1}.txt"
         log.write_text(result.stdout + result.stderr, encoding="utf-8")
         record = {
             "command": command,
             "exit_code": result.returncode,
             "duration_seconds": round(time.perf_counter() - start, 3),
-            "log": log.relative_to(ROOT).as_posix(),
+            "log": str(log),
         }
         report["checks"].append(record)
         print(f"check {index + 1}: exit={result.returncode}", flush=True)
         failed = failed or result.returncode != 0
     report["result"] = "FAIL" if failed else "PASS_LOCAL_GATES"
-    (EVIDENCE / "v4-local-acceptance.json").write_text(
+    (evidence / "v4-local-acceptance.json").write_text(
         json.dumps(report, indent=2) + "\n", encoding="utf-8"
     )
     dependencies = sorted(
@@ -169,7 +175,7 @@ def main():
         ],
         key=lambda item: item["name"].lower(),
     )
-    (EVIDENCE / "v4-dependency-inventory.json").write_text(
+    (evidence / "v4-dependency-inventory.json").write_text(
         json.dumps(
             {
                 "source": "installed distribution metadata; not independent license/security review",

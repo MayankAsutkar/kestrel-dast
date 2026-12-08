@@ -11,6 +11,11 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+try:
+    from integration.check import source_manifest
+except ModuleNotFoundError:
+    from check import source_manifest
+
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = {"controller", "discovery", "verification", "warden", "product"}
 
@@ -59,6 +64,36 @@ def mount_summary(container):
     )
 
 
+def mounted_content(container):
+    """Hash only reviewed public code/config mounts, excluding private secrets."""
+    allowed = {"/integration", "/candidate-shared/contracts", "/etc/nginx/nginx.conf"}
+    result = {}
+    for mount in container.get("Mounts", []):
+        destination = mount["Destination"]
+        if destination not in allowed:
+            continue
+        assert mount["Type"] == "bind" and mount["RW"] is False
+        source = Path(mount["Source"])
+        paths = sorted(source.rglob("*")) if source.is_dir() else [source]
+        manifest = {}
+        for path in paths:
+            if not path.is_file() or "__pycache__" in path.parts:
+                continue
+            relative = path.relative_to(source).as_posix() if source.is_dir() else "."
+            mounted = destination + "/" + relative if source.is_dir() else destination
+            expected = hashlib.sha256(path.read_bytes()).hexdigest()
+            actual = command("docker", "exec", container["Id"], "sha256sum", mounted)
+            assert actual.split()[0] == expected, "mounted content mismatch"
+            manifest[relative] = expected
+        result[destination] = {
+            "files": manifest,
+            "sha256": hashlib.sha256(
+                json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+            ).hexdigest(),
+        }
+    return result
+
+
 def health_settled(status):
     return status in (None, "healthy", "unhealthy")
 
@@ -98,6 +133,8 @@ def main():
         "compose_files": {name: file_sha256(ROOT / name) for name in files},
         "compose_sha256": hashlib.sha256(raw_config.encode()).hexdigest(),
         "source": source_provenance(),
+        "source_sha256": source_manifest(),
+        "image_source_association": "UNVERIFIED: runtime image IDs and checkout hashes are observations, not build attestations",
         "services": {},
     }
     for service in sorted(SERVICES):
@@ -137,6 +174,7 @@ def main():
                 container["State"].get("Health", {}).get("Status")
             ),
             "mounts": mount_summary(container),
+            "mounted_content": mounted_content(container),
         }
     for name in config["networks"]:
         network = json.loads(
@@ -158,6 +196,8 @@ def main():
         "image_id": ingress["Image"],
         "user": "101:101",
         "localhost_only": True,
+        "mounts": mount_summary(ingress),
+        "mounted_content": mounted_content(ingress),
     }
     report["result"] = "PASS_DENY_ALL_PREFLIGHT"
     args.output.parent.mkdir(parents=True, exist_ok=True)
