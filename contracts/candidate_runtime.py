@@ -143,6 +143,12 @@ def configure_candidate(app, service, backend=None):
         if not isinstance(source, dict) or set(source) != {"origin", "token"}:
             raise ValueError("fixed Discovery service required")
         peer = NetworkCandidateClient(source["origin"], source["token"])
+        vpeer = None
+        if "verification_service" in document:
+            vsource = document["verification_service"]
+            if not isinstance(vsource, dict) or set(vsource) != {"origin", "token"}:
+                raise ValueError("invalid Verification service configuration")
+            vpeer = NetworkCandidateClient(vsource["origin"], vsource["token"])
         state = CandidateController(document["state_path"], None, "")
 
         class ControllerBackend:
@@ -167,7 +173,14 @@ def configure_candidate(app, service, backend=None):
                 graph = await state.refresh_via_transport(
                     peer, run_id=run_id, target_ref=target_ref
                 )
-                return graph.model_dump()
+                payload = graph.model_dump()
+                if vpeer is not None:
+                    payload[
+                        "verification"
+                    ] = await state.refresh_verification_via_transport(
+                        vpeer, run_id=run_id, target_ref=target_ref
+                    )
+                return payload
 
         backend = ControllerBackend()
     elif service == "verification":

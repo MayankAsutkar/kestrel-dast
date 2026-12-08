@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import {
   approvalState, collectFindingPages, countBy, describeHalt, edgeEvidence, explainError, formatConfidence, formatMinor,
   formatTime, inventoryFields, isSafeId, isTerminal, localToUtcIso, measurementNote, mergeEvents,
-  nextDelay, parseEnvelope, parseRefList, safeHref, show, stageTrail,
+  nextDelay, parseEnvelope, parseRefList, safeHref, show, stageTrail, statusClass,
 } from '../../ui/js/logic.js';
 
 test('findings totals require complete bounded pagination', async () => {
@@ -169,4 +169,13 @@ test('stage track shows only reported stages and never invents upcoming ones', (
     [{ stage: 'EXECUTE', current: true, status: 'unknown', live: true }]);
   // nothing reported, nothing shown; malformed events ignored
   assert.deepEqual(stageTrail([null, { stage: '' }, { stage: 7 }], null), []);
+});
+
+test('candidate and verification status badges map cleanly without error', () => {
+  assert.equal(statusClass('review_required'), 'b-high');
+  assert.equal(statusClass('not_observed'), 'b-ok');
+  assert.equal(statusClass('unsupported'), 'b-muted');
+  assert.equal(statusClass('eligible_for_review'), 'b-info');
+  assert.equal(statusClass('synthetic_candidate'), 'b-fixture');
+  assert.equal(statusClass('actual_lab'), 'b-info');
 });

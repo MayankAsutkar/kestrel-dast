@@ -32,6 +32,7 @@ from server.schemas import (
     ApprovalDecisionRequest,
     ApprovalSummary,
     AuditPage,
+    CandidateEvidence,
     CandidateReceipt,
     Capabilities,
     Finding,
@@ -476,10 +477,14 @@ def create_app(
             raise UpstreamError(502, "invalid_upstream", "Invalid candidate inventory")
         if inventory["status"] == "available":
             inventory["data"] = validated(GraphSnapshot, inventory["data"])
+        evidence = validated(CandidateEvidence, value["evidence"])
+        if evidence["status"] == "unavailable":
+            value["evidence"] = {"status": "unavailable"}
+        else:
+            value["evidence"] = reports.Sanitizer().deep(evidence)
         page = value["receipts"]
         if (
-            value["evidence"] != {"status": "unavailable"}
-            or not isinstance(page, dict)
+            not isinstance(page, dict)
             or set(page) != {"items", "next_cursor"}
             or not isinstance(page["items"], list)
             or len(page["items"]) > 100

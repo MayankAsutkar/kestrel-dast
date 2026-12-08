@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Generic, Literal, TypeVar
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 T = TypeVar("T")
 
@@ -296,3 +296,113 @@ class ApprovalDecisionRequest(Strict):
     decision: Literal["approve", "deny"]
     plan_digest: Digest
     reason_code: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class CandidateKbisInputs(Strict):
+    impact_weight: float
+    exposure_factor: float
+    business_factor: float
+
+
+class CandidateKbis(Strict):
+    methodology: ShortText
+    supplemental_score: float
+    inputs: CandidateKbisInputs
+    disclaimer: BoundedText
+
+
+class CandidateControls(Strict):
+    positive_control_passed: bool
+    negative_control_passed: bool
+    authentication_valid: bool
+    observation_complete: bool
+    primary_source_ref: Ref
+    readback_source_ref: Ref
+
+
+class CandidateProofExplanation(Strict):
+    summary: BoundedText
+    controls_and_corroboration: CandidateControls
+    reviewed_relationship: Literal["private", "shared", "delegated"]
+    supplemental_kbis: CandidateKbis | None = None
+
+
+class CandidateProvenance(Strict):
+    evidence_ref: Ref | None = None
+    run_id: Ref | None = None
+    target_ref: Ref | None = None
+    revision: Ref | None = None
+    plan_id: Ref | None = None
+    oracle_ref: Ref | None = None
+    authorization_digest: Digest | None = None
+    provenance_refs: RefList = Field(default_factory=list)
+    audit_refs: RefList = Field(default_factory=list)
+    policy_ref: OptRef | None = None
+    policy_revision: OptRef | NonNegative | None = None
+
+
+class CandidateFindingSummary(Strict):
+    finding_id: Ref
+    fingerprint: Ref
+    target_ref: Ref
+    revision: Ref
+    invariant_ref: Ref
+    title: ShortText
+    status: Literal["candidate", "inconclusive", "review_required", "resolved", "reopened"]
+    severity: Severity
+    verified_live_finding: Literal[False]
+    source: Literal["test_fixture", "actual_lab", "approved_staging"]
+    evidence_refs: RefList
+    owner_ref: OptRef | None
+    business_impact: BoundedText
+    suggested_fix: BoundedText
+    updated_at: UtcTimestamp
+
+
+class CandidateRetestSummary(Strict):
+    finding_id: Ref | None = None
+    revision: Ref | None = None
+    outcome: Literal["fixed", "still_present", "inconclusive", "unsupported"]
+    reason_code: Annotated[str, Field(max_length=128)]
+    evaluated_at: UtcTimestamp | None = None
+
+
+class CandidateVerificationData(Strict):
+    status: Literal[
+        "eligible_for_review",
+        "candidate",
+        "review_required",
+        "not_observed",
+        "inconclusive",
+        "unsupported",
+        "blocked",
+        "resolved",
+        "reopened",
+    ]
+    source: Literal["test_fixture", "actual_lab", "approved_staging", "unknown"]
+    verified_live_finding: Literal[False] = False
+    outcome: Literal["violation", "secure", "inconclusive", "unsupported", "blocked"] | None = None
+    reason_code: Annotated[str, Field(max_length=128)] | None = None
+    evidence_grade: Literal["observed", "corroborated"] | None = None
+    finding: CandidateFindingSummary | None = None
+    retest: CandidateRetestSummary | None = None
+    proof_explanation: CandidateProofExplanation | None = None
+    provenance: CandidateProvenance | None = None
+    redacted: bool = True
+    evaluated_at: UtcTimestamp | None = None
+
+
+class CandidateEvidence(Strict):
+    status: Literal["available", "unavailable", "unsupported"]
+    reason_code: Annotated[str, Field(max_length=128)] | None = None
+    data: CandidateVerificationData | None = None
+
+    @model_validator(mode="after")
+    def check_state(self):
+        if self.status == "unavailable" and self.data is not None:
+            raise ValueError("unavailable evidence cannot include data")
+        if self.status == "available" and self.data is None:
+            raise ValueError("available evidence requires data")
+        if self.status == "unsupported" and self.data is None and not self.reason_code:
+            raise ValueError("unsupported evidence requires reason_code or data")
+        return self

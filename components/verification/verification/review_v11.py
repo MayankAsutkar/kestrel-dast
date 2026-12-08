@@ -341,6 +341,19 @@ class CandidateVerificationStore:
         finding: dict | None,
     ) -> dict:
         encoded = _canonical_bytes(outcome_body).decode("utf-8")
+
+        def stable_view(doc: dict) -> dict:
+            out = {k: v for k, v in doc.items() if k != "evaluated_at"}
+            if isinstance(out.get("finding"), dict):
+                out["finding"] = {
+                    k: v for k, v in out["finding"].items() if k != "updated_at"
+                }
+            if isinstance(out.get("retest"), dict):
+                out["retest"] = {
+                    k: v for k, v in out["retest"].items() if k != "evaluated_at"
+                }
+            return out
+
         with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute(
@@ -348,9 +361,12 @@ class CandidateVerificationStore:
                 (assessment_key,),
             ).fetchone()
             if prior is not None:
-                if prior[0] != record_digest or prior[1] != encoded:
+                prior_doc = json.loads(prior[1])
+                if prior[0] != record_digest or stable_view(prior_doc) != stable_view(
+                    outcome_body
+                ):
                     raise ValueError("candidate verification is immutable")
-                return json.loads(prior[1])
+                return prior_doc
 
             if evidence_ref:
                 seen = db.execute(
@@ -722,16 +738,7 @@ def evaluate_candidate_verification(
     if store is not None:
         assess_key = f"{record['run_id']}:{record['target_ref']}:{record['plan_id']}"
         record_digest = _sha256_hex({"record": record, "measurement": measurement})
-        stable_body = {k: v for k, v in result.items() if k != "evaluated_at"}
-        if isinstance(stable_body.get("finding"), dict):
-            stable_body["finding"] = {
-                k: v for k, v in stable_body["finding"].items() if k != "updated_at"
-            }
-        if isinstance(stable_body.get("retest"), dict):
-            stable_body["retest"] = {
-                k: v for k, v in stable_body["retest"].items() if k != "evaluated_at"
-            }
-        persisted = store.record_assessment(
+        return store.record_assessment(
             assessment_key=assess_key,
             run_id=record["run_id"],
             target_ref=record["target_ref"],
@@ -740,8 +747,7 @@ def evaluate_candidate_verification(
             revision_index=revision_index,
             evidence_ref=record["evidence_ref"],
             record_digest=record_digest,
-            outcome_body=stable_body,
-            finding=stable_body.get("finding"),
+            outcome_body=result,
+            finding=result.get("finding"),
         )
-        return {**persisted, "evaluated_at": result["evaluated_at"]}
     return result
