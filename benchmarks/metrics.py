@@ -2,7 +2,17 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
+
+
+def percentile_ms(samples: list[float], pct: float) -> float | None:
+    """Return rounded percentile in milliseconds, or None when empty."""
+    if not samples:
+        return None
+    ordered = sorted(samples)
+    rank = max(0, min(len(ordered) - 1, math.ceil((pct / 100.0) * len(ordered)) - 1))
+    return round(ordered[rank], 4)
 
 
 @dataclass(frozen=True)
@@ -48,6 +58,9 @@ def score_outcomes(
     total_resources: int | None = None,
     verification_calls: int | None = None,
     duration_ms: float | None = None,
+    tokens_used: int = 0,
+    timeouts_or_missing: int = 0,
+    case_latencies_ms: list[float] | None = None,
 ) -> dict[str, object]:
     """Score predicted outcomes against ground-truth case labels."""
     tp = fp_on_secure = fp_on_inconclusive = fp_on_unsupported = fn = tn = 0
@@ -199,4 +212,9 @@ def score_outcomes(
         result["plan_coverage"] = safe_ratio(
             plans_executed, total_resources, na_reason="no resources in scope"
         ).to_dict()
+    result["tokens_used"] = tokens_used
+    result["timeouts_or_missing"] = timeouts_or_missing
+    if case_latencies_ms is not None:
+        result["latency_p50_ms"] = percentile_ms(case_latencies_ms, 50.0)
+        result["latency_p95_ms"] = percentile_ms(case_latencies_ms, 95.0)
     return result

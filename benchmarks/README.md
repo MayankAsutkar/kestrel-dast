@@ -21,12 +21,11 @@ Bounded, offline-first evaluation harness for Kestrel Verification (`components/
 
 ## Quick Run (Non-Blind Synthetic Demo)
 
-From the repository root:
+From the repository root using the isolated Verification virtual environment (with `PYTHONPATH=".;components/verification"`):
 
 ```powershell
-$py = "D:\Downloads\KESTREL\KESTREL_Verification_P0_Starter\components\verification\.venv\Scripts\python.exe"
-$env:PYTHONPATH = "D:\Downloads\KESTREL\kestrel-dast-v4;D:\Downloads\KESTREL\kestrel-dast-v4\components\verification"
-& $py -m benchmarks.cli `
+$env:PYTHONPATH = ".;components/verification"
+python -m benchmarks.cli `
   --cases benchmarks/synthetic_fixture/cases.json `
   --labels benchmarks/synthetic_fixture/labels.synthetic.json `
   --out-json benchmarks/results/v4-synthetic-benchmark.json `
@@ -36,7 +35,8 @@ $env:PYTHONPATH = "D:\Downloads\KESTREL\kestrel-dast-v4;D:\Downloads\KESTREL\kes
 For an independent blind evaluation run with private labels:
 
 ```powershell
-& $py -m benchmarks.cli `
+$env:PYTHONPATH = ".;components/verification"
+python -m benchmarks.cli `
   --cases C:\path\to\blind_cases.json `
   --labels benchmarks/evaluator_private/blind_labels.json `
   --require-blind `

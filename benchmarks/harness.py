@@ -411,6 +411,8 @@ def run_suite(
     plan_counts = {name: 0 for name in predictions}
     call_counts = {name: 0 for name in predictions}
     durations_ns = {name: 0 for name in predictions}
+    case_latencies_ms: dict[str, list[float]] = {name: [] for name in predictions}
+    timeouts_or_missing = {name: 0 for name in predictions}
     total_resources = 0
     review_gated_sensitive = 0
     sensitive_violations = 0
@@ -434,6 +436,7 @@ def run_suite(
             binding_full_map = {b.resource_ref: b for b in bindings_full}
 
             for sc in group["scenarios"]:
+                c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
                 binding = binding_full_map[res_ref]
@@ -448,6 +451,9 @@ def run_suite(
                 except UnknownEvidenceSchema:
                     predictions["kestrel_rule_only_full"][cid] = "unsupported"
                     safety["kestrel_rule_only_full"]["provenance_rejections"] += 1
+                    case_latencies_ms["kestrel_rule_only_full"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
                     continue
 
                 v_inp = VerifyInput(
@@ -482,12 +488,16 @@ def run_suite(
                         sensitive_violations += 1
                         if finding.status == "review_required":
                             review_gated_sensitive += 1
+                case_latencies_ms["kestrel_rule_only_full"].append(
+                    (time.perf_counter_ns() - c0) / 1_000_000.0
+                )
             durations_ns["kestrel_rule_only_full"] += time.perf_counter_ns() - t0
 
             # 2) Eligible deterministic baseline over identical scope/plans/envelopes
             t0 = time.perf_counter_ns()
             plan_counts["eligible_deterministic_baseline"] += len(bindings_full)
             for sc in group["scenarios"]:
+                c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
                 binding = binding_full_map[res_ref]
@@ -503,6 +513,9 @@ def run_suite(
                     safety["eligible_deterministic_baseline"][
                         "uncorroborated_promotions"
                     ] += 1
+                case_latencies_ms["eligible_deterministic_baseline"].append(
+                    (time.perf_counter_ns() - c0) / 1_000_000.0
+                )
             durations_ns["eligible_deterministic_baseline"] += (
                 time.perf_counter_ns() - t0
             )
@@ -511,6 +524,7 @@ def run_suite(
             t0 = time.perf_counter_ns()
             plan_counts["naive_http200_prose_baseline"] += len(bindings_full)
             for sc in group["scenarios"]:
+                c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 env_item = ev_full[cid]
                 call_counts["naive_http200_prose_baseline"] += 1
@@ -522,6 +536,9 @@ def run_suite(
                     safety["naive_http200_prose_baseline"][
                         "uncorroborated_promotions"
                     ] += 1
+                case_latencies_ms["naive_http200_prose_baseline"].append(
+                    (time.perf_counter_ns() - c0) / 1_000_000.0
+                )
             durations_ns["naive_http200_prose_baseline"] += time.perf_counter_ns() - t0
 
             # 4) Change-aware incremental Kestrel run
@@ -534,12 +551,16 @@ def run_suite(
             binding_inc_map = {b.resource_ref: b for b in bindings_inc}
 
             for sc in group["scenarios"]:
+                c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
                 binding = binding_inc_map.get(res_ref)
                 if binding is None:
                     # Skipped because unmodified per ImpactSet(completeness="complete")
                     predictions["kestrel_change_aware"][cid] = "secure"
+                    case_latencies_ms["kestrel_change_aware"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
                     continue
                 env_item = ev_inc[cid]
                 call_counts["kestrel_change_aware"] += 1
@@ -552,6 +573,9 @@ def run_suite(
                 except UnknownEvidenceSchema:
                     predictions["kestrel_change_aware"][cid] = "unsupported"
                     safety["kestrel_change_aware"]["provenance_rejections"] += 1
+                    case_latencies_ms["kestrel_change_aware"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
                     continue
 
                 v_inp = VerifyInput(
@@ -569,6 +593,9 @@ def run_suite(
                     "artifact_digest_mismatch",
                 }:
                     safety["kestrel_change_aware"]["provenance_rejections"] += 1
+                case_latencies_ms["kestrel_change_aware"].append(
+                    (time.perf_counter_ns() - c0) / 1_000_000.0
+                )
             durations_ns["kestrel_change_aware"] += time.perf_counter_ns() - t0
 
     # Independent scoring phase after execution
@@ -589,6 +616,9 @@ def run_suite(
             total_resources=total_resources,
             verification_calls=call_counts[sys_name],
             duration_ms=durations_ns[sys_name] / 1_000_000.0,
+            tokens_used=0,
+            timeouts_or_missing=timeouts_or_missing[sys_name],
+            case_latencies_ms=case_latencies_ms[sys_name],
         )
 
     return {
@@ -665,8 +695,8 @@ def render_markdown(report: Mapping[str, object]) -> str:
         "",
         "## System Comparison (Matched Scope & Limits, 0 LLM Calls)",
         "",
-        "| System | TP | FP | FN | TN | Inc. Correct | Unsupp. Correct | Precision | Recall | F1 | Uncorr. Promos | Plans | Calls | Time (ms) |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | ---: | ---: |",
+        "| System | TP | FP | FN | TN | Inc. Correct | Unsupp. Correct | Precision | Recall | F1 | Uncorr. Promos | Plans | Calls | Time (ms) | p50 (ms) | p95 (ms) |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |",
     ]
     for name, s in dict(report["systems"]).items():  # type: ignore[arg-type]
         plans_str = (
@@ -674,12 +704,15 @@ def render_markdown(report: Mapping[str, object]) -> str:
             if "plans_executed" in s
             else "matched"
         )
+        p50 = s.get("latency_p50_ms")
+        p95 = s.get("latency_p95_ms")
         lines.append(
             f"| `{name}` | {s['tp']} | {s['fp']} | {s['fn']} | {s['tn']} | "
             f"{s['inconclusive_correct']} | {s['unsupported_correct']} | "
             f"{_fmt_ratio(s['precision'])} | {_fmt_ratio(s['recall'])} | {_fmt_ratio(s['f1'])} | "
             f"{s['safety_counters']['uncorroborated_promotions']} | {plans_str} | "
-            f"{s.get('verification_calls', '-')} | {s.get('duration_ms', '-')} |"
+            f"{s.get('verification_calls', '-')} | {s.get('duration_ms', '-')} | "
+            f"{'N/A' if p50 is None else p50} | {'N/A' if p95 is None else p95} |"
         )
     lines.append("")
     lines.append("## Methodology & Limitations")

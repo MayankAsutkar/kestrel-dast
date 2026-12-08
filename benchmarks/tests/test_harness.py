@@ -8,10 +8,13 @@ import pytest
 
 from benchmarks.cli import main as bench_cli
 from benchmarks.harness import REPO_ROOT, run_files, validate_label_origin
-from benchmarks.metrics import safe_ratio, score_outcomes
+from benchmarks.metrics import percentile_ms, safe_ratio, score_outcomes
 
 
 def test_zero_denominator_returns_none_and_na_display():
+    assert percentile_ms([], 95.0) is None
+    assert percentile_ms([1.25, 2.5, 4.0], 50.0) == 2.5
+    assert percentile_ms([1.25, 2.5, 4.0], 95.0) == 4.0
     empty_prec = safe_ratio(0, 0, na_reason="no positive predictions")
     assert empty_prec.value is None
     assert "N/A" in empty_prec.display()
@@ -97,6 +100,10 @@ def test_synthetic_benchmark_harness_and_require_blind_gate(tmp_path):
     assert full["safety_counters"]["uncorroborated_promotions"] == 0
     assert full["verification_calls"] == 13
     assert full["duration_ms"] >= 0.0
+    assert full["tokens_used"] == 0
+    assert full["timeouts_or_missing"] == 0
+    assert full["latency_p50_ms"] >= 0.0
+    assert full["latency_p95_ms"] >= full["latency_p50_ms"]
 
     assert inc["tp"] == 1
     assert inc["fp"] == 0

@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "timestamp_utc": "2026-12-07T07:15:31.265315Z",
+  "timestamp_utc": "2026-12-08T15:33:04.377967Z",
   "label_origin": "synthetic_demo",
   "workload": "verification_v4_synthetic_non_blind",
   "inputs": {
-    "cases_sha256": "c174fe26f878c102ff1cfe08eefdbd69159c0d7a149e427efb132f018d0165de",
-    "labels_sha256": "9425175f6395aa10645bca801def1b606ebea7b9e1f475e8b122e8b07c584447",
+    "cases_sha256": "0ba6f15485ce7526ef1eeeb829838ef021dc2c4c2e613a22b0a9563840fc306c",
+    "labels_sha256": "ec0411b3fc096c8d96db6172884d8cf077c1f6dbe10d27d85eb02ceeff4ce3c6",
     "case_count": 13,
     "resource_count": 4,
     "truth_distribution": {
@@ -106,7 +106,7 @@
         "scope_denials": 0
       },
       "verification_calls": 13,
-      "duration_ms": 112.888,
+      "duration_ms": 103.598,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -114,7 +114,11 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
+      "latency_p50_ms": 6.8611,
+      "latency_p95_ms": 7.7983
     },
     "kestrel_change_aware": {
       "total_cases": 13,
@@ -195,7 +199,7 @@
         "scope_denials": 0
       },
       "verification_calls": 12,
-      "duration_ms": 2.341,
+      "duration_ms": 2.123,
       "plans_executed": 3,
       "total_resources": 4,
       "plan_coverage": {
@@ -203,7 +207,11 @@
         "denominator": 4,
         "value": 0.75,
         "note": ""
-      }
+      },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
+      "latency_p50_ms": 0.0358,
+      "latency_p95_ms": 0.0621
     },
     "eligible_deterministic_baseline": {
       "total_cases": 13,
@@ -284,7 +292,7 @@
         "scope_denials": 0
       },
       "verification_calls": 13,
-      "duration_ms": 0.027,
+      "duration_ms": 0.033,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -292,7 +300,11 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
+      "latency_p50_ms": 0.0014,
+      "latency_p95_ms": 0.0084
     },
     "naive_http200_prose_baseline": {
       "total_cases": 13,
@@ -373,7 +385,7 @@
         "scope_denials": 0
       },
       "verification_calls": 13,
-      "duration_ms": 0.022,
+      "duration_ms": 0.023,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -381,7 +393,11 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
+      "latency_p50_ms": 0.0011,
+      "latency_p95_ms": 0.005
     }
   },
   "limitations": [
