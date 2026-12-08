@@ -165,3 +165,248 @@ def test_offline_evidence_rejects_unreviewed_shapes_and_fixture_source():
     del missing["measurement"]["negative_control_passed"]
     with pytest.raises(ValidationError):
         ReviewEvidence.model_validate(missing)
+
+
+def test_evaluate_candidate_verification_states_and_store_persistence(tmp_path):
+    import hashlib
+    import hmac
+    from datetime import datetime
+
+    from verification.review_v11 import (
+        CandidateVerificationStore,
+        ReviewResourcePolicy,
+        evaluate_candidate_verification,
+    )
+
+    def sign_acq(body, acq_key):
+        encoded = json.dumps(
+            body, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        return hmac.new(acq_key, encoded, hashlib.sha256).hexdigest()
+
+    acq_key = b"w" * 32
+    violating_measurement = {
+        **MEASUREMENT,
+        "observed_access": True,
+        "readback_access": True,
+    }
+    record = {
+        **RECORD,
+        "artifact_digest": hashlib.sha256(
+            json.dumps(
+                violating_measurement,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode()
+        ).hexdigest(),
+    }
+    expected = {
+        **{
+            key: record[key]
+            for key in ("run_id", "target_ref", "revision", "plan_id", "oracle_ref")
+        },
+        **{
+            key: violating_measurement[key]
+            for key in (
+                "resource_ref",
+                "identity_ref",
+                "snapshot_ref",
+                "authorization_digest",
+            )
+        },
+        "issued_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2027-01-01T00:00:00Z",
+        "revision_index": 1,
+    }
+    acq_meta = {
+        "producer": "warden",
+        "schema_version": "1.1",
+        "source": "actual_lab",
+        "context_digest": "c" * 64,
+        "operation_id": "op-1",
+        "authorization_digest": "a" * 64,
+    }
+    body = {
+        "record": record,
+        "measurement": violating_measurement,
+        "acquisition_meta": acq_meta,
+    }
+    package = {**body, "signature": sign_acq(body, acq_key)}
+    policy = ReviewResourcePolicy(
+        resource_ref="resource-1",
+        fixture_ref="fx-1",
+        scope_ref="scope-1",
+        root_cause_ref="rc-1",
+        relationship="private",
+        impact="sensitive",
+        policy_ref="pol-1",
+        policy_revision="rev-1",
+    )
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    store = CandidateVerificationStore(tmp_path / "candidate-verify.db")
+
+    assessed = evaluate_candidate_verification(
+        package,
+        expected=expected,
+        resource_policy=policy,
+        now=now,
+        synthetic_only=False,
+        acquisition_key=acq_key,
+        require_acquisition_signature=True,
+        store=store,
+    )
+    assert assessed["status"] == "review_required"
+    assert assessed["outcome"] == "violation"
+    assert assessed["verified_live_finding"] is False
+    assert assessed["evidence_grade"] == "corroborated"
+    assert assessed["finding"]["status"] == "review_required"
+    assert assessed["finding"]["verified_live_finding"] is False
+
+    # Re-evaluating identical input is idempotent; conflicting evidence replay fails closed.
+    assert (
+        evaluate_candidate_verification(
+            package,
+            expected=expected,
+            resource_policy=policy,
+            now=now,
+            synthetic_only=False,
+            acquisition_key=acq_key,
+            require_acquisition_signature=True,
+            store=store,
+        )["finding"]["finding_id"]
+        == assessed["finding"]["finding_id"]
+    )
+    with pytest.raises(ValueError, match="replay"):
+        secure_m = {**MEASUREMENT, "observed_access": False, "readback_access": False}
+        sec_rec = {
+            **record,
+            "run_id": "run-2",
+            "revision": "rev-2",
+            "artifact_digest": hashlib.sha256(
+                json.dumps(
+                    secure_m, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode()
+            ).hexdigest(),
+        }
+        alt_body = {
+            "record": sec_rec,
+            "measurement": secure_m,
+            "acquisition_meta": acq_meta,
+        }
+        evaluate_candidate_verification(
+            {**alt_body, "signature": sign_acq(alt_body, acq_key)},
+            expected={**expected, "run_id": "run-2", "revision": "rev-2"},
+            resource_policy=policy,
+            now=now,
+            synthetic_only=False,
+            acquisition_key=acq_key,
+            require_acquisition_signature=True,
+            store=store,
+        )
+
+    # Unsupported schema returns explicit unsupported verdict without crash or promotion.
+    unsupp = evaluate_candidate_verification(
+        {
+            "record": record,
+            "measurement": {**MEASUREMENT, "schema_ref": "http-observation.v1"},
+        },
+        expected=expected,
+        resource_policy=policy,
+        now=now,
+        synthetic_only=False,
+    )
+    assert unsupp["status"] == "unsupported"
+    assert unsupp["reason_code"] == "unsupported_schema"
+    assert unsupp["verified_live_finding"] is False
+
+    # Contradictory readback degrades to inconclusive.
+    conflict_m = {**MEASUREMENT, "observed_access": True, "readback_access": False}
+    conflict_rec = {
+        **record,
+        "evidence_ref": "ev-conflict",
+        "artifact_digest": hashlib.sha256(
+            json.dumps(
+                conflict_m, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest(),
+    }
+    conflict_body = {
+        "record": conflict_rec,
+        "measurement": conflict_m,
+        "acquisition_meta": acq_meta,
+    }
+    conflict = evaluate_candidate_verification(
+        {**conflict_body, "signature": sign_acq(conflict_body, acq_key)},
+        expected=expected,
+        resource_policy=policy,
+        now=now,
+        synthetic_only=False,
+        acquisition_key=acq_key,
+        require_acquisition_signature=True,
+    )
+    assert conflict["status"] == "inconclusive"
+    assert conflict["reason_code"] == "conflicting_observations"
+    assert conflict["finding"] is None
+
+    # Stale retest and valid fixed retest lifecycle.
+    stale = evaluate_candidate_verification(
+        package,
+        expected=expected,
+        resource_policy=policy,
+        now=now,
+        synthetic_only=False,
+        acquisition_key=acq_key,
+        retest={
+            "finding_id": assessed["finding"]["finding_id"],
+            "previous_revision": "rev-1",
+            "previous_revision_index": 1,
+            "previous_run_id": "run-1",
+            "same_scope": True,
+        },
+    )
+    assert stale["status"] == "unsupported"
+    assert stale["reason_code"] == "stale_retest_review"
+
+    fixed_m = {**MEASUREMENT, "observed_access": False, "readback_access": False}
+    fixed_rec = {
+        **record,
+        "evidence_ref": "ev-fixed-2",
+        "run_id": "run-2",
+        "revision": "rev-2",
+        "artifact_digest": hashlib.sha256(
+            json.dumps(
+                fixed_m, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest(),
+    }
+    fixed_body = {
+        "record": fixed_rec,
+        "measurement": fixed_m,
+        "acquisition_meta": acq_meta,
+    }
+    resolved = evaluate_candidate_verification(
+        {**fixed_body, "signature": sign_acq(fixed_body, acq_key)},
+        expected={
+            **expected,
+            "run_id": "run-2",
+            "revision": "rev-2",
+            "revision_index": 2,
+        },
+        resource_policy=policy,
+        now=now,
+        synthetic_only=False,
+        acquisition_key=acq_key,
+        require_acquisition_signature=True,
+        retest={
+            "finding_id": assessed["finding"]["finding_id"],
+            "previous_revision": "rev-1",
+            "previous_revision_index": 1,
+            "previous_run_id": "run-1",
+            "same_scope": True,
+        },
+        store=store,
+    )
+    assert resolved["status"] == "resolved"
+    assert resolved["retest"]["outcome"] == "fixed"
+    assert resolved["verified_live_finding"] is False
