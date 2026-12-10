@@ -2,7 +2,12 @@
 
 **Current decision disposition:** `OPEN` (`PENDING_OWNER_REVIEW` / `PENDING_INDEPENDENT_REVIEW`)  
 **Release classification:** `RELEASE_BLOCKED` (dispatch, integrated approvals, and `live_execution_enabled` remain disabled)  
-**Reviewed candidate SHA:** `2b698e01cae5268998bc68837c9b06dd417e09ea` (`completion/yasharth-engineering`)  
+**Baseline reviewed candidate SHA (D01–D07 audit):** `2b698e01cae5268998bc68837c9b06dd417e09ea` (`completion/yasharth-engineering`, CI run `48098243016`)  
+**Post-review closeout commits (`E01`–`E07` code & scorer fixes):**
+- `4b1be8f` — Initial reviewed `D01`–`D07` decision register at `2b698e01cae5268998bc68837c9b06dd417e09ea`
+- `58817c5` — P0 fixes: **`E01`** (complete 8-field `acquisition_meta` context/digest binding across Warden/Verification/`VerificationBackend`), **`E02`** (`CandidateVerificationStore` monotonic `revision_index` ordering & `candidate_revision_order` bijection preventing stale `candidate_finding_heads` overwrites), **`E03`** (Controller `persist_verification`/`project`/`ControllerBackend` scope/provenance/revision/inventory binding validation)
+- `8eb0206` — P1 fixes: **`E04`** (change-aware skipped resources require explicit valid prior evidence or emit `not_assessed`), **`E05`** (standalone `--results` measured evaluation ingest), **`E06`** (count-based `F1 = 2TP/(2TP+FP+FN)` returning `0.0` when `TP=0` and denominator `>0`), **`E07`** (strict prediction enum rejection + `None`/`unavailable` for unmeasured cost/token/safety fields)
+- Docs closeout HEAD (supersedes `2b698e0` as latest engineering candidate; Mayank runtime & genuine `CandidateEvidence` refresh required — see [YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md) §9)
 **Audited baseline / history:** `50c5782f36fec9e43c2977143e16a51d75362f45` (`integration/mayank-completion`, incorporating `d8ee9d1`, PR #17 `d7bfab1`, PR #18 `c02ec13`)  
 **Contract & schema revisions:**
 - Frozen V1 contract text: `1.0` (`v3_text_sha256: 1df4c2bcc08c6b95dfa9953a60c10558d7ea01ef1d1beca0ed59e41b351f4892`)
@@ -10,7 +15,7 @@
 - Candidate V1.1 Option B schema ([`contracts/v1_1_option_b.manifest.json`](../../contracts/v1_1_option_b.manifest.json)): `schema_sha256: 02df5ac8d8b2ef66f158b0c4cfd3f0f1e442d5f9488da92f25dd9fc8e9df72ea` (`status: REVIEW_CANDIDATE`, `ratified: false`, `active: false`)
 - Inactive V1.1 candidate runtime DTOs: [`contracts/review_v11.py`](../../contracts/review_v11.py) (`schema_version: "1.1"`, not advertised by default V1 APIs)
 
-> **Authority & Evidence Notice:** No signature, owner approval, reviewer delegation, or independent safety sign-off has been recorded or inferred. Technical delegation (`00_SHARED_COMPLETION.md`) authorizes source engineering only; **Prem** owns final release decisions and confirmation of signer/reviewer/evaluator authority, **Mayank** owns operational deployment/`D07`/credential custody, and **Yasharth** owns the engineering closeout and technical register. Review findings `E01`–`E07` identified on `2b698e01cae5268998bc68837c9b06dd417e09ea` are being reproduced and resolved sequentially in follow-on commits; any source fix creates a new candidate SHA requiring targeted runtime/CI refresh per coordination rules.
+> **Authority & Evidence Notice:** No signature, owner approval, reviewer delegation, or independent safety sign-off has been recorded or inferred. Technical delegation (`00_SHARED_COMPLETION.md`) authorizes source engineering only; **Prem** owns final release decisions and confirmation of signer/reviewer/evaluator authority, **Mayank** owns operational deployment/`D07`/credential custody, and **Yasharth** owns the engineering closeout and technical register. Review findings `E01`–`E07` identified on `2b698e01cae5268998bc68837c9b06dd417e09ea` have now been reproduced, fixed, and regression-tested in commits `58817c5` (P0) and `8eb0206` (P1), establishing a new release candidate HEAD whose updated Docker/browser/`CandidateEvidence` refresh must be executed by Mayank before freeze.
 
 ---
 

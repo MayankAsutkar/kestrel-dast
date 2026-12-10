@@ -1,5 +1,11 @@
 # Final V4 audit checkpoint
 
+## Yasharth engineering closeout checkpoint - 2026-12-10
+
+- **Branch / Classification:** `completion/yasharth-engineering` — **RELEASE_BLOCKED** (`2b698e0` CI `48098243016` green, followed by `4b1be8f` D01–D07 register, `58817c5` P0 `E01`–`E03`, `8eb0206` P1 `E04`–`E07`).
+- **Post-fix isolated local suites:** Verification `156 passed`, Core/Integration `167 passed, 1 skipped` (+ 7 subtests), Product `128 Python + 22 Node UI passed`, Warden `95 passed, 2 skipped` (`test_netns_topology.py`), Benchmarks `7 passed` (with updated 13-case non-blind synthetic report).
+- **Closeout docs & pending gates:** [DECISIONS.md](DECISIONS.md), [YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md), [COMPETITION_PREP.md](COMPETITION_PREP.md). Prem signer/reviewer/evaluator confirmations and Mayank runtime/HTTPS/`CandidateEvidence`/Docker provenance refresh on the new SHA remain required before release decision.
+
 ## Yasharth engineering completion checkpoint - 2026-12-08
 
 - **Branch / Base:** `completion/yasharth-engineering` above `50c5782f36fec9e43c2977143e16a51d75362f45` — **RELEASE_BLOCKED** (historical sections below remain intact).
