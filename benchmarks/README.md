@@ -32,7 +32,19 @@ python -m benchmarks.cli `
   --out-md benchmarks/results/v4-synthetic-benchmark.md
 ```
 
-For an independent blind evaluation run with private labels:
+For an independent blind evaluation scoring run over externally measured results and evaluator-held labels (`E05`):
+
+```powershell
+$env:PYTHONPATH = ".;components/verification"
+python -m benchmarks.cli `
+  --results C:\path\to\measured_results.json `
+  --labels benchmarks/evaluator_private/blind_labels.json `
+  --require-blind `
+  --out-json benchmarks/results/blind-eval.json `
+  --out-md benchmarks/results/blind-eval.md
+```
+
+For an independent blind synthetic case simulation run with private labels:
 
 ```powershell
 $env:PYTHONPATH = ".;components/verification"

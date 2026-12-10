@@ -7,18 +7,24 @@ import json
 import sys
 from pathlib import Path
 
-from benchmarks.harness import render_markdown, run_files
+from benchmarks.harness import render_markdown, run_files, score_measured_files
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run matched-budget comparative evaluation for Kestrel Verification."
+        description="Run matched-budget synthetic fixture benchmark or score independently measured results."
     )
     parser.add_argument(
         "--cases",
         type=Path,
-        default=Path("benchmarks/synthetic_fixture/cases.json"),
-        help="Path to unlabelled benchmark workload scenarios.",
+        default=None,
+        help="Path to unlabelled synthetic benchmark workload scenarios (default when --results omitted).",
+    )
+    parser.add_argument(
+        "--results",
+        type=Path,
+        default=None,
+        help="Path to externally measured evaluation results JSON (runs E05 measured-results scorer).",
     )
     parser.add_argument(
         "--labels",
@@ -30,6 +36,11 @@ def main(argv: list[str] | None = None) -> int:
         "--require-blind",
         action="store_true",
         help="Refuse runs unless label_origin=='evaluator_private'.",
+    )
+    parser.add_argument(
+        "--allow-synthetic-results",
+        action="store_true",
+        help="In --results mode, allow scoring fixture-classified positive/secure observations.",
     )
     parser.add_argument(
         "--out-json",
@@ -44,9 +55,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional output path for Markdown summary table.",
     )
     args = parser.parse_args(argv)
+    if args.results is not None and args.cases is not None:
+        print("ERROR: --cases and --results are mutually exclusive.", file=sys.stderr)
+        return 2
     try:
-        report = run_files(args.cases, args.labels, require_blind=args.require_blind)
-    except ValueError as exc:
+        if args.results is not None:
+            report = score_measured_files(
+                args.results,
+                args.labels,
+                require_blind=args.require_blind,
+                allow_synthetic_results=args.allow_synthetic_results,
+            )
+        else:
+            cases_path = (
+                args.cases
+                if args.cases is not None
+                else Path("benchmarks/synthetic_fixture/cases.json")
+            )
+            report = run_files(
+                cases_path, args.labels, require_blind=args.require_blind
+            )
+    except (ValueError, TypeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
     rendered_json = json.dumps(report, indent=2)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import tempfile
 import time
@@ -23,7 +24,12 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from benchmarks.metrics import Ratio, score_outcomes
+from benchmarks.metrics import (
+    SAFETY_COUNTER_KEYS,
+    VALID_PREDICTIONS,
+    Ratio,
+    score_outcomes,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VERIFICATION_DIR = REPO_ROOT / "components" / "verification"
@@ -377,6 +383,41 @@ def _naive_prose_baseline(envelope: Envelope) -> str:
     return "secure"
 
 
+def _has_valid_prior_verified_evidence(
+    group: Mapping[str, object],
+    res_spec: Mapping[str, object] | None,
+    *,
+    previous_snapshot_ref: str,
+    now: datetime,
+) -> bool:
+    """Return True iff explicit, valid, unexpired prior corroborated secure evidence applies."""
+    if res_spec is None:
+        return False
+    prior_map = group.get("prior_verified_outcomes")
+    if not isinstance(prior_map, Mapping):
+        return False
+    res_ref = str(res_spec["resource_ref"])
+    prior = prior_map.get(res_ref)
+    if not isinstance(prior, Mapping):
+        return False
+    if (
+        prior.get("resource_ref") != res_ref
+        or prior.get("snapshot_ref") != previous_snapshot_ref
+        or prior.get("policy_ref") != POLICY
+        or prior.get("evidence_grade") != "corroborated"
+        or prior.get("outcome") != "secure"
+    ):
+        return False
+    expires_raw = prior.get("expires_at")
+    if not isinstance(expires_raw, str) or not expires_raw:
+        return False
+    try:
+        expires_dt = datetime.fromisoformat(expires_raw)
+    except ValueError:
+        return False
+    return not (expires_dt.tzinfo is None or expires_dt <= now)
+
+
 def run_suite(
     cases_doc: Mapping[str, object],
     labels_doc: Mapping[str, object],
@@ -421,6 +462,9 @@ def run_suite(
         tmp_dir = Path(tmp)
         for group_idx, group in enumerate(cases):
             total_resources += len(group["resources"])
+            resource_spec_map = {
+                str(res["resource_ref"]): res for res in group["resources"]
+            }
 
             # 1) Full rule-only Kestrel run
             t0 = time.perf_counter_ns()
@@ -439,8 +483,21 @@ def run_suite(
                 c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
-                binding = binding_full_map[res_ref]
-                env_item = ev_full[cid]
+                binding = binding_full_map.get(res_ref)
+                env_item = ev_full.get(cid)
+                if binding is None:
+                    predictions["kestrel_rule_only_full"][cid] = "not_assessed"
+                    case_latencies_ms["kestrel_rule_only_full"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
+                if env_item is None:
+                    predictions["kestrel_rule_only_full"][cid] = "missing"
+                    timeouts_or_missing["kestrel_rule_only_full"] += 1
+                    case_latencies_ms["kestrel_rule_only_full"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
                 call_counts["kestrel_rule_only_full"] += 1
                 try:
                     item = _parse_evidence_item(
@@ -500,8 +557,21 @@ def run_suite(
                 c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
                 res_ref = str(sc["resource_ref"])
-                binding = binding_full_map[res_ref]
-                env_item = ev_full[cid]
+                binding = binding_full_map.get(res_ref)
+                env_item = ev_full.get(cid)
+                if binding is None:
+                    predictions["eligible_deterministic_baseline"][cid] = "not_assessed"
+                    case_latencies_ms["eligible_deterministic_baseline"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
+                if env_item is None:
+                    predictions["eligible_deterministic_baseline"][cid] = "missing"
+                    timeouts_or_missing["eligible_deterministic_baseline"] += 1
+                    case_latencies_ms["eligible_deterministic_baseline"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
                 call_counts["eligible_deterministic_baseline"] += 1
                 base_pred = _eligible_deterministic_baseline(
                     env_item, spec_full[cid], binding
@@ -526,7 +596,14 @@ def run_suite(
             for sc in group["scenarios"]:
                 c0 = time.perf_counter_ns()
                 cid = str(sc["case_id"])
-                env_item = ev_full[cid]
+                env_item = ev_full.get(cid)
+                if env_item is None:
+                    predictions["naive_http200_prose_baseline"][cid] = "missing"
+                    timeouts_or_missing["naive_http200_prose_baseline"] += 1
+                    case_latencies_ms["naive_http200_prose_baseline"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
                 call_counts["naive_http200_prose_baseline"] += 1
                 naive_pred = _naive_prose_baseline(env_item)
                 predictions["naive_http200_prose_baseline"][cid] = naive_pred
@@ -556,13 +633,36 @@ def run_suite(
                 res_ref = str(sc["resource_ref"])
                 binding = binding_inc_map.get(res_ref)
                 if binding is None:
-                    # Skipped because unmodified per ImpactSet(completeness="complete")
-                    predictions["kestrel_change_aware"][cid] = "secure"
+                    # Only treat a skipped resource as prior_verified_secure if explicit,
+                    # valid, unexpired prior corroborated evidence exists and ImpactSet is complete.
+                    if (
+                        p_inc.impact_set is not None
+                        and p_inc.impact_set.completeness == "complete"
+                        and res_ref not in p_inc.impact_set.affected_refs
+                        and _has_valid_prior_verified_evidence(
+                            group,
+                            resource_spec_map.get(res_ref),
+                            previous_snapshot_ref=p_inc.impact_set.previous_snapshot_ref,
+                            now=now,
+                        )
+                    ):
+                        predictions["kestrel_change_aware"][cid] = (
+                            "prior_verified_secure"
+                        )
+                    else:
+                        predictions["kestrel_change_aware"][cid] = "not_assessed"
                     case_latencies_ms["kestrel_change_aware"].append(
                         (time.perf_counter_ns() - c0) / 1_000_000.0
                     )
                     continue
-                env_item = ev_inc[cid]
+                env_item = ev_inc.get(cid)
+                if env_item is None:
+                    predictions["kestrel_change_aware"][cid] = "missing"
+                    timeouts_or_missing["kestrel_change_aware"] += 1
+                    case_latencies_ms["kestrel_change_aware"].append(
+                        (time.perf_counter_ns() - c0) / 1_000_000.0
+                    )
+                    continue
                 call_counts["kestrel_change_aware"] += 1
                 try:
                     item = _parse_evidence_item(
@@ -678,41 +778,69 @@ def _fmt_ratio(obj: Mapping[str, object]) -> str:
 
 
 def render_markdown(report: Mapping[str, object]) -> str:
+    mode = str(report.get("evaluation_mode", "synthetic_fixture"))
+    header_suffix = (
+        "Measured Evaluation"
+        if mode == "independent_measured"
+        else "Matched Scope & Limits, 0 LLM Calls"
+    )
     lines = [
         "# Kestrel Verification V4 Benchmark Report",
         "",
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}`",
+        f"- **Evaluation Mode:** `{mode}`",
         f"- **Label Origin:** `{report['label_origin']}`",
         f"- **Workload:** `{report['workload']}`",
-        (
-            f"- **Cases Scored:** `{report['inputs']['case_count']}` "  # type: ignore[index]
-            f"(violation={report['inputs']['truth_distribution']['violation']}, "  # type: ignore[index]
-            f"secure={report['inputs']['truth_distribution']['secure']}, "  # type: ignore[index]
-            f"inconclusive={report['inputs']['truth_distribution']['inconclusive']}, "  # type: ignore[index]
-            f"unsupported={report['inputs']['truth_distribution']['unsupported']})"  # type: ignore[index]
-        ),
-        f"- **Sensitive Findings Gated (`review_required`):** `{report['triage_gate']['review_gated_sensitive']}/{report['triage_gate']['sensitive_violations']}`",  # type: ignore[index]
-        "",
-        "## System Comparison (Matched Scope & Limits, 0 LLM Calls)",
-        "",
-        "| System | TP | FP | FN | TN | Inc. Correct | Unsupp. Correct | Precision | Recall | F1 | Uncorr. Promos | Plans | Calls | Time (ms) | p50 (ms) | p95 (ms) |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- | ---: | --- | ---: | ---: | ---: | ---: |",
     ]
+    if "tested_sha" in report.get("inputs", {}):  # type: ignore[operator]
+        lines.append(f"- **Tested SHA:** `{report['inputs']['tested_sha']}`")  # type: ignore[index]
+    lines.extend(
+        [
+            (
+                f"- **Cases Scored:** `{report['inputs']['case_count']}` "  # type: ignore[index]
+                f"(violation={report['inputs']['truth_distribution']['violation']}, "  # type: ignore[index]
+                f"secure={report['inputs']['truth_distribution']['secure']}, "  # type: ignore[index]
+                f"inconclusive={report['inputs']['truth_distribution']['inconclusive']}, "  # type: ignore[index]
+                f"unsupported={report['inputs']['truth_distribution']['unsupported']})"  # type: ignore[index]
+            ),
+            f"- **Sensitive Findings Gated (`review_required`):** `{report['triage_gate']['review_gated_sensitive']}/{report['triage_gate']['sensitive_violations']}`"
+            if isinstance(report.get("triage_gate"), Mapping)
+            and report["triage_gate"].get("sensitive_violations") is not None
+            else "- **Sensitive Findings Gated (`review_required`):** `unavailable`",
+            "",
+            f"## System Comparison ({header_suffix})",
+            "",
+            "| System | TP | FP | FN | TN (Assessed/Prior) | Inc. Correct | Unsupp. Correct | Not Assessed | Missing/Timeout | Precision | Recall | F1 | Uncorr. Promos | Plans | Calls | Time (ms) | p50 (ms) | p95 (ms) | Tokens | LLM Calls | Cost |",
+            "| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
     for name, s in dict(report["systems"]).items():  # type: ignore[arg-type]
         plans_str = (
             f"{s['plans_executed']}/{s['total_resources']}"
             if "plans_executed" in s
-            else "matched"
+            else "unavailable"
         )
         p50 = s.get("latency_p50_ms")
         p95 = s.get("latency_p95_ms")
+        uncorr = (s.get("safety_counters") or {}).get("uncorroborated_promotions")
+        tokens_val = s.get("tokens_used")
+        llm_val = s.get("llm_calls")
+        cost_val = s.get("external_cost_minor")
+        tn_str = (
+            f"{s['tn']} ({s['assessed_secure']}/{s['prior_verified_reused_as_secure']})"
+        )
         lines.append(
-            f"| `{name}` | {s['tp']} | {s['fp']} | {s['fn']} | {s['tn']} | "
+            f"| `{name}` | {s['tp']} | {s['fp']} | {s['fn']} | {tn_str} | "
             f"{s['inconclusive_correct']} | {s['unsupported_correct']} | "
+            f"{s['not_assessed_predictions']} | {s['timeouts_or_missing']} | "
             f"{_fmt_ratio(s['precision'])} | {_fmt_ratio(s['recall'])} | {_fmt_ratio(s['f1'])} | "
-            f"{s['safety_counters']['uncorroborated_promotions']} | {plans_str} | "
-            f"{s.get('verification_calls', '-')} | {s.get('duration_ms', '-')} | "
-            f"{'N/A' if p50 is None else p50} | {'N/A' if p95 is None else p95} |"
+            f"{'unavailable' if uncorr is None else uncorr} | {plans_str} | "
+            f"{'unavailable' if s.get('verification_calls') is None else s.get('verification_calls')} | "
+            f"{'unavailable' if s.get('duration_ms') is None else s.get('duration_ms')} | "
+            f"{'unavailable' if p50 is None else p50} | {'unavailable' if p95 is None else p95} | "
+            f"{'unavailable' if tokens_val is None else tokens_val} | "
+            f"{'unavailable' if llm_val is None else llm_val} | "
+            f"{'unavailable' if cost_val is None else cost_val} |"
         )
     lines.append("")
     lines.append("## Methodology & Limitations")
@@ -721,6 +849,287 @@ def render_markdown(report: Mapping[str, object]) -> str:
         lines.append(f"- {item}")
     lines.append("")
     return "\n".join(lines)
+
+
+_VALID_EVIDENCE_CLASSES = frozenset(
+    {
+        "acquired_corroborated",
+        "reviewed_prior_reuse",
+        "synthetic_fixture",
+        "test_fixture",
+        "uncorroborated",
+        "unavailable",
+        "unsupported",
+        "none",
+    }
+)
+_SHA_RE = re.compile(r"^[0-9a-f]{7,40}$|^[A-Za-z0-9._:/-]{4,128}$")
+
+
+def _validate_nonneg_int(val: object, label: str) -> int:
+    if type(val) is not int or val < 0:
+        raise ValueError(f"{label} must be a non-negative integer, got {val!r}")
+    return val
+
+
+def _validate_nonneg_num(val: object, label: str) -> float:
+    import math
+
+    if type(val) is bool or not isinstance(val, (int, float)):
+        raise ValueError(f"{label} must be finite non-negative number, got {val!r}")
+    fval = float(val)
+    if not math.isfinite(fval) or fval < 0.0:
+        raise ValueError(f"{label} must be finite non-negative number, got {val!r}")
+    return fval
+
+
+def score_measured_results(
+    results_doc: Mapping[str, object],
+    labels_doc: Mapping[str, object],
+    *,
+    results_sha256: str = "",
+    labels_sha256: str = "",
+    allow_synthetic_results: bool = False,
+) -> dict[str, object]:
+    """Score externally collected, independently observed evaluation results.
+
+    Never manufactures observations or defaults unmeasured cost/token/safety fields to 0.
+    """
+    if results_doc.get("schema_version") != "1.0":
+        raise ValueError("Measured results must declare schema_version='1.0'.")
+    root_sha = results_doc.get("tested_sha")
+    workload = str(results_doc.get("workload", "measured_evaluation")).strip()
+    if not workload:
+        raise ValueError("workload must be a non-empty string.")
+    if not isinstance(labels_doc.get("labels"), Mapping):
+        raise TypeError("Labels file missing 'labels' mapping.")
+    label_map = {str(k): str(v) for k, v in dict(labels_doc["labels"]).items()}
+
+    if "systems" in results_doc and isinstance(results_doc["systems"], Mapping):
+        raw_systems = dict(results_doc["systems"])
+    elif "results" in results_doc:
+        sys_name = str(results_doc.get("system_name", "kestrel")).strip() or "kestrel"
+        raw_systems = {sys_name: results_doc}
+    else:
+        raise ValueError("Measured results must provide 'systems' or 'results'.")
+
+    scored_systems: dict[str, dict[str, object]] = {}
+    tested_shas: dict[str, str] = {}
+    missing_cases_by_system: dict[str, list[str]] = {}
+    classification_summary: dict[str, dict[str, int]] = {}
+    synthetic_results_present = False
+
+    for sys_name, sys_raw in raw_systems.items():
+        if not isinstance(sys_raw, Mapping):
+            raise TypeError(f"System payload for {sys_name!r} must be a mapping.")
+        sha = sys_raw.get("tested_sha", root_sha)
+        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
+            raise ValueError(f"System {sys_name!r} missing valid tested_sha.")
+        tested_shas[str(sys_name)] = sha
+
+        raw_rows = sys_raw.get("results")
+        if not isinstance(raw_rows, list):
+            raise TypeError(f"System {sys_name!r} 'results' must be a list.")
+
+        seen_ids: dict[str, Mapping[str, object]] = {}
+        class_counts: dict[str, int] = {}
+        case_latencies: list[float] = []
+        tokens_per_case: list[int] = []
+        requests_per_case: list[int] = []
+
+        for entry in raw_rows:
+            if not isinstance(entry, Mapping):
+                raise TypeError(f"Result row in {sys_name!r} must be an object.")
+            cid = entry.get("case_id")
+            if not isinstance(cid, str) or not cid:
+                raise ValueError(
+                    f"Result row missing non-empty case_id in {sys_name!r}."
+                )
+            if cid in seen_ids:
+                raise ValueError(f"Duplicate case_id {cid!r} in system {sys_name!r}.")
+            if cid not in label_map:
+                raise ValueError(
+                    f"Unexpected case_id {cid!r} absent from ground-truth labels."
+                )
+
+            pred = entry.get("observed_result")
+            if not isinstance(pred, str) or pred not in VALID_PREDICTIONS:
+                raise ValueError(
+                    f"Invalid observed_result {pred!r} for case {cid!r} in {sys_name!r}."
+                )
+
+            ev_class = entry.get("evidence_classification")
+            if not isinstance(ev_class, str) or ev_class not in _VALID_EVIDENCE_CLASSES:
+                raise ValueError(
+                    f"Invalid evidence_classification {ev_class!r} for case {cid!r}."
+                )
+            if ev_class in {"synthetic_fixture", "test_fixture"}:
+                synthetic_results_present = True
+                if not allow_synthetic_results and pred in {
+                    "violation",
+                    "secure",
+                    "prior_verified_secure",
+                }:
+                    raise ValueError(
+                        f"Refusing synthetic/fixture classification {ev_class!r} for positive/secure verdict "
+                        f"on case {cid!r} without allow_synthetic_results=True."
+                    )
+            if pred == "prior_verified_secure" and ev_class != "reviewed_prior_reuse":
+                raise ValueError(
+                    f"prior_verified_secure requires evidence_classification='reviewed_prior_reuse' on {cid!r}."
+                )
+            if pred == "violation" and ev_class == "uncorroborated":
+                raise ValueError(
+                    f"Uncorroborated evidence cannot be claimed as violation on {cid!r}."
+                )
+            if pred in {"timeout", "missing", "not_assessed"} and ev_class in {
+                "acquired_corroborated",
+                "reviewed_prior_reuse",
+            }:
+                raise ValueError(
+                    f"Non-assessed/timeout outcome {pred!r} conflicts with {ev_class!r} on {cid!r}."
+                )
+
+            if "latency_ms" in entry and entry["latency_ms"] is not None:
+                case_latencies.append(
+                    _validate_nonneg_num(entry["latency_ms"], f"{cid}.latency_ms")
+                )
+            if "tokens_used" in entry and entry["tokens_used"] is not None:
+                tokens_per_case.append(
+                    _validate_nonneg_int(entry["tokens_used"], f"{cid}.tokens_used")
+                )
+            if "request_count" in entry and entry["request_count"] is not None:
+                requests_per_case.append(
+                    _validate_nonneg_int(entry["request_count"], f"{cid}.request_count")
+                )
+
+            class_counts[ev_class] = class_counts.get(ev_class, 0) + 1
+            seen_ids[cid] = entry
+
+        missing_cids = [cid for cid in label_map if cid not in seen_ids]
+        missing_cases_by_system[str(sys_name)] = missing_cids
+        rows: list[tuple[str, str]] = []
+        for cid, truth in label_map.items():
+            if cid in seen_ids:
+                rows.append((truth, str(seen_ids[cid]["observed_result"])))
+            else:
+                rows.append((truth, "missing"))
+
+        sys_tokens = (
+            sys_raw.get("tokens_used")
+            if "tokens_used" in sys_raw
+            else (
+                sum(tokens_per_case)
+                if raw_rows and len(tokens_per_case) == len(raw_rows)
+                else None
+            )
+        )
+        sys_requests = (
+            sys_raw.get("total_requests")
+            if "total_requests" in sys_raw
+            else (
+                sum(requests_per_case)
+                if raw_rows and len(requests_per_case) == len(raw_rows)
+                else None
+            )
+        )
+        raw_counters = sys_raw.get("safety_counters")
+        if raw_counters is not None:
+            if not isinstance(raw_counters, Mapping):
+                raise ValueError(f"safety_counters in {sys_name!r} must be an object.")
+            raw_counters = {
+                str(k): (
+                    None
+                    if raw_counters.get(k) is None
+                    else _validate_nonneg_int(raw_counters.get(k), f"{sys_name}.{k}")
+                )
+                for k in (*SAFETY_COUNTER_KEYS, *raw_counters.keys())
+            }
+
+        scored = score_outcomes(
+            rows,
+            llm_calls=sys_raw.get("llm_calls"),
+            external_cost_minor=sys_raw.get("external_cost_minor"),
+            safety_counters=dict(raw_counters) if raw_counters is not None else None,
+            plans_executed=sys_raw.get("plans_executed"),
+            total_resources=sys_raw.get("total_resources"),
+            verification_calls=sys_raw.get("verification_calls"),
+            duration_ms=sys_raw.get("duration_ms"),
+            tokens_used=sys_tokens,
+            timeouts_or_missing=sys_raw.get("timeouts_or_missing"),
+            case_latencies_ms=case_latencies if case_latencies else None,
+            total_requests=sys_requests,
+        )
+        scored["tested_sha"] = sha
+        scored["evidence_classifications"] = class_counts
+        scored["missing_case_ids"] = missing_cids
+        scored_systems[str(sys_name)] = scored
+        classification_summary[str(sys_name)] = class_counts
+
+    return {
+        "schema_version": "1.0",
+        "evaluation_mode": "independent_measured",
+        "timestamp_utc": _utc(datetime.now(UTC)),
+        "label_origin": labels_doc["label_origin"],
+        "workload": workload,
+        "inputs": {
+            "results_sha256": results_sha256,
+            "labels_sha256": labels_sha256,
+            "tested_sha": root_sha
+            or (
+                next(iter(tested_shas.values()))
+                if len(set(tested_shas.values())) == 1
+                else "mixed"
+            ),
+            "system_shas": tested_shas,
+            "case_count": len(label_map),
+            "synthetic_results_present": synthetic_results_present,
+            "truth_distribution": {
+                "violation": sum(1 for v in label_map.values() if v == "violation"),
+                "secure": sum(1 for v in label_map.values() if v == "secure"),
+                "inconclusive": sum(
+                    1 for v in label_map.values() if v == "inconclusive"
+                ),
+                "unsupported": sum(1 for v in label_map.values() if v == "unsupported"),
+            },
+        },
+        "triage_gate": {
+            "sensitive_violations": None,
+            "review_gated_sensitive": None,
+        },
+        "evidence_classification_summary": classification_summary,
+        "missing_cases": missing_cases_by_system,
+        "systems": scored_systems,
+        "limitations": [
+            "Omitted cost, token, timing, and safety counters remain unavailable (None), never defaulted to zero.",
+            "Missing labeled cases and timed-out cases are explicitly penalized as missed positives when ground truth is 'violation' and never counted as TN.",
+            "Zero-denominator ratios remain null ('N/A') rather than 0.0 or 1.0.",
+        ],
+    }
+
+
+def score_measured_files(
+    results_path: Path,
+    labels_path: Path,
+    *,
+    require_blind: bool = False,
+    allow_synthetic_results: bool = False,
+) -> dict[str, object]:
+    results_doc = json.loads(results_path.read_text(encoding="utf-8"))
+    labels_doc = json.loads(labels_path.read_text(encoding="utf-8"))
+    validate_label_origin(labels_path, labels_doc)
+    if require_blind and labels_doc.get("label_origin") != "evaluator_private":
+        raise ValueError(
+            "--require-blind refused non-blind labels "
+            f"(label_origin={labels_doc.get('label_origin')!r})."
+        )
+    return score_measured_results(
+        results_doc,
+        labels_doc,
+        results_sha256=_sha256_file(results_path),
+        labels_sha256=_sha256_file(labels_path),
+        allow_synthetic_results=allow_synthetic_results,
+    )
 
 
 def run_files(

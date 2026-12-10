@@ -19,6 +19,16 @@
         "res-shared-ok",
         "res-delegated-ok"
       ],
+      "prior_verified_outcomes": {
+        "res-unchanged-static": {
+          "resource_ref": "res-unchanged-static",
+          "snapshot_ref": "snap-v4-0",
+          "policy_ref": "fixture-ownership-policy-v1",
+          "evidence_grade": "corroborated",
+          "outcome": "secure",
+          "expires_at": "2099-01-01T00:00:00Z"
+        }
+      },
       "resources": [
         {
           "resource_ref": "res-private-sensitive",
