@@ -218,6 +218,10 @@ def test_evaluate_candidate_verification_states_and_store_persistence(tmp_path):
         "issued_at": "2026-01-01T00:00:00Z",
         "expires_at": "2027-01-01T00:00:00Z",
         "revision_index": 1,
+        "context_digest": "c" * 64,
+        "operation_id": "op-1",
+        "policy_digest": "b" * 64,
+        "limits_digest": "d" * 64,
     }
     acq_meta = {
         "producer": "warden",
@@ -226,6 +230,8 @@ def test_evaluate_candidate_verification_states_and_store_persistence(tmp_path):
         "context_digest": "c" * 64,
         "operation_id": "op-1",
         "authorization_digest": "a" * 64,
+        "policy_digest": "b" * 64,
+        "limits_digest": "d" * 64,
     }
     body = {
         "record": record,
@@ -410,3 +416,262 @@ def test_evaluate_candidate_verification_states_and_store_persistence(tmp_path):
     assert resolved["status"] == "resolved"
     assert resolved["retest"]["outcome"] == "fixed"
     assert resolved["verified_live_finding"] is False
+
+
+def test_e01_acquisition_metadata_binding_rejects_mismatched_and_missing_context():
+    import hashlib
+    import hmac
+    from datetime import datetime
+
+    from verification.review_v11 import validate_candidate_evidence
+
+    def sign_acq(body, acq_key):
+        encoded = json.dumps(
+            body, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode("utf-8")
+        return hmac.new(acq_key, encoded, hashlib.sha256).hexdigest()
+
+    acq_key = b"w" * 32
+    record = {
+        **RECORD,
+        "artifact_digest": hashlib.sha256(
+            json.dumps(
+                MEASUREMENT, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest(),
+    }
+    expected = {
+        **{
+            key: record[key]
+            for key in ("run_id", "target_ref", "revision", "plan_id", "oracle_ref")
+        },
+        **{
+            key: MEASUREMENT[key]
+            for key in (
+                "resource_ref",
+                "identity_ref",
+                "snapshot_ref",
+                "authorization_digest",
+            )
+        },
+        "issued_at": "2026-01-01T00:00:00Z",
+        "expires_at": "2027-01-01T00:00:00Z",
+        "context_digest": "c" * 64,
+        "operation_id": "op-1",
+        "policy_digest": "b" * 64,
+        "limits_digest": "d" * 64,
+    }
+    good_meta = {
+        "producer": "warden",
+        "schema_version": "1.1",
+        "source": "actual_lab",
+        "context_digest": "c" * 64,
+        "operation_id": "op-1",
+        "authorization_digest": "a" * 64,
+        "policy_digest": "b" * 64,
+        "limits_digest": "d" * 64,
+    }
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    good_body = {
+        "record": record,
+        "measurement": MEASUREMENT,
+        "acquisition_meta": good_meta,
+    }
+    assert (
+        validate_candidate_evidence(
+            {**good_body, "signature": sign_acq(good_body, acq_key)},
+            expected=expected,
+            now=now,
+            acquisition_key=acq_key,
+            require_acquisition_signature=True,
+        )
+        == "eligible_for_review"
+    )
+
+    for field, bad_val in (
+        ("schema_version", "2.0"),
+        ("context_digest", "e" * 64),
+        ("operation_id", "op-other"),
+        ("policy_digest", "e" * 64),
+        ("limits_digest", "e" * 64),
+    ):
+        bad_meta = {**good_meta, field: bad_val}
+        bad_body = {
+            "record": record,
+            "measurement": MEASUREMENT,
+            "acquisition_meta": bad_meta,
+        }
+        with pytest.raises(ValueError, match="mismatch"):
+            validate_candidate_evidence(
+                {**bad_body, "signature": sign_acq(bad_body, acq_key)},
+                expected=expected,
+                now=now,
+                acquisition_key=acq_key,
+                require_acquisition_signature=True,
+            )
+
+    missing_field_meta = {k: v for k, v in good_meta.items() if k != "limits_digest"}
+    missing_body = {
+        "record": record,
+        "measurement": MEASUREMENT,
+        "acquisition_meta": missing_field_meta,
+    }
+    with pytest.raises(ValueError, match="unsupported acquisition metadata"):
+        validate_candidate_evidence(
+            {**missing_body, "signature": sign_acq(missing_body, acq_key)},
+            expected=expected,
+            now=now,
+            acquisition_key=acq_key,
+            require_acquisition_signature=True,
+        )
+
+    incomplete_expected = {k: v for k, v in expected.items() if k != "policy_digest"}
+    with pytest.raises(ValueError, match="missing expected acquisition context"):
+        validate_candidate_evidence(
+            {**good_body, "signature": sign_acq(good_body, acq_key)},
+            expected=incomplete_expected,
+            now=now,
+            acquisition_key=acq_key,
+            require_acquisition_signature=True,
+        )
+
+
+def test_e02_candidate_verification_store_preserves_monotonic_heads_and_handles_concurrency(
+    tmp_path,
+):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from verification.review_v11 import CandidateVerificationStore
+
+    db_path = tmp_path / "e02-store.db"
+    store = CandidateVerificationStore(db_path)
+
+    # Deliberately choose opaque revision names that sort in opposite lexicographic order:
+    # "rev-z-first" has revision_index=1; "rev-a-second" has revision_index=2.
+    head_v2 = {
+        "finding_id": "finding-e02",
+        "target_ref": "target-1",
+        "revision": "rev-a-second",
+        "status": "resolved",
+        "verified_live_finding": False,
+        "updated_at": "2026-02-02T00:00:00Z",
+    }
+    store.record_assessment(
+        assessment_key="run-2:target-1:plan-1",
+        run_id="run-2",
+        target_ref="target-1",
+        plan_id="plan-1",
+        revision="rev-a-second",
+        revision_index=2,
+        evidence_ref="ev-rev2",
+        record_digest="d" * 64,
+        outcome_body={"status": "resolved", "finding": head_v2},
+        finding=head_v2,
+    )
+
+    # Stale out-of-order revision_index=1 arrives after revision_index=2.
+    stale_v1 = {
+        "finding_id": "finding-e02",
+        "target_ref": "target-1",
+        "revision": "rev-z-first",
+        "status": "review_required",
+        "verified_live_finding": False,
+        "updated_at": "2026-02-01T00:00:00Z",
+    }
+    store.record_assessment(
+        assessment_key="run-1:target-1:plan-1",
+        run_id="run-1",
+        target_ref="target-1",
+        plan_id="plan-1",
+        revision="rev-z-first",
+        revision_index=1,
+        evidence_ref="ev-rev1",
+        record_digest="e" * 64,
+        outcome_body={"status": "review_required", "finding": stale_v1},
+        finding=stale_v1,
+    )
+
+    # Inconclusive uncertainty on run-3 does not wipe out prior head, and stays recorded.
+    store.record_assessment(
+        assessment_key="run-3:target-1:plan-1",
+        run_id="run-3",
+        target_ref="target-1",
+        plan_id="plan-1",
+        revision="rev-c-uncertain",
+        revision_index=3,
+        evidence_ref="ev-rev3",
+        record_digest="f" * 64,
+        outcome_body={
+            "status": "inconclusive",
+            "retest": {"finding_id": "finding-e02", "outcome": "inconclusive"},
+        },
+        finding=None,
+    )
+
+    # Same-revision conflicting status or conflicting revision ordering rejects fail-closed.
+    with pytest.raises(ValueError, match="conflicting candidate revision ordering"):
+        store.record_assessment(
+            assessment_key="run-bad-ord:target-1:plan-1",
+            run_id="run-bad-ord",
+            target_ref="target-1",
+            plan_id="plan-1",
+            revision="rev-unexpected",
+            revision_index=2,
+            evidence_ref="ev-bad-ord",
+            record_digest="1" * 64,
+            outcome_body={"status": "resolved"},
+            finding=None,
+        )
+    with pytest.raises(ValueError, match="conflicting candidate finding head"):
+        store.record_assessment(
+            assessment_key="run-2b:target-1:plan-2",
+            run_id="run-2b",
+            target_ref="target-1",
+            plan_id="plan-2",
+            revision="rev-a-second",
+            revision_index=2,
+            evidence_ref="ev-conflict-head",
+            record_digest="2" * 64,
+            outcome_body={"status": "reopened"},
+            finding={**head_v2, "status": "reopened"},
+        )
+
+    # Restart persistence preserves rev-a-second head and all historical assessments.
+    restarted = CandidateVerificationStore(db_path)
+    persisted_head = restarted.get_finding_head("finding-e02")
+    assert persisted_head is not None
+    assert persisted_head["revision_index"] == 2
+    assert persisted_head["revision"] == "rev-a-second"
+    assert persisted_head["finding"]["status"] == "resolved"
+    history = restarted.list_assessments(target_ref="target-1")
+    assert [row["revision_index"] for row in history] == [1, 2, 3]
+
+    # Concurrent mixed-order writes serialize cleanly and keep highest revision_index=5 head.
+    def write_rev(idx: int) -> None:
+        rev_name = f"rev-concurrent-{10 - idx}"
+        f_doc = {
+            "finding_id": "finding-concurrent",
+            "target_ref": "target-conc",
+            "revision": rev_name,
+            "status": "resolved" if idx == 5 else "reopened",
+            "verified_live_finding": False,
+        }
+        CandidateVerificationStore(db_path).record_assessment(
+            assessment_key=f"conc-{idx}",
+            run_id=f"run-conc-{idx}",
+            target_ref="target-conc",
+            plan_id="plan-conc",
+            revision=rev_name,
+            revision_index=idx,
+            evidence_ref=f"ev-conc-{idx}",
+            record_digest=f"{idx}" * 64,
+            outcome_body={"status": f_doc["status"], "finding": f_doc},
+            finding=f_doc,
+        )
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(write_rev, [4, 1, 5, 2, 3]))
+    conc_head = restarted.get_finding_head("finding-concurrent")
+    assert conc_head is not None
+    assert conc_head["revision_index"] == 5
+    assert conc_head["finding"]["status"] == "resolved"

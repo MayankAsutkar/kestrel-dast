@@ -149,7 +149,7 @@ def configure_candidate(app, service, backend=None):
             if not isinstance(vsource, dict) or set(vsource) != {"origin", "token"}:
                 raise ValueError("invalid Verification service configuration")
             vpeer = NetworkCandidateClient(vsource["origin"], vsource["token"])
-        state = CandidateController(document["state_path"], None, "")
+        state = CandidateController(document["state_path"], None, "", contexts=contexts)
 
         class ControllerBackend:
             def project(self, bearer, run_id, after=""):
@@ -163,22 +163,43 @@ def configure_candidate(app, service, backend=None):
                     target_ref=context.target_ref,
                 )
                 return state.project(
-                    run_id=run_id, target_ref=context.target_ref, after=after
+                    run_id=run_id,
+                    target_ref=context.target_ref,
+                    after=after,
+                    expected_context=context,
                 )
 
             async def refresh(self, bearer, *, run_id, target_ref):
                 identities.require(
                     bearer, role="controller", run_id=run_id, target_ref=target_ref
                 )
+                context = next(
+                    (
+                        c
+                        for c in contexts
+                        if c.run_id == run_id and c.target_ref == target_ref
+                    ),
+                    None,
+                )
+                if context is None:
+                    raise ValueError("unknown candidate run")
+                if datetime.fromisoformat(context.expires_at) <= datetime.now(UTC):
+                    raise ValueError("reviewed candidate run expired")
                 graph = await state.refresh_via_transport(
                     peer, run_id=run_id, target_ref=target_ref
                 )
+                if graph.revision != context.revision or graph.target_ref != target_ref:
+                    raise ValueError("candidate discovery revision scope mismatch")
                 payload = graph.model_dump()
                 if vpeer is not None:
                     payload[
                         "verification"
                     ] = await state.refresh_verification_via_transport(
-                        vpeer, run_id=run_id, target_ref=target_ref
+                        vpeer,
+                        run_id=run_id,
+                        target_ref=target_ref,
+                        expected_revision=context.revision,
+                        expected_context=context,
                     )
                 return payload
 
@@ -296,6 +317,7 @@ def configure_candidate(app, service, backend=None):
                 if source_mode not in {"synthetic", "acquired"}:
                     raise ValueError("unsupported verification source mode")
 
+                trusted_expected = dict(expected)
                 if "decision_attestation" in item or source_mode == "acquired":
                     att_key = _load_key(
                         "KESTREL_CANDIDATE_ATTESTATION_KEY_FILE",
@@ -321,6 +343,23 @@ def configure_candidate(app, service, backend=None):
                         != expected.get("authorization_digest")
                     ):
                         raise ValueError("attested decision authorization mismatch")
+                    trusted_context_fields = {
+                        "context_digest": context.binding_digest,
+                        "operation_id": item["operation_id"],
+                        "policy_digest": context.policy_digest,
+                        "limits_digest": context.limits_digest,
+                        "authorization_digest": decision["plan_digest"],
+                        "policy_ref": context.policy_ref,
+                        "policy_revision": context.policy_revision,
+                    }
+                    for field_name, field_value in trusted_context_fields.items():
+                        if (
+                            field_name in trusted_expected
+                            and trusted_expected[field_name] is not None
+                            and str(trusted_expected[field_name]) != str(field_value)
+                        ):
+                            raise ValueError("expected context binding mismatch")
+                        trusted_expected[field_name] = field_value
 
                 acq_key = (
                     _load_key(
@@ -332,7 +371,7 @@ def configure_candidate(app, service, backend=None):
                 )
                 return evaluate_candidate_verification(
                     evidence,
-                    expected=expected,
+                    expected=trusted_expected,
                     resource_policy=item["resource_policy"],
                     now=now,
                     synthetic_only=(source_mode == "synthetic"),

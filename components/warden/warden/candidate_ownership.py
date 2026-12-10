@@ -204,6 +204,7 @@ def produce_reviewed_acquisition(
     ctx_exp = _parse_utc(reviewed_ctx.expires_at, "context expires_at")
     if now_dt >= ctx_exp:
         raise ValueError("reviewed context expired")
+    _require_clean_text(operation_id, "operation_id")
     if (
         binding.get("run_id") != reviewed_ctx.run_id
         or binding.get("target_ref") != reviewed_ctx.target_ref
@@ -211,6 +212,21 @@ def produce_reviewed_acquisition(
         or binding.get("identity_ref") != reviewed_ctx.identity_ref
     ):
         raise ValueError("reviewed context binding mismatch")
+    for ctx_field, bind_key in (
+        ("binding_digest", "context_digest"),
+        ("policy_digest", "policy_digest"),
+        ("limits_digest", "limits_digest"),
+        ("policy_ref", "policy_ref"),
+        ("limits_ref", "limits_ref"),
+        ("policy_revision", "policy_revision"),
+        ("limits_revision", "limits_revision"),
+    ):
+        if (
+            bind_key in binding
+            and binding[bind_key] is not None
+            and binding[bind_key] != getattr(reviewed_ctx, ctx_field)
+        ):
+            raise ValueError("reviewed context binding mismatch")
 
     from contracts.authorization_attestation import verify as verify_decision_attestation
 

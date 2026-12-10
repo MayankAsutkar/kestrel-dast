@@ -342,6 +342,9 @@ def test_controller_verification_product_candidate_projection_lifecycle(
             assert ev_data["verified_live_finding"] is False
             assert ev_data["finding"]["status"] == "review_required"
             assert ev_data["provenance"]["policy_ref"] == context.policy_ref
+            assert ev_data["provenance"]["context_digest"] == context.binding_digest
+            assert ev_data["provenance"]["policy_digest"] == context.policy_digest
+            assert ev_data["provenance"]["limits_digest"] == context.limits_digest
 
         # Stop Verification; refresh fails without destroying persisted projection.
         va.state.acceptance_server.should_exit = True
@@ -364,12 +367,55 @@ def test_controller_verification_product_candidate_projection_lifecycle(
             )
             assert failed.status_code == 503
 
-        restarted = CandidateController(controller_doc["state_path"], None, "")
+        restarted = CandidateController(
+            controller_doc["state_path"], None, "", contexts=[context]
+        )
         projected = restarted.project(
             run_id=context.run_id, target_ref=context.target_ref
         )
         assert projected["evidence"]["status"] == "available"
         assert projected["evidence"]["data"]["status"] == "review_required"
+
+        # E03: Controller rejects wrong run/target/revision/context provenance and stays unavailable.
+        import pytest as _pytest
+
+        scoped_ctrl = CandidateController(
+            tmp_path / "e03-scope.db", None, "", contexts=[context]
+        )
+        good_prov = dict(ev_data["provenance"])
+        base_verif = {
+            "status": "review_required",
+            "source": "actual_lab",
+            "verified_live_finding": False,
+            "provenance": good_prov,
+            "finding": ev_data["finding"],
+        }
+        for bad_verif in (
+            {k: v for k, v in base_verif.items() if k != "provenance"},
+            {**base_verif, "provenance": {**good_prov, "run_id": "run-wrong"}},
+            {**base_verif, "provenance": {**good_prov, "target_ref": "target-wrong"}},
+            {**base_verif, "provenance": {**good_prov, "revision": "rev-stale"}},
+            {**base_verif, "provenance": {**good_prov, "revision": "unknown"}},
+            {**base_verif, "provenance": {**good_prov, "policy_digest": "0" * 64}},
+            {
+                **base_verif,
+                "finding": {**ev_data["finding"], "revision": "rev-other"},
+            },
+        ):
+            with _pytest.raises((ValueError, TypeError)):
+                scoped_ctrl.persist_verification(
+                    run_id=context.run_id,
+                    target_ref=context.target_ref,
+                    verification=bad_verif,
+                    expected_revision=context.revision,
+                    expected_context=context,
+                )
+        assert (
+            scoped_ctrl.project(run_id=context.run_id, target_ref=context.target_ref)[
+                "evidence"
+            ]["status"]
+            == "unavailable"
+        )
     wa.state.svc.close()
 
 

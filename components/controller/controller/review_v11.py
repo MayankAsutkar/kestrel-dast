@@ -45,7 +45,20 @@ def _sanitize_candidate_value(value):
     return value
 
 
-def _validate_candidate_verification(value: object) -> dict:
+def _ctx_field(ctx, name: str):
+    if isinstance(ctx, dict):
+        return ctx.get(name)
+    return getattr(ctx, name, None)
+
+
+def _validate_candidate_verification(
+    value: object,
+    *,
+    expected_run_id: str | None = None,
+    expected_target_ref: str | None = None,
+    expected_revision: str | None = None,
+    expected_context=None,
+) -> dict:
     if not isinstance(value, dict):
         raise TypeError("invalid candidate verification payload")
     status = value.get("status")
@@ -54,12 +67,101 @@ def _validate_candidate_verification(value: object) -> dict:
         raise ValueError("invalid candidate verification status or source")
     if value.get("verified_live_finding", False) is not False:
         raise ValueError("candidate verification cannot assert verified_live_finding")
-    finding = value.get("finding")
+
+    provenance = value.get("provenance")
     if (
-        isinstance(finding, dict)
-        and finding.get("verified_live_finding", False) is not False
-    ):
-        raise ValueError("candidate finding cannot assert verified_live_finding")
+        expected_run_id is not None
+        or expected_target_ref is not None
+        or expected_revision is not None
+        or expected_context is not None
+    ) and not isinstance(provenance, dict):
+        raise ValueError("candidate verification missing provenance")
+
+    rev = None
+    if isinstance(provenance, dict):
+        if expected_run_id is not None and provenance.get("run_id") != expected_run_id:
+            raise ValueError("candidate verification run_id scope mismatch")
+        if (
+            expected_target_ref is not None
+            and provenance.get("target_ref") != expected_target_ref
+        ):
+            raise ValueError("candidate verification target_ref scope mismatch")
+        rev = provenance.get("revision")
+        if not isinstance(rev, str) or not rev or rev == "unknown":
+            raise ValueError("candidate verification unreviewed revision")
+        if expected_revision is not None and rev != expected_revision:
+            raise ValueError("candidate verification revision mismatch")
+        if expected_context is not None:
+            ctx_run = _ctx_field(expected_context, "run_id")
+            ctx_target = _ctx_field(expected_context, "target_ref")
+            ctx_rev = _ctx_field(expected_context, "revision")
+            ctx_pol_ref = _ctx_field(expected_context, "policy_ref")
+            ctx_pol_rev = _ctx_field(expected_context, "policy_revision")
+            ctx_digest = _ctx_field(expected_context, "binding_digest") or _ctx_field(
+                expected_context, "context_digest"
+            )
+            ctx_pol_dig = _ctx_field(expected_context, "policy_digest")
+            ctx_lim_dig = _ctx_field(expected_context, "limits_digest")
+            if (
+                provenance.get("run_id") != ctx_run
+                or provenance.get("target_ref") != ctx_target
+                or not isinstance(ctx_rev, str)
+                or ctx_rev == "unknown"
+                or rev != ctx_rev
+            ):
+                raise ValueError("candidate verification context scope mismatch")
+            if ctx_pol_ref is not None and provenance.get("policy_ref") != ctx_pol_ref:
+                raise ValueError("candidate verification policy_ref mismatch")
+            if ctx_pol_rev is not None and str(
+                provenance.get("policy_revision")
+            ) != str(ctx_pol_rev):
+                raise ValueError("candidate verification policy_revision mismatch")
+            for p_key, c_val in (
+                ("context_digest", ctx_digest),
+                ("policy_digest", ctx_pol_dig),
+                ("limits_digest", ctx_lim_dig),
+            ):
+                if c_val is not None:
+                    if (
+                        source in {"actual_lab", "approved_staging"}
+                        and status != "unsupported"
+                        and p_key not in provenance
+                    ):
+                        raise ValueError(
+                            "acquired verification missing context digest provenance"
+                        )
+                    if p_key in provenance and provenance.get(p_key) != c_val:
+                        raise ValueError(
+                            "candidate verification context digest mismatch"
+                        )
+
+    finding = value.get("finding")
+    if finding is not None:
+        if not isinstance(finding, dict):
+            raise TypeError("invalid candidate finding payload")
+        if finding.get("verified_live_finding", False) is not False:
+            raise ValueError("candidate finding cannot assert verified_live_finding")
+        target_expect = expected_target_ref or (
+            provenance.get("target_ref") if isinstance(provenance, dict) else None
+        )
+        if target_expect is not None and finding.get("target_ref") != target_expect:
+            raise ValueError("candidate finding target_ref scope mismatch")
+        rev_expect = expected_revision or rev
+        if rev_expect is not None and finding.get("revision") != rev_expect:
+            raise ValueError("candidate finding revision scope mismatch")
+
+    retest = value.get("retest")
+    if retest is not None:
+        if not isinstance(retest, dict):
+            raise TypeError("invalid candidate retest payload")
+        rev_expect = expected_revision or rev
+        if (
+            rev_expect is not None
+            and retest.get("revision") is not None
+            and retest.get("revision") != rev_expect
+        ):
+            raise ValueError("candidate retest revision scope mismatch")
+
     sanitized = _sanitize_candidate_value(value)
     sanitized["verified_live_finding"] = False
     return sanitized
@@ -67,13 +169,20 @@ def _validate_candidate_verification(value: object) -> dict:
 
 class CandidateController:
     def __init__(
-        self, path, discovery, bearer, verification=None, verification_bearer=""
+        self,
+        path,
+        discovery,
+        bearer,
+        verification=None,
+        verification_bearer="",
+        contexts=None,
     ):
         self.path = str(path)
         self.discovery = discovery
         self.bearer = bearer
         self.verification = verification
         self.verification_bearer = verification_bearer
+        self._contexts = {c.run_id: c for c in contexts} if contexts else {}
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS candidate_inventory (run_id TEXT PRIMARY KEY, target_ref TEXT NOT NULL, body TEXT NOT NULL, impact TEXT NOT NULL)"
@@ -200,31 +309,102 @@ class CandidateController:
             )
         return graph
 
-    def persist_verification(self, *, run_id, target_ref, verification):
-        validated = _validate_candidate_verification(verification)
+    def persist_verification(
+        self,
+        *,
+        run_id,
+        target_ref,
+        verification,
+        expected_revision=None,
+        expected_context=None,
+    ):
+        ctx = (
+            expected_context
+            if expected_context is not None
+            else self._contexts.get(run_id)
+        )
+        validated = _validate_candidate_verification(
+            verification,
+            expected_run_id=run_id,
+            expected_target_ref=target_ref,
+            expected_revision=expected_revision,
+            expected_context=ctx,
+        )
+
+        def stable_view(doc: dict) -> dict:
+            out = {k: v for k, v in doc.items() if k != "evaluated_at"}
+            if isinstance(out.get("finding"), dict):
+                out["finding"] = {
+                    k: v for k, v in out["finding"].items() if k != "updated_at"
+                }
+            if isinstance(out.get("retest"), dict):
+                out["retest"] = {
+                    k: v for k, v in out["retest"].items() if k != "evaluated_at"
+                }
+            return out
+
+        encoded = canonical(validated).decode()
         with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            inv_row = db.execute(
+                "SELECT body FROM candidate_inventory WHERE run_id=? AND target_ref=?",
+                (run_id, target_ref),
+            ).fetchone()
+            if inv_row is not None:
+                inv_doc = json.loads(inv_row[0])
+                if inv_doc.get("revision") != validated["provenance"]["revision"]:
+                    raise ValueError(
+                        "candidate verification disagrees with inventory revision"
+                    )
+            prior = db.execute(
+                "SELECT body FROM candidate_verification WHERE run_id=? AND target_ref=?",
+                (run_id, target_ref),
+            ).fetchone()
+            if prior is not None:
+                prior_doc = json.loads(prior[0])
+                if stable_view(prior_doc) != stable_view(validated):
+                    raise ValueError("conflicting candidate verification mutation")
+                return prior_doc
             db.execute(
-                "INSERT OR REPLACE INTO candidate_verification VALUES (?,?,?)",
-                (run_id, target_ref, canonical(validated).decode()),
+                "INSERT INTO candidate_verification VALUES (?,?,?)",
+                (run_id, target_ref, encoded),
             )
         return validated
 
-    def refresh_verification(self, *, run_id, target_ref):
+    def refresh_verification(
+        self, *, run_id, target_ref, expected_revision=None, expected_context=None
+    ):
         if self.verification is None:
             raise ValueError("verification dependency unavailable")
         result = self.verification.refresh(
             self.verification_bearer, run_id=run_id, target_ref=target_ref
         )
         return self.persist_verification(
-            run_id=run_id, target_ref=target_ref, verification=result
+            run_id=run_id,
+            target_ref=target_ref,
+            verification=result,
+            expected_revision=expected_revision,
+            expected_context=expected_context,
         )
 
-    async def refresh_verification_via_transport(self, client, *, run_id, target_ref):
+    async def refresh_verification_via_transport(
+        self,
+        client,
+        *,
+        run_id,
+        target_ref,
+        expected_revision=None,
+        expected_context=None,
+    ):
         result = await client.call(
             "refresh", {"run_id": run_id, "target_ref": target_ref}
         )
         return self.persist_verification(
-            run_id=run_id, target_ref=target_ref, verification=result
+            run_id=run_id,
+            target_ref=target_ref,
+            verification=result,
+            expected_revision=expected_revision,
+            expected_context=expected_context,
         )
 
     def inventory(self, *, run_id, target_ref):
@@ -237,7 +417,7 @@ class CandidateController:
             raise ValueError("inventory unavailable")
         return GraphSnapshot.model_validate(json.loads(row[0])).model_dump()
 
-    def project(self, *, run_id, target_ref, after="", limit=20):
+    def project(self, *, run_id, target_ref, after="", limit=20, expected_context=None):
         if (
             type(limit) is not int
             or not 1 <= limit <= 100
@@ -264,7 +444,17 @@ class CandidateController:
         if verif_row is None:
             evidence = {"status": "unavailable"}
         else:
-            verif_data = _validate_candidate_verification(json.loads(verif_row[0]))
+            ctx = (
+                expected_context
+                if expected_context is not None
+                else self._contexts.get(run_id)
+            )
+            verif_data = _validate_candidate_verification(
+                json.loads(verif_row[0]),
+                expected_run_id=run_id,
+                expected_target_ref=target_ref,
+                expected_context=ctx,
+            )
             if verif_data["status"] == "unsupported":
                 evidence = {
                     "status": "unsupported",

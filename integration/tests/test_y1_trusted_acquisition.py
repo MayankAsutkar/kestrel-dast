@@ -418,5 +418,43 @@ def test_reviewed_acquisition_handoff_blocks_live_exec_and_enforces_attestation(
         assert fail_res["status"] == "inconclusive"
         assert fail_res["reason_code"] == "failed_control"
         assert fail_res["finding"] is None
+
+        # E01: Warden refuses mismatched optional context digests; Verification refuses
+        # signed envelopes whose acquisition_meta disagrees with ReviewedRunContext.
+        with pytest.raises(ValueError, match="reviewed context binding mismatch"):
+            produce_reviewed_acquisition(
+                context=context,
+                binding={**binding, "policy_digest": "f" * 64},
+                decision_attestation=attestation,
+                attestation_key=att_key,
+                operation_id=operation_id,
+                captures=captures,
+                source_keys=source_keys,
+                acquisition_key=acq_key,
+                source="actual_lab",
+                now=now_str,
+            )
+
+        wrong_ctx_acq = deepcopy(acquired)
+        wrong_ctx_acq["acquisition_meta"]["limits_digest"] = "9" * 64
+        wrong_ctx_body = {
+            "record": wrong_ctx_acq["record"],
+            "measurement": wrong_ctx_acq["measurement"],
+            "acquisition_meta": wrong_ctx_acq["acquisition_meta"],
+        }
+        wrong_ctx_acq["signature"] = hmac.new(
+            acq_key, canonical(wrong_ctx_body), hashlib.sha256
+        ).hexdigest()
+        bad_meta_doc = deepcopy(doc)
+        bad_meta_doc["state_path"] = str(tmp_path / "verif-bad-meta-state.db")
+        bad_meta_doc["batches"][context.run_id]["evidence"] = wrong_ctx_acq
+        bad_meta_app = load_app(bad_meta_doc)
+        with pytest.raises(ValueError, match="rejected"):
+            asyncio.run(
+                CandidateClient(bad_meta_app, "verif-secret").call(
+                    "refresh",
+                    {"run_id": context.run_id, "target_ref": context.target_ref},
+                )
+            )
     finally:
         service.close()

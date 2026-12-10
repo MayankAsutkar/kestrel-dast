@@ -339,6 +339,10 @@ class CandidateProvenance(Strict):
     audit_refs: RefList = Field(default_factory=list)
     policy_ref: OptRef | None = None
     policy_revision: OptRef | NonNegative | None = None
+    context_digest: Digest | None = None
+    operation_id: OptRef | None = None
+    policy_digest: Digest | None = None
+    limits_digest: Digest | None = None
 
 
 class CandidateFindingSummary(Strict):

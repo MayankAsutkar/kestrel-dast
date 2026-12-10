@@ -136,11 +136,27 @@ class ReviewResourcePolicy(Strict):
         return self.relationship in ("shared", "delegated")
 
 
+_REQUIRED_ACQ_META_KEYS = frozenset(
+    {
+        "producer",
+        "schema_version",
+        "source",
+        "context_digest",
+        "operation_id",
+        "authorization_digest",
+        "policy_digest",
+        "limits_digest",
+    }
+)
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
 def _verify_acquisition_envelope(
     raw_value: dict,
     record: ReviewEvidenceRecord | SyntheticReviewEvidenceRecord,
     measurement: ReviewOwnershipMeasurement,
     *,
+    expected: dict,
     acquisition_meta: dict | None,
     acquisition_signature: str | None,
     acquisition_key: bytes | None,
@@ -152,11 +168,41 @@ def _verify_acquisition_envelope(
         or not isinstance(acquisition_signature, str)
     ):
         raise ValueError("untrusted acquisition signature")
+    if set(acquisition_meta) != _REQUIRED_ACQ_META_KEYS:
+        raise ValueError("unsupported acquisition metadata")
     if (
         acquisition_meta.get("producer") != "warden"
+        or acquisition_meta.get("schema_version") != "1.1"
         or acquisition_meta.get("source") != record.source
-        or acquisition_meta.get("authorization_digest")
-        != measurement.authorization_digest
+    ):
+        raise ValueError("acquisition provenance mismatch")
+    _require_clean_text(acquisition_meta.get("operation_id"), "operation_id")
+    for digest_key in (
+        "context_digest",
+        "authorization_digest",
+        "policy_digest",
+        "limits_digest",
+    ):
+        val = acquisition_meta.get(digest_key)
+        if not isinstance(val, str) or not _HEX64_RE.fullmatch(val):
+            raise ValueError("invalid acquisition metadata digest")
+    required_expected = (
+        "context_digest",
+        "operation_id",
+        "authorization_digest",
+        "policy_digest",
+        "limits_digest",
+    )
+    if any(not expected.get(key) for key in required_expected):
+        raise ValueError("missing expected acquisition context")
+    if (
+        acquisition_meta["authorization_digest"] != measurement.authorization_digest
+        or any(acquisition_meta[key] != expected[key] for key in required_expected)
+        or (
+            "schema_version" in expected
+            and expected["schema_version"] is not None
+            and expected["schema_version"] != acquisition_meta["schema_version"]
+        )
     ):
         raise ValueError("acquisition provenance mismatch")
     envelope_body = {
@@ -248,6 +294,7 @@ def validate_candidate_evidence(
             evidence_input,
             record,
             measurement,
+            expected=expected,
             acquisition_meta=acquisition_meta,
             acquisition_signature=acquisition_signature,
             acquisition_key=acquisition_key,
@@ -323,8 +370,60 @@ class CandidateVerificationStore:
                     run_id TEXT NOT NULL,
                     body TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS candidate_revision_order (
+                    target_ref TEXT NOT NULL,
+                    revision TEXT NOT NULL,
+                    revision_index INTEGER NOT NULL,
+                    PRIMARY KEY (target_ref, revision),
+                    UNIQUE (target_ref, revision_index)
+                );
                 """
             )
+
+    def get_finding_head(self, finding_id: str) -> dict | None:
+        with closing(sqlite3.connect(self.path, timeout=5)) as db:
+            row = db.execute(
+                "SELECT revision_index, revision, target_ref, run_id, body FROM candidate_finding_heads WHERE finding_id=?",
+                (finding_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return {
+            "finding_id": finding_id,
+            "revision_index": row[0],
+            "revision": row[1],
+            "target_ref": row[2],
+            "run_id": row[3],
+            "finding": json.loads(row[4]),
+        }
+
+    def list_assessments(
+        self, *, run_id: str | None = None, target_ref: str | None = None
+    ) -> list[dict]:
+        clauses: list[str] = []
+        params: list[str] = []
+        if run_id is not None:
+            clauses.append("run_id=?")
+            params.append(run_id)
+        if target_ref is not None:
+            clauses.append("target_ref=?")
+            params.append(target_ref)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with closing(sqlite3.connect(self.path, timeout=5)) as db:
+            rows = db.execute(
+                f"SELECT revision_index, revision, run_id, target_ref, body FROM candidate_assessments {where} ORDER BY revision_index ASC, rowid ASC",
+                params,
+            ).fetchall()
+        return [
+            {
+                "revision_index": r[0],
+                "revision": r[1],
+                "run_id": r[2],
+                "target_ref": r[3],
+                "assessment": json.loads(r[4]),
+            }
+            for r in rows
+        ]
 
     def record_assessment(
         self,
@@ -340,6 +439,10 @@ class CandidateVerificationStore:
         outcome_body: dict,
         finding: dict | None,
     ) -> dict:
+        if type(revision_index) is not int or revision_index < 1:
+            raise ValueError("invalid revision_index ordering")
+        if not isinstance(revision, str) or not revision or revision == "unknown":
+            raise ValueError("unreviewed revision")
         encoded = _canonical_bytes(outcome_body).decode("utf-8")
 
         def stable_view(doc: dict) -> dict:
@@ -354,17 +457,26 @@ class CandidateVerificationStore:
                 }
             return out
 
+        def stable_finding(doc: dict) -> dict:
+            return {k: v for k, v in doc.items() if k != "updated_at"}
+
         with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             prior = db.execute(
-                "SELECT record_digest, body FROM candidate_assessments WHERE assessment_key=?",
+                "SELECT run_id, target_ref, plan_id, revision, revision_index, evidence_ref, record_digest, body FROM candidate_assessments WHERE assessment_key=?",
                 (assessment_key,),
             ).fetchone()
             if prior is not None:
-                prior_doc = json.loads(prior[1])
-                if prior[0] != record_digest or stable_view(prior_doc) != stable_view(
-                    outcome_body
-                ):
+                prior_doc = json.loads(prior[7])
+                if prior[:7] != (
+                    run_id,
+                    target_ref,
+                    plan_id,
+                    revision,
+                    revision_index,
+                    evidence_ref,
+                    record_digest,
+                ) or stable_view(prior_doc) != stable_view(outcome_body):
                     raise ValueError("candidate verification is immutable")
                 return prior_doc
 
@@ -385,9 +497,68 @@ class CandidateVerificationStore:
                     (evidence_ref, record_digest, run_id, target_ref, revision),
                 )
 
+            rev_matches = db.execute(
+                "SELECT revision, revision_index FROM candidate_revision_order WHERE target_ref=? AND (revision=? OR revision_index=?)",
+                (target_ref, revision, revision_index),
+            ).fetchall()
+            if rev_matches and rev_matches != [(revision, revision_index)]:
+                raise ValueError("conflicting candidate revision ordering")
+            if not rev_matches:
+                db.execute(
+                    "INSERT INTO candidate_revision_order VALUES (?,?,?)",
+                    (target_ref, revision, revision_index),
+                )
+
             finding_id = (
-                finding.get("finding_id") if isinstance(finding, dict) else None
+                finding.get("finding_id")
+                if isinstance(finding, dict)
+                else (
+                    outcome_body["retest"].get("finding_id")
+                    if isinstance(outcome_body.get("retest"), dict)
+                    else None
+                )
             )
+            if isinstance(finding, dict) and finding_id:
+                head_row = db.execute(
+                    "SELECT revision_index, revision, target_ref, body FROM candidate_finding_heads WHERE finding_id=?",
+                    (finding_id,),
+                ).fetchone()
+                if head_row is not None:
+                    head_idx, head_rev, head_target, head_body = head_row
+                    if head_target != target_ref:
+                        raise ValueError("conflicting candidate finding target scope")
+                    if revision_index == head_idx:
+                        if revision != head_rev:
+                            raise ValueError("conflicting candidate revision ordering")
+                        if stable_finding(finding) != stable_finding(
+                            json.loads(head_body)
+                        ):
+                            raise ValueError("conflicting candidate finding head")
+                    elif revision_index > head_idx:
+                        db.execute(
+                            "UPDATE candidate_finding_heads SET revision_index=?, revision=?, run_id=?, body=? WHERE finding_id=?",
+                            (
+                                revision_index,
+                                revision,
+                                run_id,
+                                _canonical_bytes(finding).decode("utf-8"),
+                                finding_id,
+                            ),
+                        )
+                    # Stale out-of-order revision_index < head_idx preserves historical assessment
+                    # without replacing the newer candidate_finding_heads row.
+                else:
+                    db.execute(
+                        "INSERT INTO candidate_finding_heads(finding_id, revision_index, revision, target_ref, run_id, body) VALUES (?,?,?,?,?,?)",
+                        (
+                            finding_id,
+                            revision_index,
+                            revision,
+                            target_ref,
+                            run_id,
+                            _canonical_bytes(finding).decode("utf-8"),
+                        ),
+                    )
             db.execute(
                 "INSERT INTO candidate_assessments VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (
@@ -403,26 +574,6 @@ class CandidateVerificationStore:
                     encoded,
                 ),
             )
-            if isinstance(finding, dict) and finding_id:
-                db.execute(
-                    """
-                    INSERT INTO candidate_finding_heads(finding_id, revision_index, revision, target_ref, run_id, body)
-                    VALUES (?,?,?,?,?,?)
-                    ON CONFLICT(finding_id) DO UPDATE SET
-                        revision_index=excluded.revision_index,
-                        revision=excluded.revision,
-                        run_id=excluded.run_id,
-                        body=excluded.body
-                    """,
-                    (
-                        finding_id,
-                        revision_index,
-                        revision,
-                        target_ref,
-                        run_id,
-                        _canonical_bytes(finding).decode("utf-8"),
-                    ),
-                )
         return outcome_body
 
     def get_run_assessment(self, run_id: str, target_ref: str) -> dict | None:
@@ -460,8 +611,42 @@ def evaluate_candidate_verification(
     )
     if policy.resource_ref != expected.get("resource_ref"):
         raise ValueError("resource policy mismatch")
+    if (
+        policy.policy_ref is not None
+        and expected.get("policy_ref") is not None
+        and policy.policy_ref != expected.get("policy_ref")
+    ):
+        raise ValueError("resource policy mismatch")
+    if (
+        policy.policy_revision is not None
+        and expected.get("policy_revision") is not None
+        and str(policy.policy_revision) != str(expected.get("policy_revision"))
+    ):
+        raise ValueError("resource policy mismatch")
+
+    raw_revision_index = expected.get("revision_index", 1)
+    if type(raw_revision_index) is not int or raw_revision_index < 1:
+        raise ValueError("invalid revision_index ordering")
+    revision_index = raw_revision_index
 
     def unsupported_response(reason_code: str, source_val: str = "unknown") -> dict:
+        prov: dict[str, object] = {
+            "run_id": expected.get("run_id"),
+            "target_ref": expected.get("target_ref"),
+            "revision": expected.get("revision"),
+            "plan_id": expected.get("plan_id"),
+            "policy_ref": policy.policy_ref,
+            "policy_revision": policy.policy_revision,
+        }
+        for key_name in (
+            "context_digest",
+            "operation_id",
+            "policy_digest",
+            "limits_digest",
+            "authorization_digest",
+        ):
+            if expected.get(key_name) is not None:
+                prov[key_name] = expected.get(key_name)
         return {
             "status": "unsupported",
             "outcome": "unsupported",
@@ -475,14 +660,7 @@ def evaluate_candidate_verification(
                 if retest is not None
                 else None
             ),
-            "provenance": {
-                "run_id": expected.get("run_id"),
-                "target_ref": expected.get("target_ref"),
-                "revision": expected.get("revision"),
-                "plan_id": expected.get("plan_id"),
-                "policy_ref": policy.policy_ref,
-                "policy_revision": policy.policy_revision,
-            },
+            "provenance": prov,
             "redacted": True,
             "evaluated_at": now_iso,
         }
@@ -502,7 +680,6 @@ def evaluate_candidate_verification(
             "unsupported_schema", str(value["record"].get("source", "unknown"))
         )
 
-    revision_index = int(expected.get("revision_index", 1))
     if retest is not None:
         if not bool(retest.get("same_scope", True)):
             return unsupported_response(
@@ -513,10 +690,29 @@ def evaluate_candidate_verification(
         prev_run = retest.get("previous_run_id")
         prev_updated = retest.get("previous_updated_at")
         reviewed_at = retest.get("reviewed_at")
+        stored_head = (
+            store.get_finding_head(str(retest.get("finding_id")))
+            if store is not None and retest.get("finding_id")
+            else None
+        )
+        if stored_head is not None and stored_head["target_ref"] != expected.get(
+            "target_ref"
+        ):
+            return unsupported_response(
+                "retest_scope_mismatch", str(value["record"].get("source", "unknown"))
+            )
         if (
             expected.get("revision") == prev_rev
             or (prev_run is not None and expected.get("run_id") == prev_run)
             or (isinstance(prev_idx, int) and revision_index <= prev_idx)
+            or (
+                stored_head is not None
+                and (
+                    revision_index <= stored_head["revision_index"]
+                    or expected.get("revision") == stored_head["revision"]
+                    or expected.get("run_id") == stored_head["run_id"]
+                )
+            )
             or (
                 isinstance(prev_updated, str)
                 and isinstance(reviewed_at, str)
@@ -697,6 +893,34 @@ def evaluate_candidate_verification(
             "evaluated_at": now_iso,
         }
 
+    acq_meta = (
+        value.get("acquisition_meta")
+        if isinstance(value.get("acquisition_meta"), dict)
+        else {}
+    )
+    provenance: dict[str, object] = {
+        "evidence_ref": record["evidence_ref"],
+        "run_id": record["run_id"],
+        "target_ref": record["target_ref"],
+        "revision": record["revision"],
+        "plan_id": record["plan_id"],
+        "oracle_ref": record["oracle_ref"],
+        "authorization_digest": measurement["authorization_digest"],
+        "provenance_refs": list(record["provenance_refs"]),
+        "audit_refs": list(record["audit_refs"]),
+        "policy_ref": policy.policy_ref,
+        "policy_revision": policy.policy_revision,
+    }
+    for key_name in (
+        "context_digest",
+        "operation_id",
+        "policy_digest",
+        "limits_digest",
+    ):
+        val = acq_meta.get(key_name, expected.get(key_name))
+        if val is not None:
+            provenance[key_name] = val
+
     result = {
         "status": status,
         "outcome": outcome,
@@ -719,19 +943,7 @@ def evaluate_candidate_verification(
             "reviewed_relationship": policy.relationship,
             "supplemental_kbis": synthetic_kbis(policy.impact),
         },
-        "provenance": {
-            "evidence_ref": record["evidence_ref"],
-            "run_id": record["run_id"],
-            "target_ref": record["target_ref"],
-            "revision": record["revision"],
-            "plan_id": record["plan_id"],
-            "oracle_ref": record["oracle_ref"],
-            "authorization_digest": measurement["authorization_digest"],
-            "provenance_refs": list(record["provenance_refs"]),
-            "audit_refs": list(record["audit_refs"]),
-            "policy_ref": policy.policy_ref,
-            "policy_revision": policy.policy_revision,
-        },
+        "provenance": provenance,
         "redacted": True,
         "evaluated_at": now_iso,
     }
