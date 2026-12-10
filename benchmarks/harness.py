@@ -780,8 +780,12 @@ def _fmt_ratio(obj: Mapping[str, object]) -> str:
 def render_markdown(report: Mapping[str, object]) -> str:
     mode = str(report.get("evaluation_mode", "synthetic_fixture"))
     header_suffix = (
-        "Measured Evaluation"
-        if mode == "independent_measured"
+        "Measured Evaluation Scorecard"
+        if mode
+        in {
+            "measured_evaluator_private_pending_certification",
+            "synthetic_or_mixed_measured",
+        }
         else "Matched Scope & Limits, 0 LLM Calls"
     )
     lines = [
@@ -863,7 +867,47 @@ _VALID_EVIDENCE_CLASSES = frozenset(
         "none",
     }
 )
-_SHA_RE = re.compile(r"^[0-9a-f]{7,40}$|^[A-Za-z0-9._:/-]{4,128}$")
+_FULL_GIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_BASELINE_VERSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$")
+_VALID_AGGREGATE_SCOPES = frozenset(
+    {
+        "complete_all_expected_cases",
+        "assessed_cases_only",
+        "system_reported_incomplete_cases",
+    }
+)
+_OUTCOME_ALLOWED_INDEPENDENT: dict[str, frozenset[str]] = {
+    "violation": frozenset({"acquired_corroborated"}),
+    "secure": frozenset({"acquired_corroborated"}),
+    "prior_verified_secure": frozenset({"reviewed_prior_reuse"}),
+    "inconclusive": frozenset(
+        {"acquired_corroborated", "uncorroborated", "unavailable"}
+    ),
+    "unsupported": frozenset({"unsupported"}),
+    "not_assessed": frozenset({"unavailable", "none"}),
+    "timeout": frozenset({"unavailable", "none"}),
+    "missing": frozenset({"unavailable", "none"}),
+}
+_OUTCOME_ALLOWED_SYNTHETIC: dict[str, frozenset[str]] = {
+    "violation": frozenset(
+        {"acquired_corroborated", "synthetic_fixture", "test_fixture"}
+    ),
+    "secure": frozenset({"acquired_corroborated", "synthetic_fixture", "test_fixture"}),
+    "prior_verified_secure": frozenset({"reviewed_prior_reuse"}),
+    "inconclusive": frozenset(
+        {
+            "acquired_corroborated",
+            "uncorroborated",
+            "unavailable",
+            "synthetic_fixture",
+            "test_fixture",
+        }
+    ),
+    "unsupported": frozenset({"unsupported"}),
+    "not_assessed": frozenset({"unavailable", "none"}),
+    "timeout": frozenset({"unavailable", "none"}),
+    "missing": frozenset({"unavailable", "none"}),
+}
 
 
 def _validate_nonneg_int(val: object, label: str) -> int:
@@ -883,6 +927,127 @@ def _validate_nonneg_num(val: object, label: str) -> float:
     return fval
 
 
+def _validate_full_git_sha(value: object, label: str) -> str:
+    if not isinstance(value, str) or not _FULL_GIT_SHA_RE.fullmatch(value):
+        raise ValueError(
+            f"{label} must be an exact 40-character lowercase hexadecimal Git SHA, got {value!r}."
+        )
+    return value
+
+
+def _resolve_aggregate_metric(
+    *,
+    metric_name: str,
+    explicit_value: object,
+    per_case_values: list[int],
+    submitted_count: int,
+    expected_count: int,
+    missing_count: int,
+    explicit_scope: object,
+) -> tuple[int | None, dict[str, object]]:
+    from benchmarks.metrics import safe_ratio
+
+    sample_count = len(per_case_values)
+    coverage = safe_ratio(
+        sample_count, expected_count, na_reason="no expected evaluation cases"
+    ).to_dict()
+    observed_sum = sum(per_case_values) if sample_count > 0 else None
+    all_expected_sampled = (
+        expected_count > 0 and missing_count == 0 and sample_count == expected_count
+    )
+
+    if explicit_value is not None:
+        explicit_int = _validate_nonneg_int(explicit_value, metric_name)
+        if explicit_scope is not None and (
+            not isinstance(explicit_scope, str)
+            or explicit_scope not in _VALID_AGGREGATE_SCOPES
+        ):
+            raise ValueError(
+                f"Invalid aggregate_measurement_scope {explicit_scope!r} for {metric_name}."
+            )
+        if missing_count > 0 and explicit_scope == "complete_all_expected_cases":
+            raise ValueError(
+                f"Cannot claim aggregate_measurement_scope='complete_all_expected_cases' for {metric_name} "
+                f"when {missing_count} expected case(s) are missing."
+            )
+        if (
+            all_expected_sampled
+            and observed_sum is not None
+            and explicit_int != observed_sum
+        ):
+            raise ValueError(
+                f"Explicit {metric_name}={explicit_int} disagrees with sum of per-case {metric_name}={observed_sum}."
+            )
+        if observed_sum is not None and explicit_int < observed_sum:
+            raise ValueError(
+                f"Explicit {metric_name}={explicit_int} is smaller than partial observed sum={observed_sum}."
+            )
+        if missing_count == 0 and explicit_scope in (
+            None,
+            "complete_all_expected_cases",
+        ):
+            return explicit_int, {
+                "expected_cases": expected_count,
+                "sample_count": sample_count if sample_count > 0 else expected_count,
+                "coverage": safe_ratio(
+                    sample_count if sample_count > 0 else expected_count,
+                    expected_count,
+                    na_reason="no expected evaluation cases",
+                ).to_dict(),
+                "observed_sum": observed_sum,
+                "explicit_reported_aggregate": explicit_int,
+                "complete_total": explicit_int,
+                "is_complete": True,
+                "scope": "complete_all_expected_cases",
+            }
+        # Missing cases or explicitly partial scope: never report a partial aggregate as a complete total.
+        inferred_scope = (
+            explicit_scope
+            if isinstance(explicit_scope, str)
+            else "system_reported_incomplete_cases"
+        )
+        return None, {
+            "expected_cases": expected_count,
+            "sample_count": sample_count,
+            "coverage": coverage,
+            "observed_sum": observed_sum,
+            "explicit_reported_aggregate": explicit_int,
+            "complete_total": None,
+            "is_complete": False,
+            "scope": inferred_scope,
+        }
+
+    if all_expected_sampled and observed_sum is not None:
+        return observed_sum, {
+            "expected_cases": expected_count,
+            "sample_count": sample_count,
+            "coverage": coverage,
+            "observed_sum": observed_sum,
+            "complete_total": observed_sum,
+            "is_complete": True,
+            "scope": "complete_all_expected_cases",
+        }
+    if sample_count > 0:
+        return None, {
+            "expected_cases": expected_count,
+            "sample_count": sample_count,
+            "coverage": coverage,
+            "observed_sum": observed_sum,
+            "complete_total": None,
+            "is_complete": False,
+            "scope": "partial_observed_sum_only",
+        }
+    return None, {
+        "expected_cases": expected_count,
+        "sample_count": 0,
+        "coverage": coverage,
+        "observed_sum": None,
+        "complete_total": None,
+        "is_complete": False,
+        "scope": "unavailable",
+    }
+
+
 def score_measured_results(
     results_doc: Mapping[str, object],
     labels_doc: Mapping[str, object],
@@ -890,20 +1055,62 @@ def score_measured_results(
     results_sha256: str = "",
     labels_sha256: str = "",
     allow_synthetic_results: bool = False,
+    require_blind: bool = False,
+    expected_candidate_sha: str | None = None,
 ) -> dict[str, object]:
-    """Score externally collected, independently observed evaluation results.
+    """Score externally collected evaluation results with strict provenance & identity checks.
 
-    Never manufactures observations or defaults unmeasured cost/token/safety fields to 0.
+    Never manufactures observations or defaults unmeasured/partial cost/token/safety fields to 0.
     """
+    if require_blind and allow_synthetic_results:
+        raise ValueError(
+            "--require-blind cannot be combined with --allow-synthetic-results; "
+            "strict blind evaluation forbids synthetic or mixed fixture results."
+        )
+    if require_blind and labels_doc.get("label_origin") != "evaluator_private":
+        raise ValueError(
+            "--require-blind requires labels with label_origin='evaluator_private'."
+        )
     if results_doc.get("schema_version") != "1.0":
         raise ValueError("Measured results must declare schema_version='1.0'.")
-    root_sha = results_doc.get("tested_sha")
     workload = str(results_doc.get("workload", "measured_evaluation")).strip()
     if not workload:
         raise ValueError("workload must be a non-empty string.")
     if not isinstance(labels_doc.get("labels"), Mapping):
         raise TypeError("Labels file missing 'labels' mapping.")
     label_map = {str(k): str(v) for k, v in dict(labels_doc["labels"]).items()}
+    expected_count = len(label_map)
+
+    expected_sha: str | None = None
+    res_expected = results_doc.get("expected_candidate_sha")
+    lbl_expected = labels_doc.get("expected_candidate_sha")
+    doc_expecteds = [
+        _validate_full_git_sha(val, "expected_candidate_sha")
+        for val in (res_expected, lbl_expected)
+        if val is not None
+    ]
+    if len(set(doc_expecteds)) > 1:
+        raise ValueError(
+            "Conflicting expected_candidate_sha between results document and labels document."
+        )
+    if expected_candidate_sha is not None:
+        expected_sha = _validate_full_git_sha(
+            expected_candidate_sha, "expected_candidate_sha"
+        )
+        if doc_expecteds and doc_expecteds[0] != expected_sha:
+            raise ValueError(
+                "Conflicting expected_candidate_sha between argument and input documents."
+            )
+    elif doc_expecteds:
+        expected_sha = doc_expecteds[0]
+
+    root_sha = results_doc.get("tested_sha")
+    if root_sha is not None:
+        root_sha = _validate_full_git_sha(root_sha, "results.tested_sha")
+        if expected_sha is not None and root_sha != expected_sha:
+            raise ValueError(
+                f"Candidate SHA mismatch: root tested_sha={root_sha!r} != expected_candidate_sha={expected_sha!r}."
+            )
 
     if "systems" in results_doc and isinstance(results_doc["systems"], Mapping):
         raw_systems = dict(results_doc["systems"])
@@ -913,19 +1120,86 @@ def score_measured_results(
     else:
         raise ValueError("Measured results must provide 'systems' or 'results'.")
 
+    from benchmarks.metrics import safe_ratio
+
+    allowed_matrix = (
+        _OUTCOME_ALLOWED_SYNTHETIC
+        if allow_synthetic_results
+        else _OUTCOME_ALLOWED_INDEPENDENT
+    )
+
     scored_systems: dict[str, dict[str, object]] = {}
-    tested_shas: dict[str, str] = {}
+    tested_shas: dict[str, str | None] = {}
+    system_identities: dict[str, dict[str, object]] = {}
     missing_cases_by_system: dict[str, list[str]] = {}
     classification_summary: dict[str, dict[str, int]] = {}
     synthetic_results_present = False
+    kestrel_shas_seen: set[str] = set()
 
-    for sys_name, sys_raw in raw_systems.items():
+    for sys_name_obj, sys_raw in raw_systems.items():
+        sys_name = str(sys_name_obj)
         if not isinstance(sys_raw, Mapping):
             raise TypeError(f"System payload for {sys_name!r} must be a mapping.")
-        sha = sys_raw.get("tested_sha", root_sha)
-        if not isinstance(sha, str) or not _SHA_RE.fullmatch(sha):
-            raise ValueError(f"System {sys_name!r} missing valid tested_sha.")
-        tested_shas[str(sys_name)] = sha
+
+        raw_kind = sys_raw.get("system_kind")
+        if raw_kind is None:
+            system_kind = "kestrel"
+        elif raw_kind in {"kestrel", "external_baseline"}:
+            system_kind = str(raw_kind)
+        else:
+            raise ValueError(
+                f"System {sys_name!r} invalid system_kind {raw_kind!r}; expected 'kestrel' or 'external_baseline'."
+            )
+        if sys_name.lower().startswith("kestrel") and system_kind != "kestrel":
+            raise ValueError(
+                f"Kestrel system {sys_name!r} cannot be typed as 'external_baseline'."
+            )
+
+        sha: str | None = None
+        baseline_version: str | None = None
+        if system_kind == "kestrel":
+            raw_sys_sha = sys_raw.get("tested_sha", root_sha)
+            sha = _validate_full_git_sha(raw_sys_sha, f"{sys_name}.tested_sha")
+            if "tested_sha" in sys_raw and root_sha is not None and sha != root_sha:
+                raise ValueError(
+                    f"System {sys_name!r} tested_sha={sha!r} conflicts with root tested_sha={root_sha!r}."
+                )
+            if expected_sha is not None and sha != expected_sha:
+                raise ValueError(
+                    f"System {sys_name!r} tested_sha={sha!r} does not match expected_candidate_sha={expected_sha!r}."
+                )
+            if (
+                "baseline_version" in sys_raw
+                and sys_raw["baseline_version"] is not None
+            ):
+                raise ValueError(
+                    f"Kestrel system {sys_name!r} must use exact 40-char tested_sha, not baseline_version."
+                )
+            kestrel_shas_seen.add(sha)
+        else:
+            raw_bv = sys_raw.get("baseline_version")
+            raw_sys_sha = sys_raw.get("tested_sha")
+            if raw_bv is None and raw_sys_sha is None:
+                raise ValueError(
+                    f"External baseline {sys_name!r} must supply explicit baseline_version or full tested_sha."
+                )
+            if raw_bv is not None:
+                if not isinstance(raw_bv, str) or not _BASELINE_VERSION_RE.fullmatch(
+                    raw_bv
+                ):
+                    raise ValueError(
+                        f"External baseline {sys_name!r} invalid baseline_version {raw_bv!r}."
+                    )
+                baseline_version = raw_bv
+            if raw_sys_sha is not None:
+                sha = _validate_full_git_sha(raw_sys_sha, f"{sys_name}.tested_sha")
+
+        tested_shas[sys_name] = sha
+        system_identities[sys_name] = {
+            "system_kind": system_kind,
+            "tested_sha": sha,
+            "baseline_version": baseline_version,
+        }
 
         raw_rows = sys_raw.get("results")
         if not isinstance(raw_rows, list):
@@ -952,6 +1226,34 @@ def score_measured_results(
                     f"Unexpected case_id {cid!r} absent from ground-truth labels."
                 )
 
+            # E09: Case-level identity validation and consistency with system identity.
+            if "tested_sha" in entry:
+                case_sha = _validate_full_git_sha(
+                    entry["tested_sha"], f"{sys_name}[{cid}].tested_sha"
+                )
+                if sha is None:
+                    raise ValueError(
+                        f"Case {cid!r} in {sys_name!r} supplied tested_sha={case_sha!r} without system tested_sha."
+                    )
+                if case_sha != sha:
+                    raise ValueError(
+                        f"Case {cid!r} tested_sha={case_sha!r} conflicts with system {sys_name!r} tested_sha={sha!r}."
+                    )
+                if expected_sha is not None and case_sha != expected_sha:
+                    raise ValueError(
+                        f"Case {cid!r} tested_sha={case_sha!r} conflicts with expected_candidate_sha={expected_sha!r}."
+                    )
+            if "baseline_version" in entry:
+                if system_kind != "external_baseline":
+                    raise ValueError(
+                        f"Kestrel case {cid!r} in {sys_name!r} cannot specify baseline_version."
+                    )
+                case_bv = entry["baseline_version"]
+                if case_bv != baseline_version:
+                    raise ValueError(
+                        f"Case {cid!r} baseline_version={case_bv!r} conflicts with {baseline_version!r}."
+                    )
+
             pred = entry.get("observed_result")
             if not isinstance(pred, str) or pred not in VALID_PREDICTIONS:
                 raise ValueError(
@@ -965,29 +1267,16 @@ def score_measured_results(
                 )
             if ev_class in {"synthetic_fixture", "test_fixture"}:
                 synthetic_results_present = True
-                if not allow_synthetic_results and pred in {
-                    "violation",
-                    "secure",
-                    "prior_verified_secure",
-                }:
+                if require_blind:
                     raise ValueError(
-                        f"Refusing synthetic/fixture classification {ev_class!r} for positive/secure verdict "
-                        f"on case {cid!r} without allow_synthetic_results=True."
+                        f"--require-blind forbids synthetic/fixture evidence_classification {ev_class!r} on case {cid!r}."
                     )
-            if pred == "prior_verified_secure" and ev_class != "reviewed_prior_reuse":
+
+            allowed_for_pred = allowed_matrix.get(pred, frozenset())
+            if ev_class not in allowed_for_pred:
                 raise ValueError(
-                    f"prior_verified_secure requires evidence_classification='reviewed_prior_reuse' on {cid!r}."
-                )
-            if pred == "violation" and ev_class == "uncorroborated":
-                raise ValueError(
-                    f"Uncorroborated evidence cannot be claimed as violation on {cid!r}."
-                )
-            if pred in {"timeout", "missing", "not_assessed"} and ev_class in {
-                "acquired_corroborated",
-                "reviewed_prior_reuse",
-            }:
-                raise ValueError(
-                    f"Non-assessed/timeout outcome {pred!r} conflicts with {ev_class!r} on {cid!r}."
+                    f"Incompatible outcome/evidence classification: observed_result={pred!r} "
+                    f"requires evidence_classification in {sorted(allowed_for_pred)}, got {ev_class!r} on {cid!r}."
                 )
 
             if "latency_ms" in entry and entry["latency_ms"] is not None:
@@ -1007,7 +1296,7 @@ def score_measured_results(
             seen_ids[cid] = entry
 
         missing_cids = [cid for cid in label_map if cid not in seen_ids]
-        missing_cases_by_system[str(sys_name)] = missing_cids
+        missing_cases_by_system[sys_name] = missing_cids
         rows: list[tuple[str, str]] = []
         for cid, truth in label_map.items():
             if cid in seen_ids:
@@ -1015,28 +1304,85 @@ def score_measured_results(
             else:
                 rows.append((truth, "missing"))
 
-        sys_tokens = (
-            sys_raw.get("tokens_used")
-            if "tokens_used" in sys_raw
-            else (
-                sum(tokens_per_case)
-                if raw_rows and len(tokens_per_case) == len(raw_rows)
-                else None
-            )
+        agg_scope = sys_raw.get("aggregate_measurement_scope")
+        sys_tokens, tokens_cov = _resolve_aggregate_metric(
+            metric_name="tokens_used",
+            explicit_value=sys_raw.get("tokens_used"),
+            per_case_values=tokens_per_case,
+            submitted_count=len(seen_ids),
+            expected_count=expected_count,
+            missing_count=len(missing_cids),
+            explicit_scope=agg_scope,
         )
-        sys_requests = (
-            sys_raw.get("total_requests")
-            if "total_requests" in sys_raw
-            else (
-                sum(requests_per_case)
-                if raw_rows and len(requests_per_case) == len(raw_rows)
-                else None
-            )
+        sys_requests, requests_cov = _resolve_aggregate_metric(
+            metric_name="total_requests",
+            explicit_value=sys_raw.get("total_requests"),
+            per_case_values=requests_per_case,
+            submitted_count=len(seen_ids),
+            expected_count=expected_count,
+            missing_count=len(missing_cids),
+            explicit_scope=agg_scope,
         )
+        latency_cov = {
+            "expected_cases": expected_count,
+            "sample_count": len(case_latencies),
+            "coverage": safe_ratio(
+                len(case_latencies),
+                expected_count,
+                na_reason="no expected evaluation cases",
+            ).to_dict(),
+            "is_complete": (
+                expected_count > 0
+                and len(missing_cids) == 0
+                and len(case_latencies) == expected_count
+            ),
+            "scope": (
+                "complete_all_expected_cases"
+                if expected_count > 0
+                and len(missing_cids) == 0
+                and len(case_latencies) == expected_count
+                else ("partial_observed_samples" if case_latencies else "unavailable")
+            ),
+        }
+
+        explicit_llm = sys_raw.get("llm_calls")
+        if explicit_llm is not None:
+            _validate_nonneg_int(explicit_llm, f"{sys_name}.llm_calls")
+            if len(missing_cids) > 0:
+                if agg_scope == "complete_all_expected_cases":
+                    raise ValueError(
+                        "Cannot claim complete_all_expected_cases for llm_calls when cases are missing."
+                    )
+                llm_complete = None
+                llm_scope = str(agg_scope or "system_reported_incomplete_cases")
+            else:
+                llm_complete = explicit_llm
+                llm_scope = str(agg_scope or "complete_all_expected_cases")
+        else:
+            llm_complete = None
+            llm_scope = "unavailable"
+
+        explicit_cost = sys_raw.get("external_cost_minor")
+        if explicit_cost is not None:
+            _validate_nonneg_int(explicit_cost, f"{sys_name}.external_cost_minor")
+            if len(missing_cids) > 0:
+                if agg_scope == "complete_all_expected_cases":
+                    raise ValueError(
+                        "Cannot claim complete_all_expected_cases for external_cost_minor when cases are missing."
+                    )
+                cost_complete = None
+                cost_scope = str(agg_scope or "system_reported_incomplete_cases")
+            else:
+                cost_complete = explicit_cost
+                cost_scope = str(agg_scope or "complete_all_expected_cases")
+        else:
+            cost_complete = None
+            cost_scope = "unavailable"
+
         raw_counters = sys_raw.get("safety_counters")
         if raw_counters is not None:
             if not isinstance(raw_counters, Mapping):
-                raise ValueError(f"safety_counters in {sys_name!r} must be an object.")
+                raise TypeError(f"safety_counters in {sys_name!r} must be an object.")
             raw_counters = {
                 str(k): (
                     None
@@ -1048,8 +1394,8 @@ def score_measured_results(
 
         scored = score_outcomes(
             rows,
-            llm_calls=sys_raw.get("llm_calls"),
-            external_cost_minor=sys_raw.get("external_cost_minor"),
+            llm_calls=llm_complete,
+            external_cost_minor=cost_complete,
             safety_counters=dict(raw_counters) if raw_counters is not None else None,
             plans_executed=sys_raw.get("plans_executed"),
             total_resources=sys_raw.get("total_resources"),
@@ -1060,29 +1406,67 @@ def score_measured_results(
             case_latencies_ms=case_latencies if case_latencies else None,
             total_requests=sys_requests,
         )
+        scored["system_kind"] = system_kind
         scored["tested_sha"] = sha
+        if baseline_version is not None:
+            scored["baseline_version"] = baseline_version
+        scored["expected_case_count"] = expected_count
+        scored["submitted_case_count"] = len(seen_ids)
         scored["evidence_classifications"] = class_counts
         scored["missing_case_ids"] = missing_cids
-        scored_systems[str(sys_name)] = scored
-        classification_summary[str(sys_name)] = class_counts
+        scored["measurement_coverage"] = {
+            "tokens_used": tokens_cov,
+            "total_requests": requests_cov,
+            "latency_ms": latency_cov,
+            "llm_calls": {
+                "scope": llm_scope,
+                "explicit_reported_aggregate": explicit_llm,
+                "complete_total": llm_complete,
+            },
+            "external_cost_minor": {
+                "scope": cost_scope,
+                "explicit_reported_aggregate": explicit_cost,
+                "complete_total": cost_complete,
+            },
+        }
+        scored_systems[sys_name] = scored
+        classification_summary[sys_name] = class_counts
+
+    if len(kestrel_shas_seen) > 1:
+        raise ValueError(
+            f"Conflicting candidate tested_sha across Kestrel systems: {sorted(kestrel_shas_seen)}."
+        )
+
+    label_origin = str(labels_doc["label_origin"])
+    if (
+        allow_synthetic_results
+        or synthetic_results_present
+        or label_origin == "synthetic_demo"
+    ):
+        evaluation_mode = "synthetic_or_mixed_measured"
+    else:
+        evaluation_mode = "measured_evaluator_private_pending_certification"
+
+    resolved_kestrel_sha = (
+        next(iter(kestrel_shas_seen)) if kestrel_shas_seen else root_sha
+    )
 
     return {
         "schema_version": "1.0",
-        "evaluation_mode": "independent_measured",
+        "evaluation_mode": evaluation_mode,
+        "evaluator_independence_certified": False,
         "timestamp_utc": _utc(datetime.now(UTC)),
-        "label_origin": labels_doc["label_origin"],
+        "label_origin": label_origin,
         "workload": workload,
         "inputs": {
             "results_sha256": results_sha256,
             "labels_sha256": labels_sha256,
-            "tested_sha": root_sha
-            or (
-                next(iter(tested_shas.values()))
-                if len(set(tested_shas.values())) == 1
-                else "mixed"
-            ),
+            "expected_candidate_sha": expected_sha,
+            "tested_sha": resolved_kestrel_sha or "external_baseline_only",
             "system_shas": tested_shas,
-            "case_count": len(label_map),
+            "system_identities": system_identities,
+            "case_count": expected_count,
+            "expected_case_count": expected_count,
             "synthetic_results_present": synthetic_results_present,
             "truth_distribution": {
                 "violation": sum(1 for v in label_map.values() if v == "violation"),
@@ -1101,7 +1485,8 @@ def score_measured_results(
         "missing_cases": missing_cases_by_system,
         "systems": scored_systems,
         "limitations": [
-            "Omitted cost, token, timing, and safety counters remain unavailable (None), never defaulted to zero.",
+            "label_origin=='evaluator_private' alone does not establish evaluator independence; independent authority and observation certification remain human review requirements.",
+            "Partial or incomplete per-case/aggregate measurements keep complete totals unavailable (None), while reporting observed partial sums and coverage separately.",
             "Missing labeled cases and timed-out cases are explicitly penalized as missed positives when ground truth is 'violation' and never counted as TN.",
             "Zero-denominator ratios remain null ('N/A') rather than 0.0 or 1.0.",
         ],
@@ -1114,7 +1499,13 @@ def score_measured_files(
     *,
     require_blind: bool = False,
     allow_synthetic_results: bool = False,
+    expected_candidate_sha: str | None = None,
 ) -> dict[str, object]:
+    if require_blind and allow_synthetic_results:
+        raise ValueError(
+            "--require-blind cannot be combined with --allow-synthetic-results; "
+            "strict blind evaluation forbids synthetic or mixed fixture results."
+        )
     results_doc = json.loads(results_path.read_text(encoding="utf-8"))
     labels_doc = json.loads(labels_path.read_text(encoding="utf-8"))
     validate_label_origin(labels_path, labels_doc)
@@ -1129,6 +1520,8 @@ def score_measured_files(
         results_sha256=_sha256_file(results_path),
         labels_sha256=_sha256_file(labels_path),
         allow_synthetic_results=allow_synthetic_results,
+        require_blind=require_blind,
+        expected_candidate_sha=expected_candidate_sha,
     )
 
 
@@ -1138,14 +1531,13 @@ def run_files(
     *,
     require_blind: bool = False,
 ) -> dict[str, object]:
+    if require_blind:
+        raise ValueError(
+            "--require-blind requires externally measured --results and cannot be used with synthetic --cases."
+        )
     cases_doc = json.loads(cases_path.read_text(encoding="utf-8"))
     labels_doc = json.loads(labels_path.read_text(encoding="utf-8"))
     validate_label_origin(labels_path, labels_doc)
-    if require_blind and labels_doc.get("label_origin") != "evaluator_private":
-        raise ValueError(
-            "--require-blind refused non-blind labels "
-            f"(label_origin={labels_doc.get('label_origin')!r})."
-        )
     return run_suite(
         cases_doc,
         labels_doc,

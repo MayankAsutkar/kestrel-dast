@@ -35,12 +35,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--require-blind",
         action="store_true",
-        help="Refuse runs unless label_origin=='evaluator_private'.",
+        help="Strict blind evaluation over external --results and evaluator_private labels only.",
     )
     parser.add_argument(
         "--allow-synthetic-results",
         action="store_true",
-        help="In --results mode, allow scoring fixture-classified positive/secure observations.",
+        help="In non-blind --results mode only, allow fixture-classified positive/secure observations.",
+    )
+    parser.add_argument(
+        "--expected-sha",
+        type=str,
+        default=None,
+        help="Optional exact 40-char frozen Git SHA that Kestrel measured results must match.",
     )
     parser.add_argument(
         "--out-json",
@@ -58,6 +64,34 @@ def main(argv: list[str] | None = None) -> int:
     if args.results is not None and args.cases is not None:
         print("ERROR: --cases and --results are mutually exclusive.", file=sys.stderr)
         return 2
+    if args.require_blind and args.results is None:
+        print(
+            "ERROR: --require-blind requires externally measured --results and cannot be used with synthetic --cases.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+    if args.require_blind and args.allow_synthetic_results:
+        print(
+            "ERROR: --require-blind cannot be combined with --allow-synthetic-results.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+    if args.allow_synthetic_results and args.results is None:
+        print(
+            "ERROR: --allow-synthetic-results applies only to --results mode.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
+    if args.expected_sha is not None and args.results is None:
+        print(
+            "ERROR: --expected-sha applies only to --results mode.",
+            file=sys.stderr,
+            flush=True,
+        )
+        return 2
     try:
         if args.results is not None:
             report = score_measured_files(
@@ -65,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.labels,
                 require_blind=args.require_blind,
                 allow_synthetic_results=args.allow_synthetic_results,
+                expected_candidate_sha=args.expected_sha,
             )
         else:
             cases_path = (

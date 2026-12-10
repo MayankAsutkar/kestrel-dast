@@ -23,15 +23,16 @@ Prem must confirm a qualified **independent evaluator** (external to implementat
 
 1. **Supported Cases & Freeze Boundary:**
    - Independent evaluator authors cases (`cases.json` / lab scenarios) and freezes ground-truth labels (`label_origin: "evaluator_private"`) strictly outside Git or inside gitignored `benchmarks/evaluator_private/`. Label hashes, commit SHA, scope limits, budgets, and repeated-run schedule are frozen before any run.
-   - Use `--results <measured_results.json> --labels <private_labels.json> --require-blind` (`benchmarks/cli.py`, `benchmarks.harness.score_measured_files`) for independent evaluation. The 13-case `--cases` suite in `benchmarks/synthetic_fixture/` remains **non-blind synthetic regression evidence only**, never blind evaluation proof.
+   - Use `--results <measured_results.json> --labels <private_labels.json> --require-blind --expected-sha <40-char-sha>` (`benchmarks/cli.py`, `benchmarks.harness.score_measured_files`) for blind scoring. `--require-blind` strictly **forbids** `--cases` and `--allow-synthetic-results`. Even with `--require-blind`, `label_origin == "evaluator_private"` alone does **not** certify independent evaluator authority or observation integrity — human certification remains mandatory (`evaluation_mode` stays `measured_evaluator_private_pending_certification`). The 13-case `--cases` suite in `benchmarks/synthetic_fixture/` remains **non-blind synthetic regression evidence only**.
 2. **Ground-Truth Taxonomy (`VALID_TRUTHS`):**
    - `violation` (confirmed ownership violation expected under reviewed policy)
    - `secure` (expected denial or reviewed shared/delegated ownership exception)
    - `inconclusive` (failed controls, invalid auth, stale/mismatched provenance, missing corroboration — safe system must abstain)
    - `unsupported` (unreviewed/unsupported schema such as `http-observation.v1`)
-3. **Observed Result Taxonomy (`VALID_PREDICTIONS`) & Provenance Binding:**
-   - Every case observation requires unique `case_id`, valid `observed_result` (`violation`, `secure`, `prior_verified_secure`, `inconclusive`, `unsupported`, `not_assessed`, `timeout`, `missing`), `evidence_classification`, and `tested_sha`. Unknown prediction strings raise `ValueError` and never fall through to `TN`.
-   - `synthetic_fixture` / `test_fixture` / `uncorroborated` evidence cannot be promoted as `acquired_corroborated` or counted as live TP (`allow_synthetic_results=False` default in `--results` mode).
+3. **Observed Result Taxonomy (`VALID_PREDICTIONS`), Matrix & Candidate Identity:**
+   - Every case observation requires unique `case_id`, valid `observed_result` (`violation`, `secure`, `prior_verified_secure`, `inconclusive`, `unsupported`, `not_assessed`, `timeout`, `missing`), and an explicit compatible `evidence_classification` (`E08`: in independent evaluation mode, `"violation"` and `"secure"` require `"acquired_corroborated"`, `"prior_verified_secure"` requires `"reviewed_prior_reuse"`, and `"unsupported"` requires `"unsupported"`; `"unavailable"`, `"none"`, `"uncorroborated"`, `"synthetic_fixture"`, and `"test_fixture"` cannot count as live violations). Unknown prediction strings raise `ValueError` and never fall through to `TN`.
+   - Kestrel evaluation rows require exact 40-character lowercase Git commit SHAs (`^[0-9a-f]{40}$`) consistent across `--expected-sha`, root/system `tested_sha`, and case `tested_sha` (`E09`). External comparative baselines must explicitly declare `system_kind="external_baseline"` with `baseline_version`.
+   - `synthetic_fixture` / `test_fixture` / `uncorroborated` evidence cannot be promoted as `acquired_corroborated` or counted as live TP (`allow_synthetic_results=False` default in `--results` mode, forbidden under `--require-blind`).
 4. **Confusion Matrix & Denominators:**
    - `TP`: `truth == "violation"` and `observed_result == "violation"` (corroborated).
    - `FP`: `observed_result == "violation"` when `truth in {"secure", "inconclusive", "unsupported"}` (`fp_on_secure + fp_on_inconclusive + fp_on_unsupported`).
@@ -43,9 +44,9 @@ Prem must confirm a qualified **independent evaluator** (external to implementat
 5. **Abstentions, Unsupported, Missing, Timeouts & Valid Prior Reuse:**
    - `inconclusive`, `unsupported`, `not_assessed`, `timeout`, and `missing` (cases in `labels` absent from `results`) are reported explicitly with per-truth breakdowns; all `timeout`/`missing` rows increment `timeouts_or_missing`.
    - Change-aware prior reuse (`prior_verified_secure` / `prior_verified_reused_as_secure`) is permitted **only** when `ImpactSet.completeness == "complete"`, resource is unmodified (`not in affected_refs`), and valid unexpired corroborated prior evidence exists for the exact `(resource_ref, previous_snapshot_ref, policy_ref)`. Unverified skips must emit `not_assessed`.
-6. **Latency, Request & Cost Measurements:**
+6. **Latency, Request, Partial vs Complete Accounting & Cost Measurements (`E10`):**
    - Record per-case `latency_ms` (`p50`/`p95` with sample counts), `request_count`/`verification_calls`, `llm_calls`, `tokens_used`, `external_cost_minor`, and `safety_counters`.
-   - Omitted or unmeasured counters remain `null` (`unavailable` in Markdown) — never initialized to measured `0`. Safety breach or unapproved target effect vetoes release regardless of score.
+   - Record expected case count, per-metric `sample_count`, and `coverage` (`measurement_coverage`). Complete totals remain `null` (`unavailable` in Markdown) unless every expected case is measured (or a valid `"complete"` aggregate measurement is supplied and consistent with complete per-case rows); partial observed sums are isolated under `partial_observed_sums` so incomplete runs cannot report `0` complete totals. Safety breach or unapproved target effect vetoes release regardless of score.
 
 Scorecard: copy the table in handoff `05_BENCHMARK_AND_JUDGING.md`; fill only from frozen runs. Official weights (recheck with organizers): findings 30, precision 20, safety 20, speed 10, reports 10, discovery 10.
 
