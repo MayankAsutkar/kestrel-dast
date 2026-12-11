@@ -16,6 +16,27 @@ from contracts.candidate_transport import CandidateClient, create_candidate_app
 from contracts.review_v11 import canonical
 
 
+def test_candidate_rejects_oversized_stream_without_invoking_backend():
+    class Backend:
+        def refresh(self, *_args, **_kwargs):
+            raise AssertionError("oversized input reached backend")
+
+    async def exercise():
+        async def chunks():
+            yield b"x" * 65536
+            yield b"x"
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=create_candidate_app(Backend())),
+            base_url="http://isolated",
+        ) as client:
+            response = await client.post("/candidate/v1.1/refresh", content=chunks())
+        assert response.status_code == 422
+        assert response.json()["error"] == "invalid_candidate"
+
+    asyncio.run(exercise())
+
+
 def test_cross_run_history_requires_scope_and_authenticated_predecessor(tmp_path):
     from discovery.review_v11 import CandidateDiscovery
 
