@@ -564,6 +564,17 @@ def create_fixture_app(
             },
         )
 
+    @app.get("/v1/candidate/runs/{run_id}")
+    async def candidate_unavailable(request: Request, run_id: str):
+        if (resp := await gate(request, "viewer")) is not None:
+            return resp
+        return fail(
+            request,
+            501,
+            "unsupported_feature",
+            "Candidate V1.1 projection is unavailable in the standalone V1 fixture",
+        )
+
     async def read_body(request: Request) -> dict | None:
         try:
             body = json.loads(await request.body())

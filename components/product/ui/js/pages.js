@@ -825,7 +825,16 @@ function renderCandidateEvidence(ev) {
 async function candidate(root, ctx) {
   if (!needRun(root, ctx, 'Synthetic candidate')) return;
   const after = ctx.params.get('after');
-  const page = (await get(`/api/v1/candidate/runs/${enc(ctx.runId)}${after ? `?after=${enc(after)}` : ''}`)).data;
+  let page;
+  try {
+    page = (await get(`/api/v1/candidate/runs/${enc(ctx.runId)}${after ? `?after=${enc(after)}` : ''}`)).data;
+  } catch (err) {
+    if (err.code !== 'unsupported_feature') throw err;
+    mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
+      alertBox('warning', 'Candidate projection unavailable',
+        'The standalone V1 fixture has no candidate V1.1 inventory, verification evidence or receipts. Its V1 findings remain synthetic fixture records.'));
+    return;
+  }
   if (page.source !== 'synthetic_candidate' || page.verified_live_finding !== false) throw Object.assign(new Error('Invalid candidate provenance'), { code: 'invalid_upstream' });
   const inventoryData = page.inventory.status === 'available' ? page.inventory.data.endpoints : null;
   mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),

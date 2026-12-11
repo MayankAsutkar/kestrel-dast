@@ -55,6 +55,13 @@ def test_health_labels_fixture(fx):
     assert fx.get("/v1/health").headers["x-kestrel-fixture"]
 
 
+def test_candidate_projection_is_explicitly_unavailable_in_v1_fixture(fx):
+    response = fx.get("/v1/candidate/runs/fx-run-0001", headers=_auth())
+    assert response.status_code == 501
+    assert response.json()["schema_version"] == "1.0"
+    assert response.json()["error"]["code"] == "unsupported_feature"
+
+
 def test_main_requires_explicit_tokens(monkeypatch):
     monkeypatch.delenv("KESTREL_FIXTURE_TOKENS", raising=False)
     with pytest.raises(SystemExit):
