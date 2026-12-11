@@ -50,7 +50,7 @@ from server.schemas import (
     TargetRegistered,
     UsageRecord,
 )
-from server.sessions import Session, SessionStore
+from server.sessions import Session, SessionCapacityError, SessionStore
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 COOKIE = "kestrel_session"
@@ -376,6 +376,8 @@ def create_app(
             if not isinstance(token, str) or set(parsed) != {"token"}:
                 raise ValueError
             session = sessions.create(token)
+        except SessionCapacityError as exc:
+            raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise ProductError(400, "invalid_request", "Provide a controller token") from exc
         response = envelope(request, {"authenticated": True, "csrf": session.csrf, "run_ids": []})

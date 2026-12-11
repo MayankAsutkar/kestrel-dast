@@ -89,6 +89,17 @@ def test_login_rejects_bad_payloads(harness):
         assert harness.client.post("/api/session", json=body).status_code == 400
 
 
+def test_new_login_at_capacity_does_not_evict_existing_session(make_harness):
+    h = make_harness(env={"KESTREL_MAX_SESSIONS": "1"})
+    h.login()
+    original_cookie = h.client.cookies.get("kestrel_session")
+    rejected = h.client.post("/api/session", json={"token": "invalid-synthetic-token"})
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "session_capacity"
+    assert h.client.cookies.get("kestrel_session") == original_cookie
+    assert h.client.get("/api/session").json()["data"]["authenticated"] is True
+
+
 def test_login_rejects_oversized_stream_without_content_length(harness):
     def chunks():
         yield b'{"token":"'
