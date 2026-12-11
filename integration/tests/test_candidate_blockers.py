@@ -384,3 +384,82 @@ def test_two_signed_synthetic_sources_to_actual_verification(tmp_path):
             now=datetime(2026, 2, 1, tzinfo=UTC),
             synthetic_only=True,
         )
+
+
+def test_invalid_candidate_generation_does_not_prevent_valid_restart(
+    tmp_path, monkeypatch
+):
+    import json
+
+    from fastapi import FastAPI
+
+    from contracts.candidate_runtime import configure_candidate
+
+    key = b"synthetic-operator-key-32-bytes-only"
+    key_path = tmp_path / "key"
+    key_path.write_bytes(key)
+    config = tmp_path / "candidate.json"
+    document = {
+        "schema_version": "1.1",
+        "service": "controller",
+        "principals": [],
+        "contexts": [],
+        "batches": {},
+        "state_path": str(tmp_path / "state.db"),
+        "generation": 1,
+        "observation_service": {
+            "origin": "http://127.0.0.1:8102",
+            "token": "synthetic",
+        },
+    }
+    monkeypatch.setenv("KESTREL_CANDIDATE_REGISTRATION", "synthetic")
+    monkeypatch.setenv("KESTREL_CANDIDATE_CONFIG", str(config))
+    monkeypatch.setenv("KESTREL_CANDIDATE_OPERATOR_KEY_FILE", str(key_path))
+
+    def load(value):
+        signature = hmac.new(key, canonical(value), hashlib.sha256).hexdigest()
+        config.write_text(json.dumps({"document": value, "signature": signature}))
+        configure_candidate(FastAPI(), "controller")
+
+    load(document)
+    invalid = {**document, "generation": 2, "observation_service": {}}
+    with pytest.raises(ValueError, match="fixed Discovery"):
+        load(invalid)
+    # Rejected configuration must not advance the durable generation.
+    load(document)
+    load({**document, "generation": 2})
+    with pytest.raises(ValueError, match="rollback"):
+        load(document)
+
+
+def test_candidate_credential_expiry_rotation_revocation_and_scope():
+    from contracts.review_v11 import ScopedIdentityRegistry, ScopedPrincipal
+
+    def registry(token="old", **changes):
+        principal = ScopedPrincipal(
+            principal_id="synthetic-service",
+            token_sha256=hashlib.sha256(token.encode()).hexdigest(),
+            roles=["controller"],
+            targets=["target-1"],
+            runs=["run-1"],
+            **changes,
+        )
+        return ScopedIdentityRegistry([principal])
+
+    def require(store, token="old", target="target-1"):
+        return store.require(
+            "Bearer " + token, role="controller", target_ref=target, run_id="run-1"
+        )
+
+    require(registry())
+    require(registry(expires_at="2099-01-01T00:00:00Z"))
+    with pytest.raises(PermissionError):
+        require(registry(expires_at="2000-01-01T00:00:00Z"))
+    with pytest.raises(PermissionError):
+        require(registry(revoked=True))
+    rotated = registry("new")
+    require(rotated, "new")
+    with pytest.raises(PermissionError):
+        require(rotated)
+    with pytest.raises(PermissionError):
+        require(registry(), target="changed-scope")

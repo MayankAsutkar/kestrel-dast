@@ -6,6 +6,7 @@ import { PAGES } from './pages.js';
 
 export const state = {
   meta: null,
+  authNotice: '',
   session: { authenticated: false, run_ids: [] },
   route: { page: 'overview', params: new URLSearchParams() },
   token: 0, // increments on every navigation; stale async work checks it
@@ -158,6 +159,7 @@ function loginView(root) {
           const res = await post('/api/session', { token: token.value });
           token.value = '';
           setCsrf(res.data.csrf);
+          state.authNotice = '';
           state.session = res.data;
           render();
         } catch (err) {
@@ -172,6 +174,7 @@ function loginView(root) {
   token, submit, status);
   mount(root, h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'Kestrel · Mission Control'),
     h('h1', {}, 'Sign in'),
+    state.authNotice ? alertBox('error', 'Session rejected', state.authNotice) : null,
     h('p', { class: 'lead' }, 'Mission Control reads and acts only through the authenticated Controller API.'), form));
 }
 
@@ -193,6 +196,7 @@ export async function refreshSession() {
 /** Called by pages when the server says the session is gone. */
 export function handleAuthError(err) {
   if (err && err.code === 'unauthenticated') {
+    state.authNotice = 'Your session was rejected or expired. Sign in again.';
     setCsrf(null);
     state.session = { authenticated: false, run_ids: [] };
     render();

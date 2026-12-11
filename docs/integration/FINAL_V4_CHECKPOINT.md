@@ -1,5 +1,17 @@
 # Final V4 audit checkpoint
 
+## Yasharth engineering closeout checkpoint - 2026-12-10
+
+- **Branch / Classification:** `completion/yasharth-engineering` — **RELEASE_BLOCKED** (`2b698e0` CI `48098243016` green, followed by `4b1be8f` D01–D07 register, `58817c5` P0 `E01`–`E03`, `8eb0206` P1 `E04`–`E07`).
+- **Post-fix isolated local suites:** Verification `156 passed`, Core/Integration `167 passed, 1 skipped` (+ 7 subtests), Product `128 Python + 22 Node UI passed`, Warden `95 passed, 2 skipped` (`test_netns_topology.py`), Benchmarks `7 passed` (with updated 13-case non-blind synthetic report).
+- **Closeout docs & pending gates:** [DECISIONS.md](DECISIONS.md), [YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md), [COMPETITION_PREP.md](COMPETITION_PREP.md). Prem signer/reviewer/evaluator confirmations and Mayank runtime/HTTPS/`CandidateEvidence`/Docker provenance refresh on the new SHA remain required before release decision.
+
+## Yasharth engineering completion checkpoint - 2026-12-08
+
+- **Branch / Base:** `completion/yasharth-engineering` above `50c5782f36fec9e43c2977143e16a51d75362f45` — **RELEASE_BLOCKED** (historical sections below remain intact).
+- **Delivered:** `Y4` CI workflow triggers/pinned SHAs + multi-component isolated CI (`7abe631`, `6697098`, verified green run `48086366213`); `Y1` non-dispatching Warden acquisition boundary + standalone Verification SQLite lifecycle (`34c1905`); `Y2`/`Y3` Controller/Product `CandidateEvidence` & DOM rendering (`9c564d5`); `Y5` `p50`/`p95`/token/timeout benchmark accounting (`b415a4e`); `Y6` release/handoff documentation ([YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md)).
+- **Post-code isolated local verification:** Core `167 passed, 1 skipped` (+ 7 subtests), Product `128 Python + 22 Node UI passed`, Verification `154 passed`, Benchmarks `4 passed`, Discovery `11 passed`, Warden `95 passed, 2 skipped` (`test_netns_topology.py`); local Windows host lacks Docker CLI for `integration/check.py` Check 6 (verified in remote Linux CI `local-gates`).
+
 ## CI acceptance correction after d427720
 
 Failed Actions run `47841503535` and its `local-core-evidence` artifact were

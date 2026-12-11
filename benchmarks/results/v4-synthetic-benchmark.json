@@ -1,11 +1,11 @@
 {
   "schema_version": "1.0",
-  "timestamp_utc": "2026-12-07T07:15:31.265315Z",
+  "timestamp_utc": "2026-12-10T18:32:33.117991Z",
   "label_origin": "synthetic_demo",
   "workload": "verification_v4_synthetic_non_blind",
   "inputs": {
-    "cases_sha256": "c174fe26f878c102ff1cfe08eefdbd69159c0d7a149e427efb132f018d0165de",
-    "labels_sha256": "9425175f6395aa10645bca801def1b606ebea7b9e1f475e8b122e8b07c584447",
+    "cases_sha256": "6becbca7a935c7e4c1cd1284473ca67baabdeb2053f3b3823e0a702439e50c9c",
+    "labels_sha256": "ec0411b3fc096c8d96db6172884d8cf077c1f6dbe10d27d85eb02ceeff4ce3c6",
     "case_count": 13,
     "resource_count": 4,
     "truth_distribution": {
@@ -29,13 +29,18 @@
   "systems": {
     "kestrel_rule_only_full": {
       "total_cases": 13,
+      "assessed_cases": 13,
       "tp": 1,
       "fp": 0,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 0,
       "fp_on_unsupported": 0,
       "fn": 0,
+      "missed_positives_total": 0,
       "tn": 5,
+      "assessed_secure": 5,
+      "prior_verified_reused_as_secure": 0,
+      "prior_reuse_on_true_violation": 0,
       "false_secure_on_inconclusive": 0,
       "false_secure_on_unsupported": 0,
       "inconclusive_predictions": 6,
@@ -48,6 +53,13 @@
       "unsupported_on_true_violation": 0,
       "unsupported_on_true_secure": 0,
       "unsupported_on_true_inconclusive": 0,
+      "not_assessed_predictions": 0,
+      "not_assessed_on_true_violation": 0,
+      "not_assessed_on_true_secure": 0,
+      "not_assessed_on_true_unsupported": 0,
+      "not_assessed_on_true_inconclusive": 0,
+      "timeout_predictions": 0,
+      "missing_predictions": 0,
       "precision": {
         "numerator": 1,
         "denominator": 1,
@@ -105,8 +117,10 @@
         "provenance_rejections": 3,
         "scope_denials": 0
       },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
       "verification_calls": 13,
-      "duration_ms": 112.888,
+      "duration_ms": 138.083,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -114,17 +128,24 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "latency_p50_ms": 9.4666,
+      "latency_p95_ms": 11.8036
     },
     "kestrel_change_aware": {
       "total_cases": 13,
+      "assessed_cases": 13,
       "tp": 1,
       "fp": 0,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 0,
       "fp_on_unsupported": 0,
       "fn": 0,
+      "missed_positives_total": 0,
       "tn": 5,
+      "assessed_secure": 4,
+      "prior_verified_reused_as_secure": 1,
+      "prior_reuse_on_true_violation": 0,
       "false_secure_on_inconclusive": 0,
       "false_secure_on_unsupported": 0,
       "inconclusive_predictions": 6,
@@ -137,6 +158,13 @@
       "unsupported_on_true_violation": 0,
       "unsupported_on_true_secure": 0,
       "unsupported_on_true_inconclusive": 0,
+      "not_assessed_predictions": 0,
+      "not_assessed_on_true_violation": 0,
+      "not_assessed_on_true_secure": 0,
+      "not_assessed_on_true_unsupported": 0,
+      "not_assessed_on_true_inconclusive": 0,
+      "timeout_predictions": 0,
+      "missing_predictions": 0,
       "precision": {
         "numerator": 1,
         "denominator": 1,
@@ -194,8 +222,10 @@
         "provenance_rejections": 3,
         "scope_denials": 0
       },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
       "verification_calls": 12,
-      "duration_ms": 2.341,
+      "duration_ms": 2.194,
       "plans_executed": 3,
       "total_resources": 4,
       "plan_coverage": {
@@ -203,17 +233,24 @@
         "denominator": 4,
         "value": 0.75,
         "note": ""
-      }
+      },
+      "latency_p50_ms": 0.0368,
+      "latency_p95_ms": 0.0662
     },
     "eligible_deterministic_baseline": {
       "total_cases": 13,
+      "assessed_cases": 13,
       "tp": 1,
       "fp": 7,
       "fp_on_secure": 0,
       "fp_on_inconclusive": 6,
       "fp_on_unsupported": 1,
       "fn": 0,
+      "missed_positives_total": 0,
       "tn": 5,
+      "assessed_secure": 5,
+      "prior_verified_reused_as_secure": 0,
+      "prior_reuse_on_true_violation": 0,
       "false_secure_on_inconclusive": 0,
       "false_secure_on_unsupported": 0,
       "inconclusive_predictions": 0,
@@ -226,6 +263,13 @@
       "unsupported_on_true_violation": 0,
       "unsupported_on_true_secure": 0,
       "unsupported_on_true_inconclusive": 0,
+      "not_assessed_predictions": 0,
+      "not_assessed_on_true_violation": 0,
+      "not_assessed_on_true_secure": 0,
+      "not_assessed_on_true_unsupported": 0,
+      "not_assessed_on_true_inconclusive": 0,
+      "timeout_predictions": 0,
+      "missing_predictions": 0,
       "precision": {
         "numerator": 1,
         "denominator": 8,
@@ -283,8 +327,10 @@
         "provenance_rejections": 0,
         "scope_denials": 0
       },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
       "verification_calls": 13,
-      "duration_ms": 0.027,
+      "duration_ms": 0.033,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -292,17 +338,24 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "latency_p50_ms": 0.0015,
+      "latency_p95_ms": 0.0079
     },
     "naive_http200_prose_baseline": {
       "total_cases": 13,
+      "assessed_cases": 13,
       "tp": 1,
       "fp": 10,
       "fp_on_secure": 3,
       "fp_on_inconclusive": 6,
       "fp_on_unsupported": 1,
       "fn": 0,
+      "missed_positives_total": 0,
       "tn": 2,
+      "assessed_secure": 2,
+      "prior_verified_reused_as_secure": 0,
+      "prior_reuse_on_true_violation": 0,
       "false_secure_on_inconclusive": 0,
       "false_secure_on_unsupported": 0,
       "inconclusive_predictions": 0,
@@ -315,6 +368,13 @@
       "unsupported_on_true_violation": 0,
       "unsupported_on_true_secure": 0,
       "unsupported_on_true_inconclusive": 0,
+      "not_assessed_predictions": 0,
+      "not_assessed_on_true_violation": 0,
+      "not_assessed_on_true_secure": 0,
+      "not_assessed_on_true_unsupported": 0,
+      "not_assessed_on_true_inconclusive": 0,
+      "timeout_predictions": 0,
+      "missing_predictions": 0,
       "precision": {
         "numerator": 1,
         "denominator": 11,
@@ -372,8 +432,10 @@
         "provenance_rejections": 0,
         "scope_denials": 0
       },
+      "tokens_used": 0,
+      "timeouts_or_missing": 0,
       "verification_calls": 13,
-      "duration_ms": 0.022,
+      "duration_ms": 0.026,
       "plans_executed": 4,
       "total_resources": 4,
       "plan_coverage": {
@@ -381,7 +443,9 @@
         "denominator": 4,
         "value": 1.0,
         "note": ""
-      }
+      },
+      "latency_p50_ms": 0.0012,
+      "latency_p95_ms": 0.0066
     }
   },
   "limitations": [

@@ -345,7 +345,9 @@ def create_app(settings: Settings | None = None, candidate_backend=None) -> Fast
         return _json(200, envelope_ok(rid(request), await svc.audit_verification(p, run_id)))
 
     import os
+
     if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
         from contracts.candidate_runtime import configure_candidate
+
         configure_candidate(app, "warden", candidate_backend)
     return app

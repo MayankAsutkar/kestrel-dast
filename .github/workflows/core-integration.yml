@@ -1,7 +1,16 @@
 name: Core integration local acceptance
 on:
   push:
-    branches: [integration/core, integration/final, feature/integration-v1]
+    branches:
+      - main
+      - completion/yasharth-engineering
+      - completion/mayank-runtime
+      - integration/mayank-completion
+      - integration/final-release-candidate
+      - integration/core
+      - integration/final
+      - feature/integration-v1
+      - feature/controller
   pull_request:
     paths:
       - components/**
@@ -10,6 +19,7 @@ on:
       - benchmarks/**
       - compose*.yaml
       - .github/workflows/core-integration.yml
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -18,7 +28,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.11'
       - run: python -m pip install -r components/controller/requirements.lock -r integration/requirements-candidate-test.txt
@@ -33,3 +43,77 @@ jobs:
             components/controller/evidence/v4-local-acceptance.json
             components/controller/evidence/v4-dependency-inventory.json
       # No target policy, provider keys, or active scan is configured by CI.
+
+  product-backend-and-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r components/product/requirements-dev.lock
+      - working-directory: components/product
+        run: |
+          python -m pytest tests -q
+          ruff check .
+          ruff format --check .
+          python -m pip check
+          node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs
+
+  verification-and-benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r components/verification/requirements.lock
+      - working-directory: components/verification
+        run: |
+          python -m pytest -q
+          ruff check .
+          ruff format --check .
+      - env:
+          PYTHONPATH: .
+        run: |
+          python -m pytest benchmarks/tests -q
+          python -m benchmarks.cli --cases benchmarks/synthetic_fixture/cases.json --labels benchmarks/synthetic_fixture/labels.synthetic.json --out-json /tmp/kestrel-v4-bench.json --out-md /tmp/kestrel-v4-bench.md
+          ruff check benchmarks
+          ruff format --check benchmarks
+          python -m pip check
+
+  warden-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+      - run: python -m pip install -r components/warden/requirements.lock
+      - working-directory: components/warden
+        run: |
+          python -m pytest -q
+          ruff check .
+          ruff format --check .
+          python -m pip check
+
+  discovery-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r components/discovery/requirements-test.lock pytest==9.2.0 ruff==0.17.6
+      - working-directory: components/discovery
+        run: |
+          python -m pytest -q
+          ruff check .
+          python -m pip check

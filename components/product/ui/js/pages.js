@@ -753,6 +753,75 @@ async function reportsPage(root, ctx) {
     status, h('section', { class: 'card' }, preview));
 }
 
+function renderCandidateEvidence(ev) {
+  if (!ev || ev.status === 'unavailable') {
+    return h('p', {}, 'Evidence: unavailable. No verified live finding is asserted.');
+  }
+  const d = ev.data || {};
+  const parts = [
+    h('article', { class: 'card' },
+      h('h2', {}, 'Candidate verification'),
+      ev.status === 'unsupported'
+        ? alertBox('warn', 'Unsupported candidate verification schema or scope', show(ev.reason_code || d.reason_code))
+        : alertBox('info', 'Verified live finding asserted: false', `Candidate verification status "${show(d.status)}" comes from source "${show(d.source)}". Not a confirmed live vulnerability.`),
+      kv([
+        ['Evidence status', badge(show(d.status || ev.status), statusClass(d.status || ev.status))],
+        ['Outcome', show(d.outcome)],
+        ['Reason code', h('span', { class: 'mono' }, show(d.reason_code || ev.reason_code))],
+        ['Provenance source', sourceBadge(show(d.source))],
+        ['Verified live finding', String(d.verified_live_finding === true)],
+        ['Evidence grade', show(d.evidence_grade)],
+      ])),
+  ];
+  if (d.proof_explanation) {
+    const c = d.proof_explanation.controls_and_corroboration;
+    parts.push(h('article', { class: 'card' },
+      h('h3', {}, 'Controls and corroboration'),
+      kv([
+        ['Summary', d.proof_explanation.summary],
+        ['Reviewed relationship', d.proof_explanation.reviewed_relationship],
+        ['Positive / negative control', `${c.positive_control_passed} / ${c.negative_control_passed}`],
+        ['Authentication valid', String(c.authentication_valid)],
+        ['Primary source', h('span', { class: 'mono' }, c.primary_source_ref)],
+        ['Readback source', h('span', { class: 'mono' }, c.readback_source_ref)],
+      ])));
+  }
+  if (d.finding) {
+    const f = d.finding;
+    parts.push(h('article', { class: `card findingCard s-${f.status}` },
+      h('h3', {}, f.title),
+      alertBox('warn', `Candidate status "${f.status}" — verified_live_finding: false`, 'Human review and live target ratification remain required before treating this entry as a confirmed live finding.'),
+      kv([
+        ['Finding ID', h('span', { class: 'mono' }, f.finding_id)],
+        ['Severity', badge(f.severity, severityClass(f.severity))],
+        ['Revision', h('span', { class: 'mono' }, f.revision)],
+        ['Business impact', f.business_impact],
+        ['Suggested fix', f.suggested_fix],
+        ['Evidence refs', refList(f.evidence_refs)],
+      ])));
+  }
+  if (d.retest) {
+    parts.push(h('article', { class: 'card' },
+      h('h3', {}, 'Candidate retest outcome'),
+      kv([
+        ['Retest outcome', badge(d.retest.outcome, statusClass(d.retest.outcome))],
+        ['Reason', h('span', { class: 'mono' }, d.retest.reason_code)],
+        ['Tested revision', show(d.retest.revision)],
+      ])));
+  }
+  if (d.provenance) {
+    parts.push(h('article', { class: 'card' },
+      h('h3', {}, 'Candidate provenance'),
+      kv([
+        ['Evidence ref', h('span', { class: 'mono' }, show(d.provenance.evidence_ref))],
+        ['Policy / revision', `${show(d.provenance.policy_ref)} @ ${show(d.provenance.policy_revision)}`],
+        ['Audit refs', refList(d.provenance.audit_refs)],
+        ['Sources', refList(d.provenance.provenance_refs)],
+      ])));
+  }
+  return parts;
+}
+
 async function candidate(root, ctx) {
   if (!needRun(root, ctx, 'Synthetic candidate')) return;
   const after = ctx.params.get('after');
@@ -761,7 +830,7 @@ async function candidate(root, ctx) {
   const inventoryData = page.inventory.status === 'available' ? page.inventory.data.endpoints : null;
   mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
     inventoryData ? table(['Method', 'Route', 'Classification'], inventoryData.map((item) => [item.method, item.route_template, item.classification]), 'Candidate inventory') : alertBox('warning', 'Inventory unavailable', 'No candidate snapshot is available.'),
-    h('p', {}, 'Evidence: unavailable. No verified live finding is asserted.'),
+    renderCandidateEvidence(page.evidence),
     table(['Operation', 'Receipt state'], page.receipts.items.map((item) => [item.operation_id, item.receipt ? item.receipt.outcome : 'unavailable']), 'Candidate receipts'),
     page.receipts.next_cursor ? h('a', { href: link('candidate', { run: ctx.runId, after: page.receipts.next_cursor }) }, 'Next receipts page (more records remain)') : h('p', {}, 'End of receipt page.'));
 }

@@ -519,3 +519,129 @@ def test_finding_display_responses_are_redacted(harness):
         assert "fixture-should-be-redacted" not in text
         assert "Bearer [REDACTED]" in text
         assert "<img" in text  # markup is preserved as data; the UI renders it as text
+
+
+def test_candidate_projection_projects_sanitized_verification_and_refuses_live_claim():
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+    from server.config import load_settings
+
+    evidence_payload = {"status": "unavailable"}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/health":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "h",
+                    "data": {
+                        "mode": "standalone_fixture",
+                        "revision": "r1",
+                        "contract_version": "1.0",
+                        "ready": True,
+                    },
+                },
+            )
+        if request.url.path == "/v1/capabilities":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "c",
+                    "data": {
+                        "mode": "standalone_fixture",
+                        "revision": "r1",
+                        "contract_version": "1.0",
+                        "ready": True,
+                        "capabilities": [],
+                    },
+                },
+            )
+        if request.url.path == "/v1/candidate/runs/run-cand-1":
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "candidate-projection",
+                    "data": {
+                        "source": "synthetic_candidate",
+                        "verified_live_finding": False,
+                        "inventory": {"status": "unavailable"},
+                        "evidence": evidence_payload,
+                        "receipts": {"items": [], "next_cursor": None},
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    app = create_app(
+        load_settings({"KESTREL_MODE": "standalone"}),
+        transport=httpx.MockTransport(handler),
+    )
+    with TestClient(app) as client:
+        assert client.post("/api/session", json={"token": OPERATOR}).status_code == 200
+        unavail = client.get("/api/v1/candidate/runs/run-cand-1")
+        assert unavail.status_code == 200
+        assert unavail.json()["data"]["evidence"] == {"status": "unavailable"}
+
+        evidence_payload = {
+            "status": "available",
+            "data": {
+                "status": "review_required",
+                "outcome": "violation",
+                "reason_code": "candidate_ownership_violation",
+                "source": "actual_lab",
+                "verified_live_finding": False,
+                "evidence_grade": "corroborated",
+                "finding": {
+                    "finding_id": "cf-1",
+                    "fingerprint": "cf-1",
+                    "target_ref": "lab-1",
+                    "revision": "rev-1",
+                    "invariant_ref": "ownership-v1",
+                    "title": "Candidate violation <img src=x onerror=alert(1)>",
+                    "status": "review_required",
+                    "severity": "high",
+                    "verified_live_finding": False,
+                    "source": "actual_lab",
+                    "evidence_refs": ["ev-1"],
+                    "owner_ref": "id-alice",
+                    "business_impact": "Bearer candidate-secret-token leaked",
+                    "suggested_fix": "Review authorization",
+                    "updated_at": "2026-01-01T00:00:05Z",
+                },
+                "provenance": {
+                    "evidence_ref": "ev-1",
+                    "provenance_refs": ["primary", "readback"],
+                    "audit_refs": ["audit-1"],
+                    "policy_ref": "pol-lab",
+                    "policy_revision": 1,
+                },
+                "redacted": True,
+                "evaluated_at": "2026-01-01T00:00:05Z",
+            },
+        }
+        avail = client.get("/api/v1/candidate/runs/run-cand-1")
+        assert avail.status_code == 200
+        body = avail.json()["data"]
+        assert body["verified_live_finding"] is False
+        assert body["evidence"]["status"] == "available"
+        ev_data = body["evidence"]["data"]
+        assert ev_data["verified_live_finding"] is False
+        assert "candidate-secret-token" not in json.dumps(body)
+        assert "Bearer [REDACTED]" in ev_data["finding"]["business_impact"]
+        assert "<img" in ev_data["finding"]["title"]
+
+        evidence_payload["data"]["verified_live_finding"] = True
+        assert client.get("/api/v1/candidate/runs/run-cand-1").status_code == 502
+
+        evidence_payload = {
+            "status": "unsupported",
+            "reason_code": "unsupported_schema",
+        }
+        unsupp = client.get("/api/v1/candidate/runs/run-cand-1")
+        assert unsupp.status_code == 200
+        assert unsupp.json()["data"]["evidence"]["status"] == "unsupported"

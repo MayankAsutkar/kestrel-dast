@@ -1,5 +1,17 @@
 # Joint release and synthetic acceptance checklist
 
+## Yasharth engineering closeout update - 2026-12-10
+
+- **Branch / Classification:** `completion/yasharth-engineering` — **RELEASE_BLOCKED** (audited candidate `2b698e01cae5268998bc68837c9b06dd417e09ea` CI `48098243016`, plus closeout commits `4b1be8f`, `58817c5`, `8eb0206`).
+- **Closeout records:** [DECISIONS.md](DECISIONS.md) (reviewed D01–D07 register with role/scope matrix, signer status pending Prem, `cda37869...` marked not independently verified), [YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md) (`E01`–`E07` defect fixes, Issue `#5`–`#8` evidence, Mayank Docker/HTTPS/`CandidateEvidence` refresh checklist), and [COMPETITION_PREP.md](COMPETITION_PREP.md) §2 (agreed scoring protocol for Prem/Evaluator confirmation).
+- **Safety boundaries preserved:** `controller.compatibility.INTEGRATION_BLOCKERS`, V1 `ready=false`, integrated approval gating, and Warden `live_execution_enabled=False` remain disabled; `test_fixture` / HTTP `200` / synthetic captures never promote to `verified_live_finding=True`.
+
+## Yasharth engineering completion update - 2026-12-08
+
+- **Branch / Classification:** `completion/yasharth-engineering` (based on `origin/integration/mayank-completion` `50c5782f36fec9e43c2977143e16a51d75362f45`) — **RELEASE_BLOCKED**.
+- **Full engineering report:** See [YASHARTH_COMPLETION.md](YASHARTH_COMPLETION.md) (alongside [MAYANK_COMPLETION_SUMMARY.md](MAYANK_COMPLETION_SUMMARY.md)) for commits `7abe631`..`b415a4e`, `F01`–`F10` / `Y0`–`Y6` gate tracking, `D01`–`D07` technical evidence, `Issue #5`–`#8` technical disposition (all remain **OPEN**), disclosed Windows vs CI environment notes, non-blind 13-case benchmark caveats, and Mayank runtime/containment prerequisites.
+- **Safety boundaries preserved:** `controller.compatibility.INTEGRATION_BLOCKERS`, V1 `ready=false`, integrated approval gating, and Warden `live_execution_enabled=False` remain disabled; `test_fixture` / HTTP `200` / synthetic captures never promote to `verified_live_finding=True`.
+
 ## Final operator evidence review - 2026-12-07
 
 Implementation checkout: `ecb4f4296d289658f5f9f0ee2da61fa6f450286a`;

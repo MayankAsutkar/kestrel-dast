@@ -58,6 +58,8 @@ def digest(value: object) -> str:
 class ScopedPrincipal(Strict):
     principal_id: Ref
     token_sha256: Digest
+    expires_at: Stamp | None = None
+    revoked: bool = False
     roles: list[
         Literal["controller", "discovery", "warden", "verifier", "deployer"]
     ] = Field(min_length=1)
@@ -98,7 +100,14 @@ class ScopedIdentityRegistry:
         for principal in self._principals:
             if hmac.compare_digest(principal.token_sha256, presented):
                 matched = principal
-        if matched is None:
+        if (
+            matched is None
+            or matched.revoked
+            or (
+                matched.expires_at is not None
+                and datetime.fromisoformat(matched.expires_at) <= datetime.now(UTC)
+            )
+        ):
             raise PermissionError("unauthenticated")
         if (
             role not in matched.roles

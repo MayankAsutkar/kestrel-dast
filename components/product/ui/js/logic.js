@@ -21,12 +21,15 @@ export const FINDING_GROUPS = [
 const SEVERITY_BADGE = { critical: 'b-crit', high: 'b-high', medium: 'b-med', low: 'b-ok', unknown: 'b-muted' };
 const STATUS_BADGE = {
   confirmed: 'b-crit', review_required: 'b-high', reopened: 'b-high', candidate: 'b-muted',
-  inconclusive: 'b-muted', resolved: 'b-ok',
+  inconclusive: 'b-muted', resolved: 'b-ok', not_observed: 'b-ok', unsupported: 'b-muted',
+  eligible_for_review: 'b-info', blocked: 'b-crit',
   completed: 'b-ok', running: 'b-info', pending: 'b-info', awaiting_approval: 'b-violet',
   halted: 'b-crit', halt_requested: 'b-high', uncertain: 'b-high', denied: 'b-crit', failed: 'b-crit',
   budget_exhausted: 'b-high',
   valid: 'b-ok', invalid: 'b-crit', verified: 'b-ok', approve: 'b-ok', approved: 'b-ok', deny: 'b-crit',
-  fixture: 'b-fixture', actual: 'b-ok', recorded: 'b-info', estimate: 'b-med',
+  fixture: 'b-fixture', test_fixture: 'b-fixture', synthetic_candidate: 'b-fixture',
+  actual_lab: 'b-info', approved_staging: 'b-info',
+  actual: 'b-ok', recorded: 'b-info', estimate: 'b-med',
 };
 
 export function severityClass(sev) { return SEVERITY_BADGE[sev] || 'b-muted'; }
