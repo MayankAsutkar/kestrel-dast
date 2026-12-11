@@ -219,10 +219,16 @@ def create_app(
             raise ProductError(400, "invalid_request", "Idempotency-Key header required")
         return session, key
 
+    async def limited_body(request: Request) -> bytes:
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > MAX_BODY:
+                raise ProductError(413, "invalid_request", "Request too large")
+            chunks.extend(chunk)
+        return bytes(chunks)
+
     async def body(request: Request, model: type[BaseModel]) -> dict:
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise ProductError(413, "invalid_request", "Request too large")
+        raw = await limited_body(request)
         try:
             parsed = _json_strict(raw)
             data = parsed["data"] if isinstance(parsed, dict) and "data" in parsed else parsed
@@ -248,11 +254,17 @@ def create_app(
             response = error(request, 405, "invalid_request", "Method not allowed")
         elif request.method in {"POST", "DELETE"} and not _same_origin(request):
             response = error(request, 403, "denied", "Cross-origin request refused")
-        elif int(request.headers.get("content-length") or 0) > MAX_BODY:
-            response = error(request, 413, "invalid_request", "Request too large")
         else:
             try:
-                response = await call_next(request)
+                length = request.headers.get("content-length")
+                if length is not None and (not length.isascii() or not length.isdecimal()):
+                    response = error(request, 400, "invalid_request", "Invalid Content-Length")
+                elif length is not None and (
+                    len(length.lstrip("0")) > len(str(MAX_BODY)) or int(length.lstrip("0") or "0") > MAX_BODY
+                ):
+                    response = error(request, 413, "invalid_request", "Request too large")
+                else:
+                    response = await call_next(request)
             except Exception:  # noqa: BLE001 - never leak stack traces
                 response = error(request, 500, "failed", "Unexpected product error")
         response.headers["Content-Security-Policy"] = CSP
@@ -357,7 +369,7 @@ def create_app(
 
     @app.post("/api/session")
     async def login(request: Request):
-        raw = await request.body()
+        raw = await limited_body(request)
         try:
             parsed = _json_strict(raw)
             token = parsed["token"] if isinstance(parsed, dict) else None
