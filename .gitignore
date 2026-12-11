@@ -8,3 +8,20 @@
 **/*.sqlite*
 **/*.db
 .env
+
+# Private local inspection, evaluator, and runtime artifacts.
+.audit-tmp/
+benchmarks/evaluator_private/*
+!benchmarks/evaluator_private/README.md
+**/.state/
+**/node_modules/
+**/test-results/
+*.log
+*.key
+*.pem
+*.p12
+*.pfx
+*.crt
+*.cer
+.env.*
+!.env.example
