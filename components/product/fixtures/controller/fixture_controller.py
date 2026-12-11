@@ -92,12 +92,18 @@ class FixtureState:
         self.lock = threading.Lock()
 
 
-def _error(request_id: str, status: int, code: str, message: str, version: str = "1.0"):
+def _error(
+    request_id: str, status: int, code: str, message: str, version: str = "1.0", retryable: bool | None = None
+):
     return JSONResponse(
         {
             "schema_version": version,
             "request_id": request_id,
-            "error": {"code": code, "message": message, "retryable": status >= 500},
+            "error": {
+                "code": code,
+                "message": message,
+                "retryable": status >= 500 if retryable is None else retryable,
+            },
         },
         status_code=status,
     )
@@ -120,9 +126,11 @@ def create_fixture_app(
         rid = request.headers.get("x-request-id", "fixture")[:128] or "fixture"
         return JSONResponse({"schema_version": version(), "request_id": rid, "data": data})
 
-    def fail(request: Request, status: int, code: str, message: str) -> JSONResponse:
+    def fail(
+        request: Request, status: int, code: str, message: str, retryable: bool | None = None
+    ) -> JSONResponse:
         rid = request.headers.get("x-request-id", "fixture")[:128] or "fixture"
-        return _error(rid, status, code, message, version())
+        return _error(rid, status, code, message, version(), retryable)
 
     def principal(request: Request) -> dict | None:
         auth = request.headers.get("authorization", "")
@@ -573,6 +581,7 @@ def create_fixture_app(
             501,
             "unsupported_feature",
             "Candidate V1.1 projection is unavailable in the standalone V1 fixture",
+            retryable=False,
         )
 
     async def read_body(request: Request) -> dict | None:
