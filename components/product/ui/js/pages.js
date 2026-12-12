@@ -103,19 +103,45 @@ function busy(button, label) {
 async function overview(root, ctx) {
   const meta = state.meta;
   if (!ctx.runId) {
-    const caps = meta && meta.controller_capabilities;
-    const unsupported = meta ? Object.entries(meta.unsupported) : [];
-    mount(root, ...header('Overview', 'Operator view of Kestrel runs. Pick a run in the top bar or start one from Onboarding.'),
-      h('section', { class: 'card' }, h('h2', {}, 'How to use'),
-        h('ol', {},
-          h('li', {}, 'Onboarding: register approved target metadata, then explicitly start a run.'),
-          h('li', {}, 'Live scan: watch the persisted, ordered run events.'),
-          h('li', {}, 'Warden console: review approvals, audit integrity, and halt.'),
-          h('li', {}, 'Findings, inventory, graph, cost and reports read the same run.'))),
-      h('section', { class: 'card' }, h('h2', {}, 'Controller capabilities'),
-        caps ? h('p', { class: 'mono' }, caps.join(', ')) : h('p', { class: 'muted' }, 'unknown (controller not ready or not compatible)'),
-        h('h3', {}, 'Not available through Contract V1'),
-        h('ul', {}, unsupported.map(([k, v]) => h('li', {}, h('strong', {}, k), ': ', v)))));
+    const controller = meta?.controller;
+    const ready = controller?.reachable && controller?.compatible && controller?.health?.ready;
+    const fixture = meta?.product_mode === 'standalone';
+    const recentRuns = state.session.run_ids || [];
+    const unsupported = meta?.unsupported ? Object.entries(meta.unsupported) : [];
+    mount(root,
+      h('div', { class: 'eyebrow overviewEyebrow' }, 'SECURITY WORKSPACE / COMMAND CENTER'),
+      ...header('Command Center', 'A focused view of application changes, verified findings, and safety decisions for runs you are authorized to inspect.'),
+      h('section', { class: 'overviewWelcome', 'aria-label': 'Workspace status' },
+        h('div', { class: 'overviewWelcomeCopy' },
+          h('span', { class: `overviewStatus${ready ? '' : ' unavailable'}` }, h('span', { class: 'overviewStatusDot', 'aria-hidden': 'true' }),
+            ready ? 'CONTROLLER READY' : 'CONTROLLER UNAVAILABLE'),
+          h('h2', {}, 'Start with an authorized run.'),
+          h('p', {}, 'Enter a run ID in the top bar to inspect its revision, evidence, inventory, and Warden decisions. Access is checked by Controller on every request.'),
+          h('div', { class: 'overviewActions' },
+            h('a', { class: 'btn primary', href: '/demo.html' }, 'Explore synthetic demo'),
+            h('a', { class: 'btn', href: link('onboarding') }, 'Targets & runs'))),
+        h('div', { class: 'overviewDiagram', role: 'img', 'aria-label': 'Illustrative flow: deployment revision, verified evidence, and Warden policy' },
+          h('span', { class: 'overviewDiagramLabel' }, 'WORKFLOW / ILLUSTRATIVE'),
+          h('div', { class: 'overviewDiagramNodes' },
+            h('span', {}, h('small', {}, '01'), 'REVISION'),
+            h('span', {}, h('small', {}, '02'), 'EVIDENCE'),
+            h('span', {}, h('small', {}, '03'), 'WARDEN')),
+          h('span', { class: 'overviewDiagramFoot' }, 'CHANGE AWARE  /  PROOF FIRST  /  SAFETY ENFORCED'))),
+      h('div', { class: 'overviewSummary' },
+        h('section', { class: 'card overviewSummaryCard' }, h('h2', {}, 'Run context'),
+          h('strong', {}, 'No run selected'),
+          h('p', {}, recentRuns.length ? 'Choose a recent run from the Run field above, or enter another run ID you can access.' : 'No runs are associated with this browser session. Enter an authorized run ID to view Controller records.'),
+          recentRuns.length ? h('div', { class: 'overviewRecent' }, recentRuns.slice(0, 3).map(id => h('a', { href: link('overview', { run: id }) }, id))) : null),
+        h('section', { class: 'card overviewSummaryCard' }, h('h2', {}, 'Data origin'),
+          h('strong', {}, fixture ? 'Standalone synthetic fixture' : 'Integrated Controller'),
+          h('p', {}, fixture ? 'All records in this environment are synthetic. The public demo is isolated from operational APIs.' : 'Run data is loaded from the connected Controller when access is authorized.')),
+        h('section', { class: 'card overviewSummaryCard' }, h('h2', {}, 'Safety boundary'),
+          h('strong', {}, 'Controller-enforced access'),
+          h('p', {}, 'Sign-in establishes identity; it does not grant target, run, approval, or execution permissions.'))),
+      h('details', { class: 'overviewDetails' }, h('summary', {}, 'Contract capabilities and limitations'),
+        h('div', { class: 'overviewDetailsBody' },
+          h('p', {}, 'Controller capabilities: ', meta?.controller_capabilities?.length ? meta.controller_capabilities.join(', ') : 'unavailable'),
+          unsupported.length ? h('ul', {}, unsupported.map(([key, explanation]) => h('li', {}, h('strong', {}, key), ': ', explanation))) : h('p', {}, 'No additional limitations reported.'))));
     return;
   }
   const id = enc(ctx.runId);
@@ -271,7 +297,7 @@ async function onboarding(root) {
   field('rEvent', 'Deploy event ID', r.event, 'Deploy events come from the authenticated CI source, not from this UI.'),
   runBtn, runStatus);
 
-  mount(root, ...header('Onboarding', 'Explicit, authenticated actions only. Reading any page never starts work.'),
+  mount(root, ...header('Onboarding', 'Controller checks role and target scope for every change. Sign-in alone does not grant permission; reading a page never starts work.'),
     h('div', { class: 'grid2' },
       h('section', { class: 'card' }, h('h2', {}, '1. Register approved target metadata'), targetForm),
       h('section', { class: 'card' }, h('h2', {}, '2. Start a bounded run'), runForm)));

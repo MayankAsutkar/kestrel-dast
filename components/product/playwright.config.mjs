@@ -4,8 +4,15 @@ import { defineConfig } from '@playwright/test';
 
 const PY = process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
 export const E2E_TOKEN = 'e2e-operator-token-not-a-secret';
-const FIXTURE_PORT = 8296;
-const PRODUCT_PORT = 8306;
+function configuredPort(name, fallback) {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 65535) throw new Error(`${name} must be a valid TCP port`);
+  return value;
+}
+export const FIXTURE_PORT = configuredPort('KESTREL_E2E_FIXTURE_PORT', 8296);
+const PRODUCT_PORT = configuredPort('KESTREL_E2E_PRODUCT_PORT', 8306);
 
 export default defineConfig({
   testDir: 'tests/e2e',

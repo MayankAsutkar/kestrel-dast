@@ -1,45 +1,58 @@
-# Google identity integration — design proposal
+# Google identity integration
 
-**Status: not implemented; requires security review and an approved PR #22 baseline.** The current login button is intentionally disabled. The scoped Controller-token login remains the only operational human sign-in path in this UI. No Google identity, role, or session is simulated.
+**Implementation status:** server-side OAuth/OIDC code is implemented, but Google sign-in is disabled by default and no genuine Google login has been performed. The button becomes available only when the server has valid OAuth configuration and an explicit subject-to-scoped-token enrollment map. This feature does not authorize users by email domain and does not change Controller or Warden contracts.
 
-## Proposed flow
+## Authorization model
 
-Use a maintained Python OpenID Connect/OAuth client compatible with the Product's FastAPI runtime. Product should initiate a server-side Authorization Code flow with PKCE, one-time `state`, and OIDC `nonce`; keep short-lived transactions in a bounded server-side store. Use only `openid email` (add `profile` only if its display name is needed). Do not request offline access. On callback, consume the transaction once, exchange the code server-to-server, and use the library to validate signature, issuer, audience, expiry and nonce. Require verified email only where the approved account policy says so. Key the external identity by `(issuer, sub)`, never email alone.
+Google establishes a human identity. Product accepts only a verified Google ID token with the expected issuer, audience, expiry and nonce. The immutable `(issuer, sub)` identity is then looked up in `GOOGLE_SUBJECT_TOKENS`, a protected server-side map to a unique, individually scoped Controller token. Product calls `GET /v1/session` with that token before creating or rotating the bounded Product session. The token remains in server memory and is used for every subsequent Controller request; Controller continues to enforce roles and target scopes on each operation.
 
-Only after identity verification should Product resolve that subject against an explicit server-managed Kestrel identity mapping and current account state. Unknown identities are denied or shown an access-pending message. No default role, domain-derived privilege, browser-supplied role or automatic account creation. The resulting Kestrel session must use the reviewed BFF session implementation, rotate its identifier, retain CSRF protections, and re-check current authorization. Do not retain Google tokens after identity establishment unless an approved requirement needs them; do not send Google tokens to Controller.
+Every enrolled Google subject must have a distinct Controller token that Controller itself binds to the intended Kestrel principal and only the approved roles/scopes. Tokens must not be shared across subjects or mapped to a service identity. Product cannot infer Controller's role/scope map from the V1 session response, so enrollment requires operator review against Controller's trusted identity configuration. If this mapping cannot be maintained, leave Google OAuth disabled and continue using scoped-token login.
 
-### Controller contract gate
+No Google token is sent to Controller, persisted after callback handling, or returned to browser code. The browser receives only the existing opaque `HttpOnly` Product session cookie and in-memory CSRF token. The optional profile in `/api/session` contains only the verified name/email needed for the header; it contains no Google subject, ID token, access token, Controller token, role, or scope. Sign-out invalidates the Kestrel session only; it does not sign the user out of their Google account.
 
-Before any Google-authenticated human can access operational APIs, the team must approve how the Product conveys the human principal, effective role and target/run scope to Controller. The existing scoped-token contract must not become one shared unrestricted credential behind a Google login. If Controller cannot securely authorize the delegated principal and object scope, keep operational API access unavailable to these identities. This proposal does not alter the Controller contract or Warden.
+## Flow and protections
 
-## Configuration proposal (names are not active settings)
+`GET /auth/google` creates state, nonce and an S256 PKCE verifier; only the challenge is sent to Google. A short-lived (five-minute), bounded, process-local record binds state, nonce, verifier, a fixed `/` return path, and a random browser-binding cookie. That cookie is `HttpOnly`, `SameSite=Lax`, scoped to the callback path and Secure for integrated operation. The callback consumes state once and verifies the browser binding before code exchange. Authlib performs the authorization-code exchange and ID-token signature/claim verification against Google's pinned discovery document and JWKS; accepted signing is constrained to RS256. Unknown or unverified identities are denied before session allocation. Provider, mapping, or Controller failures fail closed with generic UI messages.
 
-Add only after the backend design is approved. Keep all values server-side; deployment secrets belong in the secret manager, not this repository or browser assets.
+OAuth initiation and callback have bounded per-process rate limits; transaction and Product session stores are also bounded. These controls currently have the same single-process limitation as the existing in-memory Product session store. Do not run multiple Product workers or replicas with OAuth enabled until these stores and rate limits use an approved shared, atomic backend. Existing CSRF checks for Product mutations, same-origin checks, session rotation, idle/absolute session expiration and logout are preserved. OAuth state is additional to, not a replacement for, application CSRF.
+
+Google OAuth may be enabled only in integrated mode with secure cookies. Production callback URIs must be HTTPS. The sole HTTP exception is explicitly gated local development: the process must bind loopback, `KESTREL_PORT` must match, and the callback must be exactly `http://localhost:<port>/auth/google/callback`. No arbitrary return URL is accepted. Callback parameters are scrubbed by a fixed-path redirect after processing.
+
+## Configuration
+
+Keep all values in the deployment secret manager or a gitignored local `.env`; never place real values in source, browser assets, screenshots, tests, audit logs or chat.
 
 ```dotenv
-GOOGLE_OAUTH_ENABLED=false
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-GOOGLE_REDIRECT_URI=
-KESTREL_PUBLIC_BASE_URL=
+KESTREL_MODE=integrated
+KESTREL_BIND_HOST=127.0.0.1
+KESTREL_PORT=8315
+KESTREL_CONTROLLER_URL=https://<approved-controller-host>
+KESTREL_COOKIE_SECURE=1
+GOOGLE_OAUTH_ENABLED=true
+GOOGLE_CLIENT_ID=<web-client-id>
+GOOGLE_CLIENT_SECRET=<server-only-client-secret>
+GOOGLE_REDIRECT_URI=http://localhost:8315/auth/google/callback
+KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP=1
+GOOGLE_SUBJECT_TOKENS={"<approved-google-subject>":"<unique-scoped-controller-token>"}
 ```
 
-Reuse the approved session secret rather than introducing a second session key. `GOOGLE_REDIRECT_URI` must be an exact registered backend callback URI. Integrated deployments require HTTPS and a validated canonical public URL. The current UI has no callback endpoint; do not register a callback until its reviewed route exists. No `.env` file or credentials were added.
+The local example is only valid on loopback, only for development, and only when Controller is an explicitly approved integrated endpoint. For deployment, use HTTPS and remove `KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP`. `GOOGLE_SUBJECT_TOKENS` is sensitive server-side configuration, not a frontend/public setting. Each token must be unique and have a narrowly scoped Controller identity; enrollment is deny-by-default. `GOOGLE_OAUTH_ENABLED=false` is the safe default. Missing configuration never falls back to a fixture or token.
 
-## Identity and authorization mapping
+The feature uses the existing `KESTREL_SESSION_TTL_S`, `KESTREL_SESSION_IDLE_TTL_S`, `KESTREL_MAX_SESSIONS`, and `KESTREL_COOKIE_SECURE` settings. Do not set integrated cookies insecure. Local Google callback cookie protection still uses Secure because Google OAuth is restricted to integrated mode.
 
-Map the immutable provider `(iss, sub)` to an existing Kestrel principal and the existing server-side roles/scopes. Mapping data must be administered through an already authorized mechanism or protected deployment configuration. Re-evaluate account disablement, role changes, resource scope and session revocation at the server. Email domain may be an additional admission condition only when based on validated claims; it never grants a role. Keep human principals, scoped operator tokens, internal service identities and synthetic fixture identities distinct.
+## Google Cloud setup
 
-## Session and failure controls
+1. Select an authorized Google Cloud project and open Google Auth Platform. Configure the consent screen/audience appropriate to the organization: use **Internal** only for an eligible Workspace organization; otherwise use **External** and add authorized test users while in testing.
+2. Create an OAuth client of type **Web application**. Register this exact development redirect URI: `http://localhost:8315/auth/google/callback`. Production must use the exact HTTPS URI of the deployed callback. No JavaScript origin is required by this server-side redirect flow.
+3. Store the client ID and client secret in the local secret manager or deployment secret store. Set the environment variables above without committing a `.env` file. The only requested scopes are `openid email profile`; no offline access or refresh token is requested.
+4. Create/confirm one distinct scoped Controller identity token per approved Google `sub`. Add the subject-to-token mapping only to protected Product configuration after reviewing each Controller principal's roles and targets. Do not map all users to one operator/service token.
+5. Start Product locally with loopback bind and integrated Controller config, integrated execution still blocked, and the exact callback. Confirm `/api/meta` reports Google auth enabled, then sign in with an authorized test account. Unknown Google accounts must be denied and must not consume Product session capacity.
+6. For production, use HTTPS callback and secure cookies, restrict the Google audience appropriately, complete any required Google app verification, and use separate testing/production OAuth clients and secrets. Rotate/revoke a client secret immediately if exposed. Disable the feature by setting `GOOGLE_OAUTH_ENABLED=false`, removing the identity mapping, or revoking the user's scoped Controller token.
 
-Use the reviewed session store: cryptographically random IDs, rotation on login, bounded capacity, idle and absolute expiry, revocation, secure HttpOnly cookies, deployment-appropriate SameSite, CSRF on state changes, and safe trusted-proxy handling. Rate-limit initiation, callbacks and failed token logins. Bound and expire unauthenticated OAuth transactions separately; rejected callbacks must not allocate an authenticated session. Validate return destinations against local relative paths to prevent open redirects. Fail closed on provider or upstream errors. Kestrel logout invalidates its session; it does not promise to sign the user out of Google.
+Google requires the redirect URI to exactly match the registered URI and permits localhost HTTP for local testing; its current server flow is documented in [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server). Google recommends using `sub`, not email, as the stable account identifier and validating signature, issuer, audience and expiry; see [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect). Recheck the Google Cloud console requirements at configuration time.
 
-## Test plan before enabling
+## Verification status and tests
 
-Use a mocked provider locally for valid approved subject, unknown subject, disabled identity, cancel/error callback, invalid/replayed state, invalid/replayed nonce, bad signature, issuer/audience mismatch, expiry, unverified email policy, callback replay, provider outage, open redirect, transaction-capacity exhaustion and callback rate limits. Assert that failures create no authenticated session and leak no tokens. Test role and object boundaries, cross-target/run denial, role revocation, CSRF, logout, session rotation, expiry and capacity under the approved security baseline. A genuine Google sign-in remains unverified until an authorized OAuth client and test account are configured.
+Automated tests use a deterministic mocked identity provider and local Controller fixture. They must cover successful mapped identity, unknown identity, token rejection, invalid/replayed/expired state, browser binding, duplicate parameters, cancellation, provider failure, session capacity, session rotation, logout, token-login regression, configuration validation, and public-demo isolation. Authlib's token validator is separately exercised with signed local ID tokens/JWKS for valid and invalid signature, issuer, audience, nonce, expiry and email verification. These tests are not a genuine Google login.
 
-## Google Cloud owner checklist
-
-The exact callback remains TBD until a backend route is approved. Afterwards: select the authorized Google Cloud project; configure Google Auth Platform/consent and the appropriate internal or external audience; register test users if required; create a Web application OAuth client; register the exact backend callback URI (scheme, host, path and trailing slash must match); add authorized JavaScript origins only if the selected flow requires them; place client ID and secret in the server secret manager; enable the flag only in the intended environment; test with an authorized account; rotate/revoke a secret if exposed; complete applicable production verification requirements. Never send a client secret through chat, an issue, or this repository.
-
-Google's current guidance describes the server-side web flow and exact redirect URI matching in [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server) and the required OIDC nonce/replay protection in [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect). Verify current console requirements when configuring the actual project.
+A genuine Google login remains **not verified** until an authorized Google Cloud web OAuth client, its callback registration and a controlled test account are configured. Never request or commit the client secret. The security-hardening PR and final integrated session-admission review must be approved before enabling this for deployment. Integrated DAST remains governed by the existing D01–D07/Warden controls and is not started by authentication.

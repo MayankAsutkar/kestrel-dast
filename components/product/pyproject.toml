@@ -8,6 +8,8 @@ dependencies = [
   "starlette==1.10.0",
   "pydantic==2.14.4",
   "httpx==0.29.0",
+  "authlib==1.9.11",
+  "httpx2==2.18.1",
   "uvicorn==0.55.0",
 ]
 

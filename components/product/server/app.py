@@ -8,8 +8,10 @@ integrated Controller.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import secrets
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -20,13 +22,21 @@ import httpx
 from fastapi import FastAPI, Query, Request
 from fastapi import Path as PathParam
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from server import reports
 from server.config import Settings, load_settings
 from server.controller_client import ControllerClient, UpstreamError
+from server.google_auth import (
+    GoogleOIDCProvider,
+    OAuthTransaction,
+    OAuthTransactionCapacityError,
+    OAuthTransactionError,
+    OAuthTransactionStore,
+    WindowRateLimiter,
+)
 from server.schemas import (
     Approval,
     ApprovalDecisionRequest,
@@ -54,6 +64,7 @@ from server.sessions import Session, SessionCapacityError, SessionStore
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 COOKIE = "kestrel_session"
+GOOGLE_BROWSER_COOKIE = "kestrel_google_tx"
 CSRF_HEADER = "x-kestrel-csrf"
 MAX_BODY = 64 * 1024
 MAX_PAGES = 10
@@ -106,6 +117,7 @@ def validated(model: type[BaseModel], data):
 def create_app(
     settings: Settings | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
+    google_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
     sessions = SessionStore(
@@ -114,12 +126,19 @@ def create_app(
         idle_ttl_seconds=settings.session_idle_ttl_seconds,
     )
     health_cache: dict = {"at": 0.0, "value": None}
+    oauth_transactions = OAuthTransactionStore()
+    auth_rate_limiter = WindowRateLimiter()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         application.state.client = ControllerClient(
             settings.controller_url, settings.upstream_timeout_seconds, transport
         )
+        if application.state.google_provider is not None:
+            yield
+            await application.state.google_provider.aclose()
+            await application.state.client.aclose()
+            return
         yield
         await application.state.client.aclose()
 
@@ -132,6 +151,13 @@ def create_app(
     )
     app.state.settings = settings
     app.state.sessions = sessions
+    app.state.oauth_transactions = oauth_transactions
+    app.state.auth_rate_limiter = auth_rate_limiter
+    app.state.google_provider = (
+        GoogleOIDCProvider(settings, transport=google_transport)
+        if settings.google_oauth_enabled
+        else None
+    )
 
     # ------------------------------------------------------------ helpers
 
@@ -148,6 +174,18 @@ def create_app(
             },
             status_code=status,
         )
+
+    def auth_redirect(code: str) -> RedirectResponse:
+        # Only fixed local paths and enumerated error codes reach this redirect.
+        response = RedirectResponse(f"/?auth_error={code}", status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def auth_client_key(request: Request) -> str:
+        # Do not trust X-Forwarded-For. The service must be behind its reviewed
+        # proxy configuration before proxy-derived client identities are used.
+        address = request.client.host if request.client else "unknown"
+        return hashlib.sha256(address.encode("utf-8", "replace")).hexdigest()
 
     def error(request: Request, status: int, code: str, message: str, retryable=False):
         return JSONResponse(
@@ -277,6 +315,11 @@ def create_app(
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        # OAuth callback query strings contain one-time codes and state. Uvicorn
+        # access logging reads the ASGI scope after the response returns, so
+        # clear the query here to prevent those values appearing in access logs.
+        if request.url.path == "/auth/google/callback":
+            request.scope["query_string"] = b""
         if request.url.path.startswith(("/api/", "/v1/")):
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
@@ -366,10 +409,146 @@ def create_app(
                 "controller": status,
                 "controller_capabilities": caps,
                 "unsupported": reports.UNSUPPORTED,
+                "google_auth_enabled": settings.google_oauth_enabled,
             },
         )
 
     # ------------------------------------------------------------ session
+
+    @app.get("/auth/google")
+    async def google_login(request: Request):
+        provider = app.state.google_provider
+        if not settings.google_oauth_enabled or provider is None:
+            return auth_redirect("google_unavailable")
+        if not auth_rate_limiter.allow(auth_client_key(request), "google-start", limit=5):
+            return auth_redirect("temporarily_unavailable")
+        browser_binding = request.cookies.get(GOOGLE_BROWSER_COOKIE)
+        if not isinstance(browser_binding, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{40,128}", browser_binding
+        ):
+            browser_binding = secrets.token_urlsafe(32)
+        state = secrets.token_urlsafe(32)
+        nonce = secrets.token_urlsafe(32)
+        code_verifier = secrets.token_urlsafe(64)
+        try:
+            authorization_url = await provider.authorization_url(
+                state=state, nonce=nonce, code_verifier=code_verifier
+            )
+            oauth_transactions.issue(
+                state,
+                OAuthTransaction(
+                    nonce=nonce,
+                    code_verifier=code_verifier,
+                    browser_binding=browser_binding,
+                    return_path="/",
+                    expires_at=time.monotonic() + 300,
+                ),
+            )
+        except OAuthTransactionCapacityError:
+            return auth_redirect("temporarily_unavailable")
+        except Exception:  # noqa: BLE001 - provider/config errors must not leak
+            return auth_redirect("provider_unavailable")
+        response = RedirectResponse(authorization_url, status_code=302)
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie(
+            GOOGLE_BROWSER_COOKIE,
+            browser_binding,
+            max_age=300,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="lax",
+            path="/auth/google/callback",
+        )
+        return response
+
+    @app.get("/auth/google/callback")
+    async def google_callback(request: Request):
+        provider = app.state.google_provider
+        if not settings.google_oauth_enabled or provider is None:
+            return auth_redirect("google_unavailable")
+        if not auth_rate_limiter.allow(auth_client_key(request), "google-callback", limit=12):
+            return auth_redirect("temporarily_unavailable")
+        state_values = request.query_params.getlist("state")
+        code_values = request.query_params.getlist("code")
+        error_values = request.query_params.getlist("error")
+        state = state_values[0] if len(state_values) == 1 else None
+        try:
+            transaction = oauth_transactions.consume(state, request.cookies.get(GOOGLE_BROWSER_COOKIE))
+        except OAuthTransactionError:
+            response = auth_redirect("authentication_failed")
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        if len(error_values) > 1 or error_values:
+            failure = "sign_in_cancelled" if error_values[0] == "access_denied" else "authentication_failed"
+            response = auth_redirect(failure)
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        if len(code_values) != 1 or not code_values[0] or len(code_values[0]) > 4096:
+            response = auth_redirect("authentication_failed")
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        try:
+            profile = await provider.authenticate(
+                code=code_values[0],
+                nonce=transaction.nonce,
+                code_verifier=transaction.code_verifier,
+            )
+            subject = profile.get("subject") if isinstance(profile, dict) else None
+            email = profile.get("email") if isinstance(profile, dict) else None
+            if (
+                not isinstance(subject, str)
+                or not subject
+                or profile.get("email_verified") is not True
+                or not isinstance(email, str)
+            ):
+                raise ValueError("identity rejected")
+            mapped_token = settings.google_subject_tokens.get(subject)
+            if mapped_token is None:
+                response = auth_redirect("access_denied")
+                response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+                return response
+            controller_identity = await app.state.client.call(
+                "GET", "/v1/session", token=mapped_token
+            )
+            if controller_identity != {"authenticated": True}:
+                response = auth_redirect("access_denied")
+                response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+                return response
+            session = sessions.rotate(
+                request.cookies.get(COOKIE),
+                mapped_token,
+                auth_method="google",
+                identity={
+                    "provider": "Google",
+                    "email": email[:320],
+                    "name": str(profile.get("name", ""))[:160],
+                },
+            )
+        except SessionCapacityError:
+            response = auth_redirect("temporarily_unavailable")
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        except UpstreamError as exc:
+            response = auth_redirect("access_denied" if exc.status in (401, 403) else "provider_unavailable")
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        except Exception:  # noqa: BLE001 - no provider, claim, or token details in the browser
+            response = auth_redirect("authentication_failed")
+            response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+            return response
+        response = RedirectResponse(transaction.return_path, status_code=303)
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie(
+            COOKIE,
+            session.session_id,
+            max_age=settings.session_ttl_seconds,
+            httponly=True,
+            secure=settings.cookie_secure,
+            samesite="strict",
+            path="/",
+        )
+        response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
+        return response
 
     @app.post("/api/session")
     async def login(request: Request):
@@ -400,7 +579,16 @@ def create_app(
             raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise ProductError(400, "invalid_request", "Provide a controller token") from exc
-        response = envelope(request, {"authenticated": True, "csrf": session.csrf, "run_ids": []})
+        response = envelope(
+            request,
+            {
+                "authenticated": True,
+                "csrf": session.csrf,
+                "run_ids": [],
+                "auth_method": session.auth_method,
+                "identity": session.identity or None,
+            },
+        )
         response.set_cookie(
             COOKIE,
             session.session_id,
@@ -416,10 +604,25 @@ def create_app(
     async def session_info(request: Request):
         session = sessions.get(request.cookies.get(COOKIE))
         if session is None:
-            return envelope(request, {"authenticated": False, "csrf": None, "run_ids": []})
+            return envelope(
+                request,
+                {
+                    "authenticated": False,
+                    "csrf": None,
+                    "run_ids": [],
+                    "auth_method": None,
+                    "identity": None,
+                },
+            )
         return envelope(
             request,
-            {"authenticated": True, "csrf": session.csrf, "run_ids": list(session.run_ids)},
+            {
+                "authenticated": True,
+                "csrf": session.csrf,
+                "run_ids": list(session.run_ids),
+                "auth_method": session.auth_method,
+                "identity": session.identity or None,
+            },
         )
 
     @app.delete("/api/session")

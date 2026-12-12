@@ -2,9 +2,9 @@
 // fixture controller. These are fixture-mode tests (STANDALONE FIXTURE — NOT LIVE).
 import { expect, test } from '@playwright/test';
 
-import { E2E_TOKEN } from '../../playwright.config.mjs';
+import { E2E_TOKEN, FIXTURE_PORT } from '../../playwright.config.mjs';
 
-const FIXTURE = 'http://127.0.0.1:8296';
+const FIXTURE = `http://127.0.0.1:${FIXTURE_PORT}`;
 test.describe.configure({ mode: 'serial' });
 
 let dialogs = [];
