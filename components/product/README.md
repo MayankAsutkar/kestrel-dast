@@ -29,6 +29,8 @@ self-only CSP. License texts are included next to the assets. Run
 `npm run build:visuals` after changing the 3D source. The desktop hero and
 Warden scenes load when visible and stop rendering while offscreen. Warden
 demo states are illustrative and cannot trigger an operation.
+The public knowledge graph can switch between a keyboard-accessible 2D view
+and a synthetic 3D view; the authenticated graph uses real inventory records.
 
 It **displays and requests**. The Controller (and Warden behind it) decides
 verdicts, scope, approvals, budgets and halts. The product never calls a

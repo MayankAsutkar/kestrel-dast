@@ -26,6 +26,11 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await page.locator('#graphZoomIn').click();
   await page.locator('.graphNode[data-node="Booking endpoint"]').click();
   await expect(page.locator('#graphInspector')).toContainText('BOOKING ENDPOINT');
+  await page.getByRole('button', { name: '3D view' }).click();
+  await expect(page.locator('.graph3DViewport canvas')).toBeVisible();
+  await page.locator('.graph3DViewport').screenshot({ path: 'evidence/screenshots/landing-graph-3d.png' });
+  await page.getByRole('button', { name: '2D view' }).click();
+  await expect(page.locator('#demoGraph')).toBeVisible();
   await page.screenshot({ path: 'evidence/screenshots/landing-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
 

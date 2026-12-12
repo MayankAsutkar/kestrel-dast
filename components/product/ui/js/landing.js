@@ -168,13 +168,58 @@ $('#apiFilter')?.addEventListener('change', event => {
 
 const graph = $('#graphScene');
 let graphScale = 1;
+let graph3D = null;
+const graph2DView = $('.graphViewport');
+const graph3DView = document.createElement('div');
+graph3DView.className = 'graph3DViewport';
+graph3DView.hidden = true;
+graph2DView?.after(graph3DView);
+const graphToolbar = $('.graphToolbar div');
+const graphSearch = document.createElement('input');
+graphSearch.type = 'search';
+graphSearch.placeholder = 'Search nodes';
+graphSearch.setAttribute('aria-label', 'Search synthetic graph nodes');
+graphToolbar?.prepend(graphSearch);
+graphSearch.addEventListener('input', () => {
+  const query = graphSearch.value.trim().toLowerCase();
+  const node = $$('.graphNode').find(item => item.dataset.node.toLowerCase().includes(query));
+  if (query && node) {
+    if (graph3D) graph3D.select(node.dataset.node);
+    node.classList.add('selected');
+    $('#graphInspector').textContent = `${node.dataset.node.toUpperCase()} · Synthetic node selected from search.`;
+  }
+});
+const graphToggle = document.createElement('button');
+graphToggle.type = 'button';
+graphToggle.textContent = '3D view';
+graphToggle.setAttribute('aria-pressed', 'false');
+graphToolbar?.append(graphToggle);
+graphToggle.addEventListener('click', async () => {
+  const opening = graph3DView.hidden;
+  if (opening && !graph3D) {
+    try {
+      const { mountKnowledgeGraph } = await import('./three-bird.bundle.js');
+      graph3D = mountKnowledgeGraph(graph3DView, name => {
+        $$('.graphNode').forEach(node => node.classList.toggle('selected', node.dataset.node === name));
+        $('#graphInspector').textContent = `${name.toUpperCase()} · Conceptual relationship in a synthetic application graph. Open the console for actual inventory data.`;
+      });
+    } catch {
+      $('#graphInspector').textContent = '3D view unavailable. The 2D graph remains available.';
+      return;
+    }
+  }
+  graph3DView.hidden = !opening;
+  graph2DView.hidden = opening;
+  graphToggle.textContent = opening ? '2D view' : '3D view';
+  graphToggle.setAttribute('aria-pressed', String(opening));
+});
 function setGraphScale(value) {
   graphScale = Math.max(.7, Math.min(1.5, value));
   graph.style.transform = `scale(${graphScale})`;
 }
-$('#graphZoomIn')?.addEventListener('click', () => setGraphScale(graphScale + .15));
-$('#graphZoomOut')?.addEventListener('click', () => setGraphScale(graphScale - .15));
-$('#graphReset')?.addEventListener('click', () => setGraphScale(1));
+$('#graphZoomIn')?.addEventListener('click', () => { if (graph3D && !graph3DView.hidden) graph3D.zoom(-.6); else setGraphScale(graphScale + .15); });
+$('#graphZoomOut')?.addEventListener('click', () => { if (graph3D && !graph3DView.hidden) graph3D.zoom(.6); else setGraphScale(graphScale - .15); });
+$('#graphReset')?.addEventListener('click', () => { if (graph3D && !graph3DView.hidden) graph3D.reset(); else setGraphScale(1); });
 $$('.graphNode').forEach(node => {
   node.setAttribute('tabindex', '0');
   node.setAttribute('role', 'button');

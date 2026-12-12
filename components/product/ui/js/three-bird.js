@@ -7,7 +7,7 @@ export function mountBird(host) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.35;
-  renderer.setSize(host.clientWidth, host.clientHeight);
+  renderer.setSize(host.clientWidth, host.clientHeight, false);
   renderer.domElement.setAttribute('aria-hidden', 'true');
   renderer.domElement.className = 'birdCanvas';
   host.append(renderer.domElement);
@@ -136,7 +136,7 @@ export function mountWarden(host) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setSize(host.clientWidth, host.clientHeight);
+  renderer.setSize(host.clientWidth, host.clientHeight, false);
   renderer.domElement.className = 'wardenCanvas';
   renderer.domElement.setAttribute('aria-hidden', 'true');
   host.append(renderer.domElement);
@@ -231,5 +231,153 @@ export function mountWarden(host) {
     window.removeEventListener('warden-demo-state', onState);
     renderer.dispose();
     renderer.domElement.remove();
+  };
+}
+
+export function mountKnowledgeGraph(host, onSelect) {
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(host.clientWidth, host.clientHeight, false);
+  renderer.domElement.setAttribute('aria-label', 'Drag to rotate synthetic graph; select a node to inspect it');
+  renderer.domElement.setAttribute('role', 'img');
+  host.append(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(42, 1, .1, 100);
+  camera.position.z = 10;
+  scene.add(new THREE.AmbientLight(0xffffff, 2));
+  const light = new THREE.PointLight(0xccff00, 24);
+  light.position.set(2, 3, 5);
+  scene.add(light);
+  const root = new THREE.Group();
+  scene.add(root);
+  const definitions = [
+    ['Application', 'application', [-3, 0, 0], 0xccff00],
+    ['Revision R2', 'revision', [-1.3, 1.6, -1], 0x94a3b8],
+    ['Agency role', 'role', [-1.3, -1.7, .45], 0xaab7a1],
+    ['Booking endpoint', 'endpoint', [1.25, 1.45, .4], 0xccff00],
+    ['Booking resource', 'resource', [1.25, -1.5, -.7], 0x10b981],
+    ['Workflow', 'workflow', [3, 0, 0], 0x9cab86]
+  ];
+  const links = [[0,1],[0,2],[1,3],[2,4],[3,5],[4,5],[1,2],[3,4]];
+  const meshByName = new Map();
+  const meshes = [];
+  const labels = [];
+  function labelSprite(text) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256; canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, 256, 64);
+    ctx.fillStyle = '#e4e9df';
+    ctx.font = '24px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText(text.toUpperCase(), 128, 42);
+    const texture = new THREE.CanvasTexture(canvas);
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false }));
+    sprite.scale.set(1.9, .48, 1);
+    return sprite;
+  }
+  definitions.forEach(([name, kind, position, color]) => {
+    const geometry = kind === 'endpoint' ? new THREE.BoxGeometry(.55,.55,.55)
+      : kind === 'resource' ? new THREE.OctahedronGeometry(.42)
+      : kind === 'role' ? new THREE.CylinderGeometry(.4,.4,.12,6)
+      : kind === 'revision' ? new THREE.TorusGeometry(.4,.11,8,32)
+      : new THREE.IcosahedronGeometry(.43,1);
+    const material = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .16, metalness: .6, roughness: .3 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(...position);
+    mesh.userData.name = name;
+    root.add(mesh);
+    meshes.push(mesh);
+    meshByName.set(name, mesh);
+    const label = labelSprite(name);
+    label.position.set(position[0], position[1] - .73, position[2]);
+    root.add(label);
+    labels.push(label);
+  });
+  const lines = links.map(([a,b]) => {
+    const start = new THREE.Vector3(...definitions[a][2]);
+    const end = new THREE.Vector3(...definitions[b][2]);
+    const geometry = new THREE.BufferGeometry().setFromPoints([start,end]);
+    const line = new THREE.Line(geometry, new THREE.LineBasicMaterial({ color: 0x68765a, transparent: true, opacity: .7 }));
+    root.add(line);
+    return line;
+  });
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let active = true, visible = true, frame = 0, dragging = false, moved = false;
+  let previousX = 0, previousY = 0, selected = null;
+  const resize = () => {
+    const width = host.clientWidth, height = host.clientHeight;
+    if (!width || !height) return;
+    renderer.setSize(width,height,false);
+    camera.aspect = width/height;
+    camera.updateProjectionMatrix();
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(host);
+  const observer = new IntersectionObserver(entries => {
+    visible = entries[0].isIntersecting;
+    if (visible && !frame) frame = requestAnimationFrame(draw);
+  });
+  observer.observe(host);
+  const select = name => {
+    selected = name;
+    const index = definitions.findIndex(item => item[0] === name);
+    const neighbors = new Set([index]);
+    links.forEach(([a,b]) => { if (a === index) neighbors.add(b); if (b === index) neighbors.add(a); });
+    meshes.forEach((mesh, i) => {
+      mesh.material.opacity = neighbors.has(i) ? 1 : .23;
+      mesh.material.transparent = !neighbors.has(i);
+      mesh.scale.setScalar(i === index ? 1.22 : 1);
+    });
+    lines.forEach((line, i) => {
+      line.material.color.setHex(links[i].includes(index) ? 0xccff00 : 0x4d5848);
+      line.material.opacity = links[i].includes(index) ? 1 : .25;
+    });
+    onSelect(name);
+  };
+  renderer.domElement.addEventListener('pointerdown', event => {
+    dragging = true; moved = false; previousX = event.clientX; previousY = event.clientY;
+    renderer.domElement.setPointerCapture(event.pointerId);
+  });
+  renderer.domElement.addEventListener('pointermove', event => {
+    if (!dragging) return;
+    const dx = event.clientX - previousX, dy = event.clientY - previousY;
+    if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
+    root.rotation.y += dx * .006;
+    root.rotation.x = Math.max(-.55, Math.min(.55, root.rotation.x + dy * .005));
+    previousX = event.clientX; previousY = event.clientY;
+  });
+  renderer.domElement.addEventListener('pointerup', event => {
+    dragging = false;
+    if (moved) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer,camera);
+    const hit = raycaster.intersectObjects(meshes)[0];
+    if (hit) select(hit.object.userData.name);
+  });
+  const wheel = event => { event.preventDefault(); camera.position.z = Math.max(6, Math.min(15, camera.position.z + Math.sign(event.deltaY) * .5)); };
+  renderer.domElement.addEventListener('wheel', wheel, { passive: false });
+  function draw() {
+    frame = 0;
+    if (!active || !visible) return;
+    renderer.render(scene,camera);
+    frame = requestAnimationFrame(draw);
+  }
+  resize();
+  frame = requestAnimationFrame(draw);
+  return {
+    select,
+    zoom(delta) { camera.position.z = Math.max(6, Math.min(15, camera.position.z + delta)); },
+    reset() { root.rotation.set(0,0,0); camera.position.z = 10; select('Application'); },
+    dispose() {
+      active = false; cancelAnimationFrame(frame); observer.disconnect(); resizeObserver.disconnect();
+      labels.forEach(label => { label.material.map.dispose(); label.material.dispose(); });
+      lines.forEach(line => { line.geometry.dispose(); line.material.dispose(); });
+      meshes.forEach(mesh => { mesh.geometry.dispose(); mesh.material.dispose(); });
+      renderer.dispose(); renderer.domElement.remove();
+    }
   };
 }
