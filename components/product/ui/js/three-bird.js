@@ -1,5 +1,21 @@
 import * as THREE from 'three';
 
+function releaseScene(scene, renderer) {
+  const geometries = new Set(), materials = new Set();
+  scene.traverse(object => {
+    if (object.geometry) geometries.add(object.geometry);
+    if (object.material) (Array.isArray(object.material) ? object.material : [object.material]).forEach(material => materials.add(material));
+  });
+  geometries.forEach(geometry => geometry.dispose());
+  materials.forEach(material => {
+    for (const value of Object.values(material)) if (value?.isTexture) value.dispose();
+    material.dispose();
+  });
+  renderer.dispose();
+  renderer.forceContextLoss();
+  renderer.domElement.remove();
+}
+
 // Original low-poly promotional model. It is never coupled to operational data.
 export function mountBird(host) {
   const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
@@ -102,7 +118,8 @@ export function mountBird(host) {
     targetX = -((event.clientY - rect.top) / rect.height - .5) * .13;
   };
   host.addEventListener('pointermove', pointer);
-  host.addEventListener('pointerleave', () => { targetX = 0; targetY = 0; });
+  const resetPointer = () => { targetX = 0; targetY = 0; };
+  host.addEventListener('pointerleave', resetPointer);
   function draw(now) {
     frame = 0;
     if (!active || !visible) return;
@@ -127,8 +144,9 @@ export function mountBird(host) {
     cancelAnimationFrame(frame);
     observer.disconnect();
     resizeObserver.disconnect();
-    renderer.dispose();
-    renderer.domElement.remove();
+    host.removeEventListener('pointermove', pointer);
+    host.removeEventListener('pointerleave', resetPointer);
+    releaseScene(scene, renderer);
   };
 }
 
@@ -229,8 +247,7 @@ export function mountWarden(host) {
     observer.disconnect();
     window.removeEventListener('warden-policy', onPolicy);
     window.removeEventListener('warden-demo-state', onState);
-    renderer.dispose();
-    renderer.domElement.remove();
+    releaseScene(scene, renderer);
   };
 }
 
@@ -377,7 +394,7 @@ export function mountKnowledgeGraph(host, onSelect) {
       labels.forEach(label => { label.material.map.dispose(); label.material.dispose(); });
       lines.forEach(line => { line.geometry.dispose(); line.material.dispose(); });
       meshes.forEach(mesh => { mesh.geometry.dispose(); mesh.material.dispose(); });
-      renderer.dispose(); renderer.domElement.remove();
+      renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
     }
   };
 }
@@ -468,9 +485,6 @@ export function mountLifecycle(host) {
   return () => {
     active = false; cancelAnimationFrame(frame); resizeObserver.disconnect(); observer.disconnect();
     window.removeEventListener('kestrel-stage', onStage);
-    modules.forEach(module => module.geometry.dispose());
-    lines.forEach(line => { line.geometry.dispose(); line.material.dispose(); });
-    ring.geometry.dispose(); inner.geometry.dispose(); core.geometry.dispose(); coreWire.geometry.dispose();
-    renderer.dispose(); renderer.domElement.remove();
+    releaseScene(scene, renderer);
   };
 }

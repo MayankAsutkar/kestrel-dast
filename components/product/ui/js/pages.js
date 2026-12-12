@@ -637,8 +637,19 @@ async function warden(root, ctx) {
   const haltBox = h('section', { class: 'card' });
   const approvalsBox = h('section', { class: 'card' });
   const auditBox = h('section', { class: 'card' });
+  const controller = state.meta?.controller;
+  const health = controller?.health;
+  const readiness = h('section', { class: 'card wardenReadiness' },
+    h('div', { class: 'wardenReadinessIcon', 'aria-hidden': 'true' }, '⬡'),
+    h('div', {}, h('p', { class: 'eyebrow' }, 'INDEPENDENT SAFETY BOUNDARY'),
+      h('h2', {}, 'Execution readiness'),
+      alertBox(health?.ready ? 'info' : 'warn',
+        health?.ready ? 'Controller health is ready' : 'Controller execution readiness is unavailable or blocked',
+        'Controller health does not establish independent Warden acceptance or authorize active testing.'),
+      kv([['Controller mode', show(health?.mode)], ['Controller revision', show(health?.revision)],
+        ['Warden acceptance', 'Not exposed by Controller V1'], ['Target scope and policy', 'Evaluated server-side for each operation']])));
   mount(root, ...header('Warden console', 'Approvals, audit integrity and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
-    haltBox, approvalsBox, auditBox);
+    readiness, haltBox, approvalsBox, auditBox);
 
   // ---- halt
   const reason = h('input', { id: 'haltReason', value: 'operator_emergency_stop', maxlength: 128, required: true });

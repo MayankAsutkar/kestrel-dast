@@ -436,6 +436,9 @@ footer.legal { letter-spacing: .08em; }
 @media (max-width: 600px) { .loginBox { margin-top: 5vh; padding: 26px 22px; } .topIdentity,.topRight { width: 100%; } .runPicker { width: 100%; } .runPicker input { width: min(100%,240px); } }
 .paletteTrigger { width: auto; background: #1b1b1b; border: 1px solid #444; color: #aaa; padding: 8px 11px; font-size: 11px; }
 .paletteTrigger kbd { font: 9px var(--mono); color: #ccff00; margin-left: 11px; }
+.wardenReadiness{display:grid;grid-template-columns:115px minmax(0,1fr);gap:25px;align-items:center;background:radial-gradient(circle at 8% 45%,#ccff0014,transparent 42%),#111}.wardenReadinessIcon{width:105px;height:105px;display:grid;place-items:center;color:#ccff00;font-size:68px;line-height:1;border:1px solid #ccff00;border-radius:28px;box-shadow:0 0 30px #ccff001f,inset 0 0 24px #ccff0010}.wardenReadiness h2{font:700 27px var(--display);letter-spacing:-.05em;color:#f0f0f0;margin:5px 0 16px}.wardenReadiness .alert{margin:10px 0}.wardenReadiness .kv{margin-top:15px}
+@media(max-width:900px){.nav{scrollbar-color:#8dab3a #151515;scrollbar-width:thin;border-bottom:1px solid #343d29}.wardenReadiness{grid-template-columns:1fr}.wardenReadinessIcon{width:75px;height:75px;font-size:49px}}
+@media(max-width:600px){.wardenReadiness dl.kv{grid-template-columns:1fr;gap:3px}.wardenReadiness dl.kv dt:not(:first-child){margin-top:9px}}
 .paletteOverlay { position: fixed; inset: 0; z-index: 50; background: #000b; backdrop-filter: blur(16px); display: flex; justify-content: center; align-items: flex-start; padding: min(20vh, 150px) 16px 16px; }
 .palettePanel { width: min(100%, 580px); max-height: 70vh; overflow: auto; background: #141414; border: 1px solid #677d2f; border-radius: 22px; box-shadow: 0 35px 80px #000; }
 .paletteTop { padding: 15px; display: flex; gap: 10px; border-bottom: 1px solid #333; }

@@ -91,15 +91,18 @@ $$('[data-stage]').forEach(button => button.addEventListener('click', () => {
 }));
 const orbital = $('.orbital');
 if (orbital && !matchMedia('(prefers-reduced-motion: reduce)').matches && matchMedia('(min-width: 701px)').matches) {
+  let cleanup = null;
+  let loading = false;
   const lazyLoop = new IntersectionObserver(async entries => {
-    if (!entries[0].isIntersecting) return;
-    lazyLoop.disconnect();
+    if (!entries[0].isIntersecting) { cleanup?.(); cleanup = null; return; }
+    if (cleanup || loading) return;
+    loading = true;
     try {
       const { mountLifecycle } = await import('./three-bird.bundle.js');
-      mountLifecycle(orbital);
+      if (orbital.getBoundingClientRect().bottom > -100 && orbital.getBoundingClientRect().top < innerHeight + 100) cleanup = mountLifecycle(orbital);
     } catch {
       // Eight accessible stage controls and the CSS orbit remain in place.
-    }
+    } finally { loading = false; }
   }, { rootMargin: '100px' });
   lazyLoop.observe(orbital);
 }
@@ -136,15 +139,18 @@ if (wardenCore) {
   });
   $('.safetyControls').after(states);
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches && matchMedia('(min-width: 701px)').matches) {
+    let cleanup = null;
+    let loading = false;
     const lazyWarden = new IntersectionObserver(async entries => {
-      if (!entries[0].isIntersecting) return;
-      lazyWarden.disconnect();
+      if (!entries[0].isIntersecting) { cleanup?.(); cleanup = null; wardenCore.classList.remove('webglReady'); return; }
+      if (cleanup || loading) return;
+      loading = true;
       try {
         const { mountWarden } = await import('./three-bird.bundle.js');
-        mountWarden(wardenCore);
+        if (wardenCore.getBoundingClientRect().bottom > -100 && wardenCore.getBoundingClientRect().top < innerHeight + 100) cleanup = mountWarden(wardenCore);
       } catch {
         // The labelled gateway diagram remains usable without WebGL.
-      }
+      } finally { loading = false; }
     }, { rootMargin: '100px' });
     lazyWarden.observe(wardenCore);
   }
@@ -225,6 +231,7 @@ graphToggle.addEventListener('click', async () => {
   }
   graph3DView.hidden = !opening;
   graph2DView.hidden = opening;
+  if (!opening && graph3D) { graph3D.dispose(); graph3D = null; }
   graphToggle.textContent = opening ? '2D view' : '3D view';
   graphToggle.setAttribute('aria-pressed', String(opening));
 });
@@ -258,15 +265,18 @@ if (bird && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   });
   $('.heroVisual')?.addEventListener('pointerleave', () => { bird.style.transform = ''; });
   if (matchMedia('(min-width: 701px)').matches) {
+    let cleanup = null;
+    let loading = false;
     const lazyBird = new IntersectionObserver(async entries => {
-      if (!entries[0].isIntersecting) return;
-      lazyBird.disconnect();
+      if (!entries[0].isIntersecting) { cleanup?.(); cleanup = null; bird.classList.remove('webglReady'); return; }
+      if (cleanup || loading) return;
+      loading = true;
       try {
         const { mountBird } = await import('./three-bird.bundle.js');
-        mountBird(bird);
+        if (bird.getBoundingClientRect().bottom > -100 && bird.getBoundingClientRect().top < innerHeight + 100) cleanup = mountBird(bird);
       } catch {
         // The accessible SVG remains visible when WebGL or the local module fails.
-      }
+      } finally { loading = false; }
     }, { rootMargin: '100px' });
     lazyBird.observe(bird);
   }
