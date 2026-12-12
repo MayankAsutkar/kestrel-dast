@@ -15,7 +15,9 @@ Two modes exist and they never fall back into each other:
 from __future__ import annotations
 
 import ipaddress
+import json
 import os
+import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -40,6 +42,11 @@ class Settings:
     cookie_secure: bool
     upstream_timeout_seconds: float
     max_sessions: int
+    google_oauth_enabled: bool
+    google_client_id: str | None
+    google_client_secret: str | None
+    google_redirect_uri: str | None
+    google_subject_tokens: dict[str, str]
 
     @property
     def data_origin_label(self) -> str:
@@ -95,6 +102,94 @@ def _bind_host(env: dict) -> str:
     return raw
 
 
+def _google_settings(env: dict, *, mode: str, port: int, bind_host: str, cookie_secure: bool):
+    raw_enabled = env.get("GOOGLE_OAUTH_ENABLED", "false").lower()
+    if raw_enabled not in {"true", "false", "1", "0"}:
+        raise ConfigError("GOOGLE_OAUTH_ENABLED must be true or false")
+    enabled = raw_enabled in {"true", "1"}
+    client_id = env.get("GOOGLE_CLIENT_ID", "").strip()
+    client_secret = env.get("GOOGLE_CLIENT_SECRET", "")
+    redirect_uri = env.get("GOOGLE_REDIRECT_URI", "").strip()
+    raw_mapping = env.get("GOOGLE_SUBJECT_TOKENS", "")
+    mapping: dict[str, str] = {}
+    if raw_mapping:
+        try:
+            mapping = json.loads(
+                raw_mapping,
+                object_pairs_hook=lambda pairs: _unique_json_object(pairs),
+            )
+        except (ValueError, TypeError) as exc:
+            raise ConfigError("GOOGLE_SUBJECT_TOKENS must be a valid JSON object") from exc
+        if not isinstance(mapping, dict) or any(
+            not isinstance(subject, str)
+            or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", subject)
+            or not isinstance(token, str)
+            or not token
+            or len(token) > 4096
+            or not token.isascii()
+            or any(ord(char) <= 32 or ord(char) == 127 for char in token)
+            for subject, token in mapping.items()
+        ):
+            raise ConfigError("GOOGLE_SUBJECT_TOKENS contains an invalid subject or token")
+        if len(set(mapping.values())) != len(mapping):
+            raise ConfigError("Each Google subject must have a distinct scoped Controller token")
+    if enabled:
+        if not client_id or len(client_id) > 512 or not client_secret or len(client_secret) > 512:
+            raise ConfigError("Google OAuth requires a client ID and secret")
+        if not redirect_uri:
+            raise ConfigError("Google OAuth requires GOOGLE_REDIRECT_URI")
+        if not mapping:
+            raise ConfigError("Google OAuth requires an explicit subject-to-token enrollment map")
+        try:
+            parts = urlsplit(redirect_uri)
+            callback_port = parts.port
+        except ValueError as exc:
+            raise ConfigError("GOOGLE_REDIRECT_URI is invalid") from exc
+        valid_https = (
+            mode == "integrated"
+            and cookie_secure
+            and parts.scheme == "https"
+            and bool(parts.hostname)
+            and not parts.username
+            and not parts.password
+            and parts.path == "/auth/google/callback"
+            and not parts.query
+            and not parts.fragment
+        )
+        local_http = (
+            env.get("KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP") == "1"
+            and mode == "integrated"
+            and cookie_secure
+            and _is_loopback(bind_host)
+            and parts.scheme == "http"
+            and parts.hostname == "localhost"
+            and callback_port == port
+            and parts.path == "/auth/google/callback"
+            and not parts.username
+            and not parts.password
+            and not parts.query
+            and not parts.fragment
+        )
+        if not (valid_https or local_http):
+            raise ConfigError(
+                "Google callback must be HTTPS or the explicitly enabled loopback callback"
+            )
+    elif any((client_id, client_secret, redirect_uri, raw_mapping)):
+        # Configuration may be staged before enabling, but is still validated
+        # when enabled; it is never exposed in public metadata.
+        pass
+    return enabled, client_id or None, client_secret or None, redirect_uri or None, mapping
+
+
+def _unique_json_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError("duplicate key")
+        value[key] = item
+    return value
+
+
 def load_settings(env: dict | None = None) -> Settings:
     env = dict(os.environ if env is None else env)
     mode = env.get("KESTREL_MODE", "standalone")
@@ -119,10 +214,15 @@ def load_settings(env: dict | None = None) -> Settings:
     session_idle_ttl = _int(env, "KESTREL_SESSION_IDLE_TTL_S", min(session_ttl, 900), 60, 43200)
     if session_idle_ttl > session_ttl:
         raise ConfigError("KESTREL_SESSION_IDLE_TTL_S must not exceed KESTREL_SESSION_TTL_S")
+    port = _int(env, "KESTREL_PORT", DEFAULT_PORT, 1, 65535)
+    bind_host = _bind_host(env)
+    google = _google_settings(
+        env, mode=mode, port=port, bind_host=bind_host, cookie_secure=cookie_secure
+    )
     return Settings(
         mode=mode,
-        port=_int(env, "KESTREL_PORT", DEFAULT_PORT, 1, 65535),
-        bind_host=_bind_host(env),
+        port=port,
+        bind_host=bind_host,
         controller_url=url,
         revision=env.get("KESTREL_REVISION", "unknown")[:128],
         session_ttl_seconds=session_ttl,
@@ -130,4 +230,9 @@ def load_settings(env: dict | None = None) -> Settings:
         cookie_secure=cookie_secure,
         upstream_timeout_seconds=timeout,
         max_sessions=_int(env, "KESTREL_MAX_SESSIONS", 64, 1, 4096),
+        google_oauth_enabled=google[0],
+        google_client_id=google[1],
+        google_client_secret=google[2],
+        google_redirect_uri=google[3],
+        google_subject_tokens=google[4],
     )

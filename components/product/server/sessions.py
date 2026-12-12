@@ -33,6 +33,8 @@ class Session:
     expires: float
     idle_expires: float
     run_ids: list[str] = field(default_factory=list)
+    auth_method: str = "scoped_token"
+    identity: dict[str, str] = field(default_factory=dict)
 
     def remember_run(self, run_id: str) -> None:
         if run_id in self.run_ids:
@@ -61,7 +63,9 @@ class SessionStore:
         for key in [k for k, s in self._sessions.items() if min(s.expires, s.idle_expires) <= now]:
             del self._sessions[key]
 
-    def create(self, token: str) -> Session:
+    def create(
+        self, token: str, *, auth_method: str = "scoped_token", identity: dict[str, str] | None = None
+    ) -> Session:
         if not token or len(token) > TOKEN_MAX_LEN or not token.isprintable():
             raise ValueError("invalid token")
         if any(ch.isspace() for ch in token):
@@ -78,11 +82,20 @@ class SessionStore:
                 created=now,
                 expires=now + self._ttl,
                 idle_expires=now + self._idle_ttl,
+                auth_method=auth_method,
+                identity=dict(identity or {}),
             )
             self._sessions[session.session_id] = session
             return session
 
-    def rotate(self, session_id: str | None, token: str) -> Session:
+    def rotate(
+        self,
+        session_id: str | None,
+        token: str,
+        *,
+        auth_method: str = "scoped_token",
+        identity: dict[str, str] | None = None,
+    ) -> Session:
         """Rotate a valid browser session after successful upstream reauth.
 
         A reauthentication replaces its own session atomically and receives a
@@ -109,6 +122,8 @@ class SessionStore:
                 created=now,
                 expires=now + self._ttl,
                 idle_expires=now + self._idle_ttl,
+                auth_method=auth_method,
+                identity=dict(identity or {}),
             )
             if previous is not None:
                 del self._sessions[previous.session_id]

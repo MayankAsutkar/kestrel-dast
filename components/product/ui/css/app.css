@@ -466,3 +466,4 @@ footer.legal { letter-spacing: .08em; }
 @media(prefers-reduced-motion:reduce){.demoGraphNode,.textButton{transition:none}}
 
 .loginStoryLine .loginArrow{color:#ccff00}
+.googleSignIn{color:#202124;text-decoration:none;cursor:pointer;transition:background .16s ease,box-shadow .16s ease}.googleSignIn:hover{background:#fff;box-shadow:0 4px 14px #0005}.googleSignIn:focus-visible{outline:3px solid #ccff00;outline-offset:3px}.authIdentity{display:flex;align-items:center;gap:9px;max-width:260px}.authAvatar{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:#ccff00;color:#080808;font:700 12px var(--display)}.authIdentityText{display:grid;min-width:0;line-height:1.25}.authIdentityText strong,.authIdentityText small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.authIdentityText strong{font-size:12px;color:#efefef}.authIdentityText small{font-size:10px;color:#aaa}.authBox button{flex:none}
