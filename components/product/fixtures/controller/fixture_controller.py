@@ -40,6 +40,8 @@ STAGES = [
     ("REPORT", "completed", "run_complete", "Fixture run complete"),
 ]
 APPROVAL_STAGE = 3
+SESSION_ADMISSION_LIMIT = 60
+SESSION_ADMISSION_WINDOW_SECONDS = 60
 TERMINAL = {"completed", "halted", "denied", "uncertain", "failed"}
 
 
@@ -90,6 +92,8 @@ class FixtureState:
         self.reads = 0
         self.counter = 0
         self.lock = threading.Lock()
+        self.admission_started = time.monotonic()
+        self.admission_attempts = 0
 
 
 def _error(
@@ -571,6 +575,30 @@ def create_fixture_app(
                 "capabilities": ["fixture_controller", "synthetic_data_only"],
             },
         )
+
+    @app.get("/v1/auth/session")
+    async def validate_session(request: Request):
+        # Fixture-only process-local budget; no operational credentials here.
+        with state.lock:
+            current = time.monotonic()
+            if current - state.admission_started >= SESSION_ADMISSION_WINDOW_SECONDS:
+                state.admission_started = current
+                state.admission_attempts = 0
+            if state.admission_attempts >= SESSION_ADMISSION_LIMIT:
+                response = fail(
+                    request, 429, "rate_limited", "Sign-in temporarily limited", retryable=True
+                )
+                response.headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
+                return response
+            state.admission_attempts += 1
+        if (resp := await gate(request, None)) is not None:
+            return resp
+        who = principal(request)
+        if who is None or not any(role in {"viewer", "operator", "reviewer"} for role in who["roles"]):
+            return fail(request, 401, "unauthenticated", "Authentication required")
+        response = ok(request, {"authenticated": True, "mode": "standalone_fixture"})
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/v1/candidate/runs/{run_id}")
     async def candidate_unavailable(request: Request, run_id: str):

@@ -43,6 +43,11 @@ from controller.orchestration import OrchestrationError, Orchestrator
 from controller.peers import PeerClient, PeerError
 
 
+SESSION_ADMISSION_LIMIT = 60
+SESSION_ADMISSION_WINDOW_SECONDS = 60
+PRODUCT_ROLES = {"viewer", "operator", "reviewer"}
+
+
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str):
         self.status, self.code, self.message = status, code, message
@@ -99,6 +104,9 @@ def create_app(config: dict | None = None) -> FastAPI:
           PRIMARY KEY(caller, operation, key));
         CREATE TABLE IF NOT EXISTS controller_limits_registry (
           limits_ref TEXT PRIMARY KEY, document TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS controller_session_admission (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          window_started INTEGER NOT NULL, attempts INTEGER NOT NULL);
         """)
         if db.execute("SELECT version FROM controller_schema").fetchall() != [(1,)]:
             raise ValueError("unsupported controller schema")
@@ -285,12 +293,16 @@ def create_app(config: dict | None = None) -> FastAPI:
         return response
 
     def error(request: Request, status: int, code: str, message: str) -> JSONResponse:
+        headers = {"Cache-Control": "no-store"}
+        if status == 429:
+            headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
         return JSONResponse(
             status_code=status,
+            headers=headers,
             content={
                 "schema_version": "1.0",
                 "request_id": request.state.request_id,
-                "error": {"code": code, "message": message, "retryable": False},
+                "error": {"code": code, "message": message, "retryable": status == 429},
             },
         )
 
@@ -424,6 +436,53 @@ def create_app(config: dict | None = None) -> FastAPI:
                 and await peer_ready(),
                 "capabilities": ["target_metadata", "deployment_events", "rule_only"],
             },
+        )
+
+    def reserve_session_admission() -> None:
+        # Shared across workers using the same Controller database.
+        # No credentials or caller-supplied network identifiers are stored.
+        try:
+            with closing(sqlite3.connect(path, timeout=1)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                started = int(now().timestamp())
+                row = db.execute(
+                    "SELECT window_started, attempts FROM controller_session_admission "
+                    "WHERE singleton=1"
+                ).fetchone()
+                if row is None or started - row[0] >= SESSION_ADMISSION_WINDOW_SECONDS:
+                    db.execute(
+                        "INSERT INTO controller_session_admission VALUES (1, ?, 1) "
+                        "ON CONFLICT(singleton) DO UPDATE SET "
+                        "window_started=excluded.window_started, attempts=1",
+                        (started,),
+                    )
+                elif row[1] >= SESSION_ADMISSION_LIMIT:
+                    raise ApiError(429, "rate_limited", "Sign-in temporarily limited")
+                else:
+                    db.execute(
+                        "UPDATE controller_session_admission SET attempts=attempts+1 "
+                        "WHERE singleton=1"
+                    )
+        except sqlite3.Error as exc:
+            raise ApiError(
+                503, "dependency_unavailable", "Sign-in temporarily unavailable"
+            ) from exc
+
+    @app.get("/v1/auth/session")
+    def validate_session(
+        request: Request, authorization: Annotated[str | None, Header()] = None
+    ):
+        reserve_session_admission()
+        principal = authenticate(authorization)
+        if not any(
+            isinstance(role, str) and role in PRODUCT_ROLES
+            for role in principal["roles"]
+        ):
+            raise ApiError(401, "unauthenticated", "Authentication required")
+        # Credential admission is not permission to access any target or run.
+        return JSONResponse(
+            success(request, {"authenticated": True, "mode": mode}),
+            headers={"Cache-Control": "no-store"},
         )
 
     @app.post("/v1/targets")
