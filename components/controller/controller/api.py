@@ -42,7 +42,7 @@ from controller.model_runtime import FixtureModelRuntime
 from controller.orchestration import OrchestrationError, Orchestrator
 from controller.peers import PeerClient, PeerError
 
-
+MAX_REQUEST_BYTES = 131072
 SESSION_ADMISSION_LIMIT = 60
 SESSION_ADMISSION_WINDOW_SECONDS = 60
 PRODUCT_ROLES = {"viewer", "operator", "reviewer"}
@@ -51,6 +51,28 @@ PRODUCT_ROLES = {"viewer", "operator", "reviewer"}
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str):
         self.status, self.code, self.message = status, code, message
+
+
+class BoundedPostBody:
+    """Reject an oversized ASGI stream before the JSON middleware buffers it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        received = 0
+
+        async def bounded_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > MAX_REQUEST_BYTES:
+                raise ApiError(413, "invalid_request", "Request too large")
+            return message
+
+        return await self.app(scope, bounded_receive, send)
 
 
 def now() -> datetime:
@@ -257,14 +279,16 @@ def create_app(config: dict | None = None) -> FastAPI:
             size = request.headers.get("content-length")
             if request.method == "POST" and (
                 not size
-                or not size.isdigit()
-                or int(size) > 131072
+                or not size.isascii()
+                or not size.isdecimal()
+                or len(size.lstrip("0")) > len(str(MAX_REQUEST_BYTES))
+                or int(size.lstrip("0") or "0") > MAX_REQUEST_BYTES
                 or request.headers.get("transfer-encoding")
             ):
                 raise ApiError(413, "invalid_request", "Request too large")
             if request.method == "POST":
                 raw = await request.body()
-                if len(raw) > 131072 or size is None or len(raw) != int(size):
+                if size is None or len(raw) != int(size.lstrip("0") or "0"):
                     raise ApiError(413, "invalid_request", "Invalid request size")
                 try:
                     parsed = json.loads(
@@ -289,6 +313,8 @@ def create_app(config: dict | None = None) -> FastAPI:
             response = error(request, exc.status, exc.code, exc.message)
         except Exception:  # noqa: BLE001 - sanitize unexpected failures at boundary
             response = error(request, 500, "failed", "Internal error")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Request-ID"] = request.state.correlation_header
         return response
 
@@ -356,6 +382,14 @@ def create_app(config: dict | None = None) -> FastAPI:
         if not authorization or not authorization.startswith("Bearer "):
             raise ApiError(401, "unauthenticated", "Authentication required")
         token = authorization[7:]
+        if (
+            not token
+            or len(token) > 4096
+            or not token.isascii()
+            or not token.isprintable()
+            or any(c.isspace() for c in token)
+        ):
+            raise ApiError(401, "unauthenticated", "Authentication required")
         principal = None
         for configured, value in identities.items():
             if hmac.compare_digest(token.encode(), configured.encode()):
@@ -941,6 +975,7 @@ def create_app(config: dict | None = None) -> FastAPI:
         from contracts.candidate_runtime import configure_candidate
 
         configure_candidate(app, "controller", config.get("candidate_backend"))
+    app.add_middleware(BoundedPostBody)
     return app
 
 

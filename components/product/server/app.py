@@ -92,7 +92,10 @@ def _json_strict(raw: bytes) -> object:
             out[key] = value
         return out
 
-    return json.loads(raw, object_pairs_hook=pairs)
+    def reject_constant(_):
+        raise ValueError("non-finite number")
+
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=reject_constant)
 
 
 def validated(model: type[BaseModel], data):
@@ -228,6 +231,9 @@ def create_app(
             if len(chunks) + len(chunk) > MAX_BODY:
                 raise ProductError(413, "invalid_request", "Request too large")
             chunks.extend(chunk)
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/json":
+            raise ProductError(400, "invalid_request", "Expected application/json")
         return bytes(chunks)
 
     async def body(request: Request, model: type[BaseModel]) -> dict:
@@ -236,7 +242,7 @@ def create_app(
             parsed = _json_strict(raw)
             data = parsed["data"] if isinstance(parsed, dict) and "data" in parsed else parsed
             return model.model_validate(data).model_dump()
-        except (ValueError, KeyError, TypeError, ValidationError) as exc:
+        except (ValueError, KeyError, TypeError, RecursionError, ValidationError) as exc:
             raise ProductError(400, "invalid_schema", "Request failed schema validation") from exc
 
     async def upstream(session: Session, method: str, path: str, **kwargs):
@@ -288,7 +294,8 @@ def create_app(
             # is only accepted together with the CSRF token check.
             return True
         host = request.headers.get("host", "")
-        return origin in {f"http://{host}", f"https://{host}"}
+        scheme = "https" if settings.mode == "integrated" else request.url.scheme
+        return origin == f"{scheme}://{host}"
 
     @app.exception_handler(ProductError)
     async def product_error(request: Request, exc: ProductError):

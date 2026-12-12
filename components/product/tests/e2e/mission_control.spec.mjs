@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test';
 
 import { E2E_TOKEN } from '../../playwright.config.mjs';
 
+const fixtureAuth = { headers: { Authorization: `Bearer ${E2E_TOKEN}` } };
 const FIXTURE = 'http://127.0.0.1:8296';
 test.describe.configure({ mode: 'serial' });
 
@@ -37,12 +38,12 @@ test('fixture banner, sign-in keeps no credential in the browser', async ({ page
 
 test('reading pages never starts work', async ({ page, request }) => {
   await signIn(page);
-  const before = await (await request.get(`${FIXTURE}/fixture/state`)).json();
+  const before = await (await request.get(`${FIXTURE}/fixture/state`, fixtureAuth)).json();
   for (const p of ['overview', 'scan', 'graph', 'inventory', 'findings', 'retest', 'warden', 'cost', 'reports']) {
     await page.goto(`/#/${p}?run=fx-run-9999`);
     await page.waitForTimeout(150);
   }
-  const after = await (await request.get(`${FIXTURE}/fixture/state`)).json();
+  const after = await (await request.get(`${FIXTURE}/fixture/state`, fixtureAuth)).json();
   expect(after.mutations).toBe(before.mutations);
   expect(after.runs).toBe(before.runs);
 });
@@ -99,7 +100,7 @@ test('onboarding → run → approval → findings → reports, untrusted text i
 
 test('controller outage shows unavailable and substitutes nothing', async ({ page, request }) => {
   await signIn(page);
-  await request.post(`${FIXTURE}/fixture/scenario/unavailable`);
+  await request.post(`${FIXTURE}/fixture/scenario/unavailable`, fixtureAuth);
   try {
     await page.waitForTimeout(5500); // product health cache is 5 s
     await page.goto('/#/findings?run=fx-run-0001');
@@ -107,6 +108,6 @@ test('controller outage shows unavailable and substitutes nothing', async ({ pag
     await expect(page.locator('#content')).toContainText('unavailable');
     await expect(page.locator('#content')).not.toContainText('Quote total mismatch');
   } finally {
-    await request.post(`${FIXTURE}/fixture/scenario/valid`);
+    await request.post(`${FIXTURE}/fixture/scenario/valid`, fixtureAuth);
   }
 });

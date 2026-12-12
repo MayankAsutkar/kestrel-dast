@@ -706,6 +706,8 @@ class Orchestrator:
                 )
 
     def _step(self, run_id, stage, reason, summary, operation=None, refs=(), **fields):
+        if fields.keys() - {"inflight", "snapshot_json", "results_json"}:
+            raise OrchestrationError("invalid run update field")
         with self._db() as db:
             row = db.execute(
                 "SELECT * FROM controller_runs WHERE run_id=?", (run_id,)

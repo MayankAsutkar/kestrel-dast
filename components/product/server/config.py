@@ -110,7 +110,10 @@ def load_settings(env: dict | None = None) -> Settings:
     else:
         url = _validate_url(raw_url or DEFAULT_FIXTURE_CONTROLLER_URL, require_loopback=True)
     secure_default = "1" if mode == "integrated" else "0"
-    cookie_secure = env.get("KESTREL_COOKIE_SECURE", secure_default) == "1"
+    cookie_setting = env.get("KESTREL_COOKIE_SECURE", secure_default)
+    if cookie_setting not in {"0", "1"}:
+        raise ConfigError("KESTREL_COOKIE_SECURE must be 0 or 1")
+    cookie_secure = cookie_setting == "1"
     if mode == "integrated" and not cookie_secure:
         raise ConfigError("integrated mode requires secure session cookies")
     timeout = _int(env, "KESTREL_UPSTREAM_TIMEOUT_MS", 5000, 100, 30000) / 1000

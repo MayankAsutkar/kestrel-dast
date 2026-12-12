@@ -585,9 +585,7 @@ def create_fixture_app(
                 state.admission_started = current
                 state.admission_attempts = 0
             if state.admission_attempts >= SESSION_ADMISSION_LIMIT:
-                response = fail(
-                    request, 429, "rate_limited", "Sign-in temporarily limited", retryable=True
-                )
+                response = fail(request, 429, "rate_limited", "Sign-in temporarily limited", retryable=True)
                 response.headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
                 return response
             state.admission_attempts += 1
@@ -936,8 +934,18 @@ def create_fixture_app(
 
     # ------------------------------------------ fixture-only test hooks
 
+    def fixture_control(request: Request, roles: set[str]):
+        who = principal(request)
+        if who is None:
+            return fail(request, 401, "unauthenticated", "Authentication required")
+        if not roles.intersection(who.get("roles", [])):
+            return fail(request, 403, "denied", "Role not permitted")
+        return None
+
     @app.get("/fixture/state")
-    async def fixture_state():
+    async def fixture_state(request: Request):
+        if denied := fixture_control(request, {"operator", "viewer"}):
+            return denied
         return {
             "scenario": state.scenario,
             "mutations": state.mutations,
@@ -946,7 +954,9 @@ def create_fixture_app(
         }
 
     @app.post("/fixture/scenario/{name}")
-    async def fixture_scenario(name: str):
+    async def fixture_scenario(name: str, request: Request):
+        if denied := fixture_control(request, {"operator"}):
+            return denied
         if name not in SCENARIOS:
             return JSONResponse({"error": "unknown scenario"}, status_code=400)
         state.scenario = name

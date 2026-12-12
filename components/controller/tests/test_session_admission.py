@@ -1,4 +1,5 @@
 """Defensive session admission tests using only a local Controller."""
+
 from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
@@ -52,3 +53,17 @@ def test_session_admission_is_shared_persistent_and_fails_closed(tmp_path, monke
         assert denied.json()["error"]["retryable"] is True
         current[0] += timedelta(seconds=60)
         assert client.get("/v1/auth/session", headers=headers).status_code == 200
+
+
+def test_body_cap_applies_while_reading_the_stream(tmp_path, monkeypatch):
+    monkeypatch.setattr(api, "MAX_REQUEST_BYTES", 8)
+    app = api.create_app(
+        {"mode": "standalone", "state_dir": tmp_path, "identities": {}}
+    )
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/runs", headers={"Content-Length": "2"}, content=b" " * 9
+        )
+        assert response.status_code == 413
+        assert response.json()["error"]["message"] == "Request too large"
+        assert response.headers["cache-control"] == "no-store"

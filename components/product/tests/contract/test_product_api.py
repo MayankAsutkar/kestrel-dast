@@ -741,3 +741,65 @@ def test_candidate_projection_projects_sanitized_verification_and_refuses_live_c
         unsupp = client.get("/api/v1/candidate/runs/run-cand-1")
         assert unsupp.status_code == 200
         assert unsupp.json()["data"]["evidence"]["status"] == "unsupported"
+
+
+def test_fixture_controls_require_role_even_during_outage(harness):
+    from fastapi.testclient import TestClient
+
+    with TestClient(harness.fixture) as client:
+        path = "/fixture/scenario/unavailable"
+        assert client.post(path).status_code == 401
+        assert client.post(path, headers={"Authorization": "Bearer " + VIEWER}).status_code == 403
+        assert client.get("/fixture/state").status_code == 401
+        operator = {"Authorization": "Bearer " + OPERATOR}
+        assert client.post(path, headers=operator).status_code == 200
+        assert client.post("/fixture/scenario/valid", headers=operator).status_code == 200
+
+
+def test_browser_session_admission_rejects_simple_content_type_and_different_scheme(harness):
+    assert (
+        harness.client.post(
+            "/api/session", content=json.dumps({"token": OPERATOR}), headers={"Content-Type": "text/plain"}
+        ).status_code
+        == 400
+    )
+    assert (
+        harness.client.post(
+            "/api/session", json={"token": OPERATOR}, headers={"Origin": "https://testserver"}
+        ).status_code
+        == 403
+    )
+    assert len(harness.app.state.sessions) == 0
+
+
+def test_concurrent_admission_is_bounded_and_failed_validation_releases_slot(harness, monkeypatch):
+    import asyncio
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from server import app
+
+    entered = threading.Event()
+    release = threading.Event()
+    original = harness.app.state.client.call
+
+    async def invalid_reply(*args, **kwargs):
+        entered.set()
+        await asyncio.to_thread(release.wait, 5)
+        return {"authenticated": "yes", "mode": "standalone"}
+
+    monkeypatch.setattr(app, "MAX_SESSION_ADMISSIONS_IN_FLIGHT", 1)
+    monkeypatch.setattr(harness.app.state.client, "call", invalid_reply)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(harness.client.post, "/api/session", json={"token": OPERATOR})
+        try:
+            assert entered.wait(5)
+            busy = harness.client.post("/api/session", json={"token": VIEWER})
+            assert busy.status_code == 429
+            assert "set-cookie" not in busy.headers
+        finally:
+            release.set()
+        assert pending.result(timeout=5).status_code == 502
+    assert len(harness.app.state.sessions) == 0
+    monkeypatch.setattr(harness.app.state.client, "call", original)
+    assert harness.login().status_code == 200
