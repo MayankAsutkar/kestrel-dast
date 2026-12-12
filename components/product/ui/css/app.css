@@ -4,6 +4,10 @@
    never carries a status on its own. Motion is used only for real pending
    work (in-flight requests, a run the controller reports as not terminal). */
 
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/space-grotesk-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/space-grotesk-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/jetbrains-mono-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/jetbrains-mono-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 :root {
   color-scheme: dark;
   --bg: #0A0E14; --bg2: #0D121A;
@@ -361,3 +365,93 @@ footer.legal {
   .heroStatus { align-items: flex-start; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Obsidian & Lime console layer. The operational UI keeps motion restrained. */
+:root {
+  --bg: #000; --bg2: #0a0a0a; --panel: #111; --panel-lo: #0d0d0d; --panel2: #161616; --panel3: #202020;
+  --border: #272727; --border2: #363636; --border3: #4a4a4a;
+  --ink: #ebebeb; --ink2: #c6c6c6; --muted: #aaa; --muted2: #898989;
+  --accent: #ccff00; --accent-ink: #ccff00; --accent-soft: rgba(204,255,0,.09); --accent-line: rgba(204,255,0,.38);
+  --mono: "JetBrains Mono", monospace; --sans: "Space Grotesk", sans-serif; --display: "Space Grotesk", sans-serif;
+  --radius: 22px;
+}
+body { font-size: 14px; background: #000; }
+::selection { background: rgba(204,255,0,.35); color: #fff; }
+a:hover { color: #fff; }
+.originBanner { font-size: 10px; letter-spacing: .13em; padding: 10px 18px; }
+.originBanner::after { height: 1px; }
+.originBanner.fixture { background: #24210c; color: #ffe18a; }
+.originBanner.fixture::after { background: #a88a22; }
+.originBanner.live { background: #0d2119; }
+.originBanner.error { background: #2c1112; }
+.shell { max-width: 1800px; margin: 0 auto; }
+.sidebar { width: 264px; background: #0b0b0b; border-color: #242424; position: sticky; top: 0; height: calc(100vh - 37px); }
+.brandLink { color: inherit; text-decoration: none; }
+.brandLink:hover { color: inherit; }
+.brand { padding: 26px 22px; gap: 13px; }
+.brandMark { width: 42px; height: 42px; border-radius: 11px; background: #ccff00; color: #080808; border: 0; }
+.brandMark svg { width: 26px; height: 26px; }
+.brandName { font-size: 17px; letter-spacing: .19em; }
+.brandTag { color: #9b9b9b; letter-spacing: .08em; }
+.nav { padding: 12px 12px 24px; gap: 3px; overflow: auto; }
+.navGroup { color: #858585; padding: 19px 13px 7px; }
+.nav a { border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.nav a[aria-current="page"] { background: #20270c; color: #f6ffd9; }
+.nav a[aria-current="page"]::before { display: none; }
+.nav a[aria-current="page"] .navIdx { color: #ccff00; }
+.sideFoot { font: 10px/1.7 var(--mono); letter-spacing: .03em; color: #858585; padding: 18px 22px; }
+.main { background-image: radial-gradient(800px 450px at 90% -10%, rgba(204,255,0,.055), transparent 65%), linear-gradient(rgba(255,255,255,.022) 1px, transparent 1px), linear-gradient(90deg,rgba(255,255,255,.022) 1px,transparent 1px); background-size: auto, 60px 60px, 60px 60px; }
+.topbar { background: rgba(12,12,12,.86); backdrop-filter: blur(16px); padding: 17px 30px; border-color: #303030; }
+.topIdentity { display: flex; align-items: center; flex-wrap: wrap; gap: 18px; }
+.topLabel { font: 700 10px var(--mono); letter-spacing: .18em; white-space: nowrap; }
+.runPicker label { color: #a0a0a0; }
+.runPicker input { width: 235px; }
+.ctlPill { background: rgba(255,255,255,.04); backdrop-filter: blur(16px); border-color: rgba(255,255,255,.13); font-size: 10px; }
+.content { padding: 36px 34px 26px; max-width: 1500px; }
+.content h1 { font-size: clamp(28px,3vw,42px); font-weight: 700; letter-spacing: -.055em; }
+.lead { color: #b5b5b5; font-size: 15px; }
+.eyebrow { color: #ccff00; }
+.card { background: rgba(255,255,255,.035); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,.1); border-radius: 24px; padding: 22px 24px; }
+.card h2 { color: #c3c3c3; }
+.card h2::before { border-radius: 50%; }
+.kpi { font-size: 40px; font-weight: 700; letter-spacing: -.06em; }
+.btn, button { border-radius: 999px; }
+button.primary, .btn.primary { background: #ccff00; color: #090909; border-color: #ccff00; font-weight: 700; box-shadow: 0 0 24px rgba(204,255,0,.16); }
+button.primary:hover, .btn.primary:hover { background: #e1ff69; color: #090909; }
+.barFill { background: linear-gradient(90deg,#8cb100,#ccff00); }
+.loginBox { margin: min(12vh,100px) auto 0; max-width: 510px; padding: 40px; border-color: rgba(204,255,0,.24); box-shadow: 0 30px 100px rgba(0,0,0,.45); }
+.loginBox h1 { font-size: clamp(30px,3vw,43px); }
+.secretField { position: relative; }
+.secretField input { padding-right: 70px; }
+.showSecret { position: absolute; right: 5px; top: 5px; width: auto; padding: 5px 11px; font: 11px var(--mono); }
+svg.graph { border-radius: 18px; background-color: #0b0b0b; background-size: 24px 24px; }
+footer.legal { letter-spacing: .08em; }
+@media (max-width: 900px) {
+  .sidebar { width: 100%; height: auto; position: static; }
+  .nav { flex-direction: row; overflow-x: auto; flex-wrap: nowrap; }
+  .nav a { white-space: nowrap; }
+  .content { padding: 24px 16px; }
+  .topbar { padding: 14px 16px; }
+}
+@media (max-width: 600px) { .loginBox { margin-top: 5vh; padding: 26px 22px; } .topIdentity,.topRight { width: 100%; } .runPicker { width: 100%; } .runPicker input { width: min(100%,240px); } }
+.paletteTrigger { width: auto; background: #1b1b1b; border: 1px solid #444; color: #aaa; padding: 8px 11px; font-size: 11px; }
+.paletteTrigger kbd { font: 9px var(--mono); color: #ccff00; margin-left: 11px; }
+.paletteOverlay { position: fixed; inset: 0; z-index: 50; background: #000b; backdrop-filter: blur(16px); display: flex; justify-content: center; align-items: flex-start; padding: min(20vh, 150px) 16px 16px; }
+.palettePanel { width: min(100%, 580px); max-height: 70vh; overflow: auto; background: #141414; border: 1px solid #677d2f; border-radius: 22px; box-shadow: 0 35px 80px #000; }
+.paletteTop { padding: 15px; display: flex; gap: 10px; border-bottom: 1px solid #333; }
+.paletteTop input { border: 0; background: transparent; font-size: 17px; }
+.paletteTop button { width: auto; font: 9px var(--mono); }
+.paletteResults { padding: 12px; }
+.paletteLabel { color: #a5a5a5; font: 9px var(--mono); letter-spacing: .18em; padding: 11px 10px; }
+.paletteResults a { display: flex; justify-content: space-between; color: #eee; padding: 10px 12px; border-radius: 9px; font-size: 13px; }
+.paletteResults a:hover,.paletteResults a:focus-visible { background: #2c3813; color: #ccff00; }
+.paletteResults p { color: #888; padding: 0 12px; font-size: 12px; }
+.filterRow { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.filterRow input { flex: 2 1 230px; }
+.filterRow select { flex: 1 1 160px; max-width: 260px; }
+.filterRow button { width: auto; flex: 0 0 auto; }
+.graphView { overflow: auto; max-height: 600px; margin: 12px 0 16px; }
+.graphView svg.graph { min-width: 460px; }
+.graphView svg.graph g[role="button"] { cursor: pointer; }
+.graphView svg.graph g[role="button"]:focus-visible rect { stroke: var(--accent); stroke-width: 2; }
+.graphNodeInspector { border: 1px solid #333; background: #151515; border-radius: 14px; padding: 15px; color: #aaa; }

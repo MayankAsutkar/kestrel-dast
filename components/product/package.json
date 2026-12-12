@@ -2,12 +2,15 @@
   "name": "kestrel-product-ui-tests",
   "private": true,
   "type": "module",
-  "description": "Dev-only tooling: UI unit tests (node --test) and E2E (Playwright, local Edge). The UI itself has no build step and no runtime npm dependencies.",
+  "description": "UI tests and build tooling. The served UI has no runtime npm install requirement.",
   "scripts": {
     "test": "node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "build:visuals": "esbuild ui/js/three-bird.js --bundle --minify --format=esm --target=es2020 --outfile=ui/js/three-bird.bundle.js"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2"
+    "@playwright/test": "1.65.2",
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
   }
 }

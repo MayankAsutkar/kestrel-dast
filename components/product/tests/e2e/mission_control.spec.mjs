@@ -72,10 +72,24 @@ test('onboarding → run → approval → findings → reports, untrusted text i
 
   await page.goto(`/#/findings?run=${runId}`);
   await expect(page.locator('#content')).toContainText("Quote total mismatch <img src=x onerror=alert('fixture-xss')>");
+  await page.getByRole('searchbox', { name: 'Search findings' }).fill('no matching finding');
+  await expect(page.locator('#content')).toContainText('No findings in this group.');
+  await page.getByRole('searchbox', { name: 'Search findings' }).fill('');
   expect(await page.locator('#content img').count()).toBe(0);
   expect(await page.locator('#content script').count()).toBe(0);
   await expect(page.locator('#content')).not.toContainText('fixture-should-be-redacted');
   await page.screenshot({ path: 'evidence/screenshots/fixture-findings.png', fullPage: true });
+
+  await page.goto(`/#/inventory?run=${runId}`);
+  await page.getByRole('searchbox', { name: 'Search endpoint paths' }).fill('no-matching-route');
+  await expect(page.locator('#content')).toContainText('No records returned.');
+  await page.getByRole('searchbox', { name: 'Search endpoint paths' }).fill('');
+  await page.goto(`/#/graph?run=${runId}`);
+  await page.getByRole('searchbox', { name: 'Search graph nodes' }).fill('no-matching-node');
+  await expect(page.locator('.graphView')).toContainText('No matching nodes.');
+  await page.getByRole('searchbox', { name: 'Search graph nodes' }).fill('');
+  await page.locator('.graphView g[role="button"]').first().click();
+  await expect(page.locator('.graphNodeInspector')).toContainText('Node ID');
 
   await page.goto(`/#/warden?run=${runId}`);
   await expect(page.locator('#content')).toContainText('Integrity: valid');

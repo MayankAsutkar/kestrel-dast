@@ -17,7 +17,7 @@ const ATTRS = new Set([
 ]);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SVG_TAGS = new Set(['svg', 'g', 'line', 'rect', 'text', 'title', 'circle']);
-const SVG_ATTRS = new Set(['class', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'rx', 'r', 'cx', 'cy', 'role', 'text-anchor', 'focusable']);
+const SVG_ATTRS = new Set(['class', 'viewBox', 'x', 'y', 'x1', 'y1', 'x2', 'y2', 'width', 'height', 'rx', 'r', 'cx', 'cy', 'role', 'tabindex', 'text-anchor', 'focusable']);
 
 function append(el, children) {
   for (const child of children.flat(Infinity)) {

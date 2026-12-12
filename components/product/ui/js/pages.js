@@ -372,7 +372,7 @@ async function scan(root, ctx) {
 
 // ---------------------------------------------------------------- graph
 
-function graphSvg(snapshot) {
+function graphSvg(snapshot, onSelect) {
   const kinds = [...new Set(snapshot.nodes.map((n) => n.kind))];
   const colW = 210;
   const rowH = 46;
@@ -396,9 +396,14 @@ function graphSvg(snapshot) {
   const boxes = snapshot.nodes.filter((n) => pos.has(n.id)).map((n) => {
     const p = pos.get(n.id);
     const label = n.id.length > 26 ? `${n.id.slice(0, 25)}…` : n.id;
-    return svg('g', {}, svg('title', {}, `${n.id} (${n.kind}, confidence ${formatConfidence(n.confidence)})`),
+    const node = svg('g', { role: 'button', tabindex: '0', 'aria-label': `Inspect ${n.id}` }, svg('title', {}, `${n.id} (${n.kind}, confidence ${formatConfidence(n.confidence)})`),
       svg('rect', { x: p.x, y: p.y, width: 180, height: 28, rx: 6 }),
       svg('text', { x: p.x + 8, y: p.y + 18 }, label));
+    node.addEventListener('click', () => onSelect(n));
+    node.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(n); }
+    });
+    return node;
   });
   return svg('svg', { class: 'graph', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Application graph with ${snapshot.nodes.length} nodes and ${snapshot.edges.length} edges` },
     ...lines, ...heads, ...boxes);
@@ -410,13 +415,45 @@ async function graph(root, ctx) {
   if (!isCurrent(ctx.token)) return;
   if (!res.ok) { mount(root, ...header('Application graph'), errorPanel(res.err, 'Graph snapshot')); return; }
   const s = res.value;
+  const kinds = ['all', ...new Set(s.nodes.map(n => n.kind))];
+  let currentKind = 'all';
+  let search = '';
+  let zoom = 1;
+  const graphBox = h('div', { class: 'graphView' });
+  const inspector = h('div', { class: 'graphNodeInspector', role: 'status' }, 'Select a node to inspect its recorded metadata.');
+  const count = h('span', { class: 'small muted' });
+  const searchField = h('input', { type: 'search', placeholder: 'Search node IDs', 'aria-label': 'Search graph nodes',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderGraph(); } } });
+  const kindField = h('select', { 'aria-label': 'Filter graph node type',
+    on: { change: e => { currentKind = e.target.value; renderGraph(); } } },
+  kinds.map(value => h('option', { value }, value === 'all' ? 'All node types' : value)));
+  function renderGraph() {
+    const nodes = s.nodes.filter(n => (currentKind === 'all' || n.kind === currentKind) && n.id.toLowerCase().includes(search));
+    const ids = new Set(nodes.map(n => n.id));
+    const filtered = { ...s, nodes, edges: s.edges.filter(e => ids.has(e.source_ref) && ids.has(e.target_ref)) };
+    const graphic = graphSvg(filtered, n => {
+      mount(inspector, kv([
+        ['Node ID', h('span', { class: 'mono' }, n.id)], ['Kind', n.kind],
+        ['Confidence', formatConfidence(n.confidence)], ['Evidence refs', refList(n.evidence_refs)],
+      ]));
+    });
+    graphic.style.width = `${Math.round(zoom * 100)}%`;
+    count.textContent = `${nodes.length} nodes · ${filtered.edges.length} displayed edges`;
+    mount(graphBox, nodes.length ? graphic : h('p', { class: 'muted' }, 'No matching nodes.'));
+  }
+  renderGraph();
   mount(root, ...header('Application graph', 'Nodes and edges exactly as returned in the Discovery snapshot (via Controller). Solid edges carry evidence and confidence; dashed edges are inferred or of unknown confidence.'),
     h('section', { class: 'card' }, kv([
       ['Snapshot', h('span', { class: 'mono' }, s.snapshot_ref)], ['Revision', s.revision], ['Created', formatTime(s.created_at)],
       ['Nodes / edges', `${s.nodes.length} / ${s.edges.length}`], ['Observations', String(s.observation_refs.length)],
       ['Capabilities', refList(s.capability_refs)],
     ])),
-    h('section', { class: 'card' }, s.nodes.length ? graphSvg(s) : h('p', { class: 'muted' }, 'Snapshot contains no nodes.')),
+    h('section', { class: 'card' },
+      h('div', { class: 'filterRow' }, searchField, kindField,
+        h('button', { type: 'button', on: { click: () => { zoom = Math.max(.75, zoom - .25); renderGraph(); } } }, '− Zoom'),
+        h('button', { type: 'button', on: { click: () => { zoom = Math.min(2, zoom + .25); renderGraph(); } } }, '+ Zoom'),
+        h('button', { type: 'button', on: { click: () => { zoom = 1; renderGraph(); } } }, 'Fit view')),
+      count, graphBox, inspector),
     h('section', { class: 'card' }, h('h2', {}, 'Edges'), table(['Source', 'Relation', 'Target', 'Evidence class', 'Confidence', 'Evidence refs'],
       s.edges.map((e) => [h('span', { class: 'mono' }, e.source_ref), e.relation, h('span', { class: 'mono' }, e.target_ref), edgeEvidence(e), formatConfidence(e.confidence), refList(e.evidence_refs)]), 'Edges')),
     h('section', { class: 'card' }, h('h2', {}, 'Nodes'), table(['ID', 'Kind', 'Confidence', 'Evidence refs'],
@@ -433,14 +470,31 @@ async function inventory(root, ctx) {
   const eps = res.value.endpoints;
   const filters = ['all', 'active', 'zombie', 'shadow', 'unknown'];
   let current = 'all';
+  let method = 'all';
+  let source = 'all';
+  let search = '';
+  const methods = ['all', ...new Set(eps.map(e => e.method))];
+  const sources = ['all', ...new Set(eps.flatMap(e => e.sources))];
   const tableBox = h('div', {});
   const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by classification' });
+  const queryField = h('input', { type: 'search', placeholder: 'Search endpoint paths', 'aria-label': 'Search endpoint paths',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderTable(); } } });
+  const methodField = h('select', { 'aria-label': 'Filter by HTTP method',
+    on: { change: e => { method = e.target.value; renderTable(); } } },
+  methods.map(value => h('option', { value }, value === 'all' ? 'All methods' : value)));
+  const sourceField = h('select', { 'aria-label': 'Filter by discovery source',
+    on: { change: e => { source = e.target.value; renderTable(); } } },
+  sources.map(value => h('option', { value }, value === 'all' ? 'All sources' : value)));
   function renderTable() {
     mount(tabs, filters.map((f) => h('button', {
       type: 'button', 'aria-pressed': String(f === current),
       on: { click: () => { current = f; renderTable(); } },
     }, `${f} (${f === 'all' ? eps.length : eps.filter((e) => e.classification === f).length})`)));
-    const rows = eps.filter((e) => current === 'all' || e.classification === current).map((e) => {
+    const rows = eps.filter(e =>
+      (current === 'all' || e.classification === current)
+      && (method === 'all' || e.method === method)
+      && (source === 'all' || e.sources.includes(source))
+      && e.route_template.toLowerCase().includes(search)).map((e) => {
       const f = inventoryFields(e);
       return [h('span', { class: 'mono' }, e.method), h('span', { class: 'mono' }, e.route_template),
         badge(e.classification, e.classification === 'active' ? 'b-ok' : e.classification === 'unknown' ? 'b-muted' : 'b-high'),
@@ -457,7 +511,7 @@ async function inventory(root, ctx) {
       h('section', { class: 'card' }, h('h3', {}, 'Classification'), bars(countBy(eps, 'classification', ['active', 'zombie', 'shadow', 'unknown']))),
       h('section', { class: 'card' }, h('h3', {}, 'Auth exposure'), bars(countBy(eps, 'auth_exposure', ['required', 'not_required', 'unknown'])))),
     meta ? alertBox('info', 'Inferred OpenAPI export: unsupported via Controller V1', meta.unsupported.inferred_openapi) : null,
-    h('section', { class: 'card' }, tabs, tableBox));
+    h('section', { class: 'card' }, h('div', { class: 'filterRow' }, queryField, methodField, sourceField), tabs, tableBox));
 }
 
 // ------------------------------------------------------------- findings
@@ -479,6 +533,14 @@ async function findings(root, ctx) {
   if (!res.ok) { mount(root, ...header('Findings'), errorPanel(res.err, 'Findings')); return; }
   const items = res.value;
   let current = 'all';
+  let severity = 'all';
+  let search = '';
+  const severities = ['all', ...new Set(items.map(f => f.severity))];
+  const queryField = h('input', { type: 'search', placeholder: 'Search findings', 'aria-label': 'Search findings',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderList(); } } });
+  const severityField = h('select', { 'aria-label': 'Filter by severity',
+    on: { change: e => { severity = e.target.value; renderList(); } } },
+  severities.map(value => h('option', { value }, value === 'all' ? 'All severities' : value)));
   const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by status' });
   const listBox = h('div', { class: 'findingList' });
   const desc = h('p', { class: 'small muted' });
@@ -489,12 +551,14 @@ async function findings(root, ctx) {
     }, `${label} (${k === 'all' ? items.length : items.filter((f) => f.status === k).length})`)));
     const group = FINDING_GROUPS.find((g) => g[0] === current);
     desc.textContent = group ? group[2] : 'Only "confirmed" entries are verified findings.';
-    const shown = items.filter((f) => current === 'all' || f.status === current);
+    const shown = items.filter(f => (current === 'all' || f.status === current)
+      && (severity === 'all' || f.severity === severity)
+      && (f.title.toLowerCase().includes(search) || f.finding_id.toLowerCase().includes(search)));
     mount(listBox, shown.length ? shown.map((f) => findingCard(f, ctx.runId)) : h('p', { class: 'muted' }, 'No findings in this group.'));
   }
   renderList();
   mount(root, ...header('Findings', 'Status comes from Verification via the Controller. Candidate and inconclusive results are never presented as vulnerabilities.'),
-    tabs, desc, listBox);
+    h('div', { class: 'filterRow' }, queryField, severityField), tabs, desc, listBox);
 }
 
 async function finding(root, ctx) {
