@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark">
-  <title>Kestrel Mission Control</title>
+  <title>Kestrel Mission Control — Security Console</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/app.js"></script>
@@ -15,19 +15,20 @@
   <div id="originBanner" class="originBanner pending" role="status" aria-live="polite">Checking data origin…</div>
   <div class="shell">
     <aside class="sidebar" aria-label="Primary">
-      <div class="brand">
+      <a class="brand brandLink" href="/landing.html" aria-label="Kestrel public website">
         <div class="brandMark" aria-hidden="true">
           <svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M1 7.2 12 4.6l11 2.6-8.3 2.4L12 20.4 9.3 9.6z"/><path fill="#0B1219" d="M12 6.9 10.9 9.4 12 14l1.1-4.6z"/></svg>
         </div>
-        <div><div class="brandName">KESTREL</div><div class="brandTag">Mission Control</div></div>
-      </div>
+        <div><div class="brandName">KESTREL</div><div class="brandTag">Security console</div></div>
+      </a>
       <nav class="nav" id="nav" aria-label="Pages"></nav>
-      <div class="sideFoot" id="sideFoot">Product displays Controller data only. It never calls Warden or a target directly.</div>
+      <div class="sideFoot" id="sideFoot">CONTROLLER DATA ONLY<br>Operations pass through the authenticated Product API.</div>
     </aside>
     <div class="main">
       <header class="topbar">
-        <div class="runPicker" id="runPicker"></div>
+        <div class="topIdentity"><span class="topLabel">COMMAND CENTER</span><div class="runPicker" id="runPicker"></div></div>
         <div class="topRight">
+          <button type="button" id="paletteButton" class="paletteTrigger" aria-label="Open command palette">Search <kbd>Ctrl K</kbd></button>
           <div class="ctlPill" id="ctlPill">Controller status unknown</div>
           <div class="row" id="authBox"></div>
         </div>
