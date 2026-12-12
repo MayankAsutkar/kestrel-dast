@@ -145,14 +145,14 @@ function renderAuth() {
     return;
   }
   const identity = state.session.identity;
-  const display = identity?.email || (state.session.auth_method === 'google' ? 'Google account' : 'Scoped token');
+  const display = identity?.name || (state.session.auth_method === 'google' ? 'Google account' : 'Scoped token');
   const initials = identity?.name?.trim()?.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
     || display.slice(0, 1).toUpperCase();
   mount(box,
-    identity ? h('span', { class: 'authIdentity', title: `${display} · ${identity.provider || 'Authorized identity'}` },
+    identity ? h('span', { class: 'authIdentity', title: 'Authenticated Kestrel session' },
       h('span', { class: 'authAvatar', 'aria-hidden': 'true' }, initials),
-      h('span', { class: 'authIdentityText' }, h('strong', {}, identity.name || display), h('small', {}, display)))
-      : h('span', { class: 'small muted' }, `Signed in (${state.session.auth_method === 'google' ? 'Google identity' : 'Controller token held server-side'})`),
+      h('span', { class: 'authIdentityText' }, h('strong', {}, display), h('small', {}, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token')))
+      : h('span', { class: 'small muted' }, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token session'),
     h('button', {
       type: 'button',
       on: {

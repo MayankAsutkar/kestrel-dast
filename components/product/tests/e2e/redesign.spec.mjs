@@ -51,6 +51,22 @@ test('new synthetic visualizations work and all landing layouts fit', async ({ b
   }
 });
 
+test('signed-in command center has an honest no-run state at desktop and mobile sizes', async ({ browser }, testInfo) => {
+  for (const [label, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+    await page.goto('/');
+    await page.locator('#tokenInput').fill(E2E_TOKEN);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await expect(page.getByRole('heading', { name: 'Command Center' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Start with an authorized run.' })).toBeVisible();
+    await expect(page.getByText('No run selected')).toBeVisible();
+    await expect(page.locator('#content')).not.toContainText('Operator view');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath(`overview-no-run-${label}.png`), fullPage: true, animations: 'disabled' });
+    await page.close();
+  }
+});
+
 test('authenticated console pages remain readable at desktop, tablet and mobile', async ({ browser }) => {
   test.setTimeout(120_000);
   const routes = ['overview', 'onboarding', 'scan', 'graph', 'inventory', 'findings', 'retest', 'warden', 'cost', 'reports', 'candidate'];
