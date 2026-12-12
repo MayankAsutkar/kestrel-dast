@@ -34,9 +34,9 @@ def create_candidate_app(discovery):
         try:
             body = bytearray()
             async for chunk in request.stream():
-                body.extend(chunk)
-                if len(body) > 65536:
+                if len(body) + len(chunk) > 65536:
                     raise ValueError("body too large")
+                body.extend(chunk)
             envelope = Envelope.model_validate(
                 json.loads(body, object_pairs_hook=unique)
             )
@@ -206,9 +206,9 @@ class NetworkCandidateClient(CandidateClient):
         ):
             raw = bytearray()
             async for chunk in response.aiter_bytes():
-                raw.extend(chunk)
-                if len(raw) > 1048576:
+                if len(raw) + len(chunk) > 1048576:
                     raise ValueError("response too large")
+                raw.extend(chunk)
             status = response.status_code
         value = json.loads(raw, object_pairs_hook=unique)
         if (
@@ -262,9 +262,9 @@ class NetworkObservationSource:
         ):
             raw = bytearray()
             for chunk in response.iter_bytes():
-                raw.extend(chunk)
-                if len(raw) > 1048576:
+                if len(raw) + len(chunk) > 1048576:
                     raise ValueError("observation response too large")
+                raw.extend(chunk)
             status = response.status_code
         value = json.loads(raw, object_pairs_hook=unique)
         if (

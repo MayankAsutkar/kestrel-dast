@@ -89,6 +89,43 @@ def test_login_rejects_bad_payloads(harness):
         assert harness.client.post("/api/session", json=body).status_code == 400
 
 
+def test_new_login_at_capacity_does_not_evict_existing_session(make_harness):
+    h = make_harness(env={"KESTREL_MAX_SESSIONS": "1"})
+    h.login()
+    original_cookie = h.client.cookies.get("kestrel_session")
+    rejected = h.client.post("/api/session", json={"token": "invalid-synthetic-token"})
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "session_capacity"
+    assert h.client.cookies.get("kestrel_session") == original_cookie
+    assert h.client.get("/api/session").json()["data"]["authenticated"] is True
+
+
+def test_login_rejects_oversized_stream_without_content_length(harness):
+    def chunks():
+        yield b'{"token":"'
+        yield b"x" * (64 * 1024)
+        yield b'"}'
+
+    response = harness.client.post("/api/session", content=chunks())
+    assert response.status_code == 413
+
+
+def test_invalid_content_length_is_rejected(harness):
+    response = harness.client.post("/api/session", content=b"{}", headers={"content-length": "invalid"})
+    assert response.status_code == 400
+
+
+def test_oversized_mutation_stream_is_rejected(harness):
+    harness.login()
+    response = harness.client.post(
+        "/api/v1/targets",
+        content=iter([b"x" * (64 * 1024), b"x"]),
+        headers={"X-Kestrel-CSRF": harness.csrf, "Idempotency-Key": "large-body-0001"},
+    )
+    assert response.status_code == 413
+    assert harness.state.mutations == 0
+
+
 def test_mutation_requires_csrf_and_idempotency(harness):
     harness.login()
     no_csrf = harness.post("/api/v1/targets", TARGET, csrf=False)

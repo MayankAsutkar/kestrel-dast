@@ -20,6 +20,10 @@ TOKEN_MAX_LEN = 4096
 MAX_TRACKED_RUNS = 50
 
 
+class SessionCapacityError(Exception):
+    """No session slot is available until an existing session expires or logs out."""
+
+
 @dataclass
 class Session:
     session_id: str
@@ -57,8 +61,7 @@ class SessionStore:
         with self._lock:
             self._purge()
             if len(self._sessions) >= self._max:
-                oldest = min(self._sessions.values(), key=lambda s: s.created)
-                del self._sessions[oldest.session_id]
+                raise SessionCapacityError
             now = self._clock()
             session = Session(
                 session_id=secrets.token_urlsafe(32),
@@ -85,7 +88,9 @@ class SessionStore:
 
     @staticmethod
     def csrf_ok(session: Session, presented: str | None) -> bool:
-        return bool(presented) and hmac.compare_digest(session.csrf, presented)
+        if presented is None or len(presented) != len(session.csrf) or not presented.isascii():
+            return False
+        return hmac.compare_digest(session.csrf, presented)
 
     def __len__(self) -> int:
         with self._lock:
