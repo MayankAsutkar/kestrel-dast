@@ -58,7 +58,8 @@ async def measure():
                         "peer_calls": len(peers.calls) - count,
                         "status": scheduler.get_run(run["run_id"])["status"],
                     }
-                    assert row[revision]["status"] == "completed"
+                    if not (row[revision]["status"] == "completed"):
+                        raise ValueError("synthetic run did not complete")
                 row["cpu_seconds"] = round(time.process_time() - cpu_start, 4)
                 replay = scheduler.create_run(
                     {**TARGET, "revision": "v2"}, LIMITS, "v2", "operator", event=event
@@ -66,10 +67,13 @@ async def measure():
                 count = len(peers.calls)
                 await scheduler.advance(replay["run_id"])
                 row["duplicate_additional_peer_calls"] = len(peers.calls) - count
-                assert (
+                if not (
                     replay["run_id"] == run["run_id"]
                     and row["duplicate_additional_peer_calls"] == 0
-                )
+                ):
+                    raise ValueError(
+                        "replay changed run identity or repeated a peer call"
+                    )
             finally:
                 await peers.client.aclose()
             trials.append(row)

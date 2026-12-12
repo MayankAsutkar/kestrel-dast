@@ -378,7 +378,8 @@ class WardenService:
         cap = ev.capability or policy.capabilities.get(plan.capability_ref)
         if ev.status != "allowed":
             return out(ev.status, ev.reason_code, ev.digest or zero, cap)
-        assert ev.digest is not None
+        if ev.digest is None:
+            return out("denied", "incomplete_policy_decision", zero, cap)
         if ev.requires_approval:
             row = self.approvals.request(
                 req.run_id,
@@ -428,7 +429,8 @@ class WardenService:
         cap = ev.capability or policy.capabilities.get(plan.capability_ref)
         if ev.status != "allowed":
             return refuse("expired" if ev.status == "expired" else "denied", ev.reason_code, cap)
-        assert ev.digest is not None and cap is not None
+        if ev.digest is None or cap is None:
+            return refuse("denied", "incomplete_policy_decision", cap)
         approval_id: str | None = None
         if ev.requires_approval:
             row = self.approvals.by_digest(ev.digest)
@@ -500,7 +502,9 @@ class WardenService:
         if not res.ok:
             ref = self._audit(run_id, plan_id, dest, res.status, res.reason_code)
             return Outcome(res.status, res.reason_code, [], [ref] if ref else [])
-        assert res.dispatch_id is not None
+        if res.dispatch_id is None:
+            ref = self._audit(run_id, plan_id, dest, "denied", "missing_reservation")
+            return Outcome("denied", "missing_reservation", [], [ref] if ref else [])
         try:
             header, hvalue, _raw, secrets = self._resolve_secret(policy, identity_ref)
         except GatewayError as exc:

@@ -372,12 +372,14 @@ class WardenClient(_BaseWardenClient):
         envelope, status_code = self._get_envelope_with_status(
             "/v1/health", allowed_statuses=(200, 503)
         )
-        assert envelope is not None
+        if envelope is None:
+            raise ConnectionError("Missing Warden response envelope.")
         return _parse_health_payload(envelope, status_code=status_code)
 
     def check_capabilities(self) -> Capabilities:
         envelope = self._get_envelope("/v1/capabilities")
-        assert envelope is not None
+        if envelope is None:
+            raise ConnectionError("Missing Warden response envelope.")
         return _parse_capabilities_payload(envelope)
 
     def verify_ready(
@@ -494,12 +496,14 @@ class AsyncWardenClient(_BaseWardenClient):
         envelope, status_code = await self._get_envelope_with_status(
             "/v1/health", allowed_statuses=(200, 503)
         )
-        assert envelope is not None
+        if envelope is None:
+            raise ConnectionError("Missing Warden response envelope.")
         return _parse_health_payload(envelope, status_code=status_code)
 
     async def check_capabilities(self) -> Capabilities:
         envelope = await self._get_envelope("/v1/capabilities")
-        assert envelope is not None
+        if envelope is None:
+            raise ConnectionError("Missing Warden response envelope.")
         return _parse_capabilities_payload(envelope)
 
     async def verify_ready(

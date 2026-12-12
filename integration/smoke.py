@@ -20,6 +20,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SERVICES = {"controller", "discovery", "verification", "warden", "product"}
 
 
+def require(condition, reason):
+    if not condition:
+        raise AssertionError(reason)
+
+
 def require_unready(service, result):
     if result.get("ready") is not False:
         raise ValueError(f"{service}: unreviewed service unexpectedly ready or invalid")
@@ -72,7 +77,10 @@ def mounted_content(container):
         destination = mount["Destination"]
         if destination not in allowed:
             continue
-        assert mount["Type"] == "bind" and mount["RW"] is False
+        require(
+            mount["Type"] == "bind" and mount["RW"] is False,
+            "public source mount must be read-only and bind-mounted",
+        )
         source = Path(mount["Source"])
         paths = sorted(source.rglob("*")) if source.is_dir() else [source]
         manifest = {}
@@ -83,7 +91,10 @@ def mounted_content(container):
             mounted = destination + "/" + relative if source.is_dir() else destination
             expected = hashlib.sha256(path.read_bytes()).hexdigest()
             actual = command("docker", "exec", container["Id"], "sha256sum", mounted)
-            assert actual.split()[0] == expected, "mounted content mismatch"
+            require(
+                actual.split()[0] == expected,
+                "mounted content mismatch",
+            )
             manifest[relative] = expected
         result[destination] = {
             "files": manifest,
@@ -123,11 +134,17 @@ def image_content(service, container):
         if name.startswith(prefix)
         and name.removeprefix(prefix).startswith(copied[service])
     }
-    assert manifest, "missing image source inputs"
+    require(
+        manifest,
+        "missing image source inputs",
+    )
     paths = ["/app/" + name for name in manifest]
     actual = command("docker", "exec", container["Id"], "sha256sum", *paths)
     observed = [line.split()[0] for line in actual.splitlines()]
-    assert observed == list(manifest.values()), "image source content mismatch"
+    require(
+        observed == list(manifest.values()),
+        "image source content mismatch",
+    )
     return {
         "files": manifest,
         "image_id": container["Image"],
@@ -165,7 +182,10 @@ def main():
     compose = compose_args(files)
     raw_config = command(*compose, "config", "--format", "json")
     config = json.loads(raw_config)
-    assert set(config["services"]) == SERVICES | {"ingress"}
+    require(
+        set(config["services"]) == SERVICES | {"ingress"},
+        "unexpected services in the effective Compose configuration",
+    )
     report = {
         "observed_at": datetime.now(UTC).isoformat(),
         "mode": "actual_services_deny_all",
@@ -180,18 +200,43 @@ def main():
     }
     for service in sorted(SERVICES):
         spec = config["services"][service]
-        assert spec["read_only"] and "ALL" in spec["cap_drop"]
-        assert not spec.get("privileged", False)
-        assert not any("docker.sock" in json.dumps(mount) for mount in spec["volumes"])
+        require(
+            spec["read_only"] and "ALL" in spec["cap_drop"],
+            "service root filesystem or capability policy is unsafe",
+        )
+        require(
+            not spec.get("privileged", False),
+            "privileged container configured",
+        )
+        require(
+            not any("docker.sock" in json.dumps(mount) for mount in spec["volumes"]),
+            "Docker socket mount configured",
+        )
         for port in spec.get("ports", []):
-            assert port["host_ip"] == "127.0.0.1"
+            require(
+                port["host_ip"] == "127.0.0.1",
+                "service port is not loopback-only",
+            )
         container_id = command(*compose, "ps", "--all", "--quiet", service)
         container = wait_settled(container_id, args.settle_seconds)
-        assert container["State"]["Running"], service
+        require(
+            container["State"]["Running"],
+            service,
+        )
+        require(
+            health_settled(container["State"].get("Health", {}).get("Status")),
+            "service health probe did not settle",
+        )
         networks = sorted(container["NetworkSettings"]["Networks"])
         expected = {f"{config['name']}_{name}" for name in spec["networks"]}
-        assert set(networks) == expected
-        assert (f"{config['name']}_target_zone" in networks) == (service == "warden")
+        require(
+            set(networks) == expected,
+            "service networks differ from the effective configuration",
+        )
+        require(
+            (f"{config['name']}_target_zone" in networks) == (service == "warden"),
+            "unexpected membership of the target network",
+        )
         result = json.loads(
             command(
                 *compose,
@@ -203,8 +248,14 @@ def main():
                 service,
             )
         )
-        assert result["uid"] != 0
-        assert result["schema_version"] == "1.0"
+        require(
+            result["uid"] != 0,
+            "service is running as root",
+        )
+        require(
+            result["schema_version"] == "1.0",
+            "unexpected probe contract version",
+        )
         require_unready(service, result)
         report["services"][service] = {
             **result,
@@ -222,18 +273,37 @@ def main():
         network = json.loads(
             command("docker", "network", "inspect", f"{config['name']}_{name}")
         )[0]
-        assert network["Internal"] is (name != "ingress")
+        require(
+            network["Internal"] is (name != "ingress"),
+            "unexpected network isolation mode",
+        )
     ingress_id = command(*compose, "ps", "--quiet", "ingress")
     ingress = json.loads(command("docker", "inspect", ingress_id))[0]
-    assert ingress["State"]["Running"]
-    assert ingress["Config"]["User"] == "101:101"
-    assert ingress["HostConfig"]["ReadonlyRootfs"]
-    assert set(ingress["NetworkSettings"]["Networks"]) == {
-        f"{config['name']}_ingress",
-        f"{config['name']}_product_api",
-    }
+    require(
+        ingress["State"]["Running"],
+        "ingress is not running",
+    )
+    require(
+        ingress["Config"]["User"] == "101:101",
+        "unexpected ingress user",
+    )
+    require(
+        ingress["HostConfig"]["ReadonlyRootfs"],
+        "ingress root filesystem is writable",
+    )
+    require(
+        set(ingress["NetworkSettings"]["Networks"])
+        == {
+            f"{config['name']}_ingress",
+            f"{config['name']}_product_api",
+        },
+        "unexpected ingress networks",
+    )
     for bindings in ingress["HostConfig"]["PortBindings"].values():
-        assert all(binding["HostIp"] == "127.0.0.1" for binding in bindings)
+        require(
+            all(binding["HostIp"] == "127.0.0.1" for binding in bindings),
+            "ingress port is not loopback-only",
+        )
     report["ingress"] = {
         "image_id": ingress["Image"],
         "user": "101:101",
