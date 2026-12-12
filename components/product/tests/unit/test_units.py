@@ -329,6 +329,8 @@ def test_session_store_ttl_capacity_and_csrf():
         store.create("tok-c")
     assert store.get(a.session_id) is a and store.get(b.session_id) is b
     assert store.csrf_ok(b, b.csrf) and not store.csrf_ok(b, a.csrf) and not store.csrf_ok(b, None)
+    assert not store.csrf_ok(b, "\u00e9" + b.csrf[1:])
+    assert not store.csrf_ok(b, b.csrf + "x")
     now[0] += 61
     assert store.get(b.session_id) is None and len(store) == 0
     assert store.create("tok-c")
