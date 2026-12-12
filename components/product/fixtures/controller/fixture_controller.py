@@ -572,6 +572,12 @@ def create_fixture_app(
             },
         )
 
+    @app.get("/v1/session")
+    async def validate_session(request: Request):
+        if principal(request) is None:
+            return fail(request, 401, "unauthenticated", "Authentication required")
+        return ok(request, {"authenticated": True})
+
     @app.get("/v1/candidate/runs/{run_id}")
     async def candidate_unavailable(request: Request, run_id: str):
         if (resp := await gate(request, "viewer")) is not None:

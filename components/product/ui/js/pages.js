@@ -370,6 +370,102 @@ async function scan(root, ctx) {
   await tick();
 }
 
+// ------------------------------------------------------- deployment intel
+
+async function deployments(root, ctx) {
+  if (!needRun(root, ctx, 'Deployment intelligence')) return;
+  const id = enc(ctx.runId);
+  const [run, events] = await Promise.all([
+    load(async () => (await get(`/api/v1/runs/${id}`)).data),
+    load(async () => (await get(`/api/v1/runs/${id}/events?after_seq=0`)).data),
+  ]);
+  if (!isCurrent(ctx.token)) return;
+  if (!run.ok) { mount(root, ...header('Deployment intelligence'), errorPanel(run.err, 'Run revision')); return; }
+  if (!events.ok) { mount(root, ...header('Deployment intelligence'), errorPanel(events.err, 'Deployment events')); return; }
+  const items = Array.isArray(events.value.items) ? events.value.items : [];
+  let selected = items.length - 1;
+  const detail = h('section', { class: 'card deployInspector', 'aria-live': 'polite' });
+  const rows = items.map((event, index) => [
+    h('button', { type: 'button', class: 'textButton', 'aria-label': `Inspect event ${event.seq}: ${event.stage}`, on: { click: () => { selected = index; renderDetail(); } } }, `#${event.seq} ${event.stage}`),
+    formatTime(event.occurred_at), badge(event.status, statusClass(event.status)), event.summary,
+  ]);
+  function renderDetail() {
+    const event = items[selected];
+    mount(detail, h('h2', {}, event ? `Recorded event #${event.seq}` : 'No deployment event selected'),
+      event ? kv([
+        ['Stage', event.stage], ['Status', badge(event.status, statusClass(event.status))], ['Recorded at', formatTime(event.occurred_at)],
+        ['Source', sourceBadge(event.source)], ['Reason code', h('span', { class: 'mono' }, event.reason_code)],
+        ['Evidence references', refList(event.evidence_refs)], ['Recorded summary', event.summary],
+      ]) : h('p', { class: 'muted' }, 'No Controller events are available for this run.'));
+  }
+  renderDetail();
+  mount(root, ...header('Deployment intelligence', 'Revision context and recorded events from the selected Controller run. The Product does not infer changed endpoints or historical snapshots.'),
+    h('div', { class: 'deploymentPair' },
+      h('section', { class: 'card revisionCard' }, h('span', { class: 'eyebrow' }, 'CURRENT RUN REVISION'), h('strong', { class: 'revisionValue mono' }, run.value.revision),
+        kv([['Run', h('span', { class: 'mono' }, run.value.run_id)], ['Target', run.value.target_ref], ['Run status', badge(run.value.status, statusClass(run.value.status))], ['Started', formatTime(run.value.started_at)]])),
+      h('section', { class: 'card unavailableCard' }, h('span', { class: 'eyebrow' }, 'REVISION COMPARISON'), h('h2', {}, 'Historical snapshot unavailable'),
+        h('p', {}, 'Controller V1 returns the selected run revision and its recorded events. It does not expose a prior deployment snapshot or changed-endpoint diff through this Product API, so no comparison is inferred.'))),
+    h('section', { class: 'card' }, h('h2', {}, `Recorded run events (${items.length} returned)`),
+      items.length ? table(['Event', 'Recorded time', 'Status', 'Recorded summary'], rows, 'Deployment and run event history') : h('p', { class: 'muted' }, 'No events are recorded for this run yet.')),
+    detail,
+    h('a', { class: 'btn', href: link('replay', { run: ctx.runId }) }, 'Open mission replay'));
+}
+
+// ------------------------------------------------------------- mission replay
+
+async function replay(root, ctx) {
+  if (!needRun(root, ctx, 'Mission replay')) return;
+  const id = enc(ctx.runId);
+  const [run, page] = await Promise.all([
+    load(async () => (await get(`/api/v1/runs/${id}`)).data),
+    load(async () => (await get(`/api/v1/runs/${id}/events?after_seq=0`)).data),
+  ]);
+  if (!isCurrent(ctx.token)) return;
+  if (!run.ok) { mount(root, ...header('Mission replay'), errorPanel(run.err, 'Run')); return; }
+  if (!page.ok) { mount(root, ...header('Mission replay'), errorPanel(page.err, 'Recorded events')); return; }
+  const events = Array.isArray(page.value.items) ? page.value.items : [];
+  const slider = h('input', { type: 'range', min: 0, max: Math.max(0, events.length - 1), step: 1, value: 0, disabled: !events.length, 'aria-label': 'Select recorded event' });
+  const speed = h('select', { 'aria-label': 'Replay speed' }, [['0.5', '0.5×'], ['1', '1×'], ['2', '2×']].map(([value, label]) => h('option', { value }, label)));
+  const counter = h('span', { class: 'mono replayCounter', 'aria-live': 'polite' });
+  const stage = h('section', { class: 'card replayEvent', 'aria-live': 'polite' });
+  const play = h('button', { type: 'button', class: 'primary', disabled: events.length < 2 }, 'Play replay');
+  const previous = h('button', { type: 'button', disabled: events.length < 2 }, 'Previous event');
+  const next = h('button', { type: 'button', disabled: events.length < 2 }, 'Next event');
+  let index = 0;
+  let timer = null;
+  const stop = () => { if (timer !== null) window.clearInterval(timer); timer = null; play.textContent = 'Play replay'; play.setAttribute('aria-pressed', 'false'); };
+  function paint() {
+    index = Math.max(0, Math.min(events.length - 1, Number(slider.value) || 0));
+    slider.value = String(index);
+    const event = events[index];
+    counter.textContent = events.length ? `${index + 1} / ${events.length} recorded events` : 'No recorded events';
+    mount(stage, event ? h('div', { class: 'replayEventHead' }, h('span', { class: 'eyebrow' }, `RECORDED EVENT #${event.seq}`), badge(event.status, statusClass(event.status)), sourceBadge(event.source),
+      h('h2', {}, event.stage), h('p', { class: 'replaySummary' }, event.summary),
+      kv([['Run', h('span', { class: 'mono' }, event.run_id)], ['Recorded time', formatTime(event.occurred_at)], ['Reason code', h('span', { class: 'mono' }, event.reason_code)], ['Evidence references', refList(event.evidence_refs)]]))
+      : h('div', {}, h('h2', {}, 'No replay events'), h('p', { class: 'muted' }, 'The Controller has not recorded events for this run. Nothing is simulated.')));
+    previous.disabled = !events.length || index <= 0;
+    next.disabled = !events.length || index >= events.length - 1;
+    if (index >= events.length - 1) stop();
+  }
+  slider.addEventListener('input', paint);
+  previous.addEventListener('click', () => { slider.value = String(Math.max(0, index - 1)); paint(); });
+  next.addEventListener('click', () => { slider.value = String(Math.min(events.length - 1, index + 1)); paint(); });
+  play.addEventListener('click', () => {
+    if (timer !== null) { stop(); return; }
+    if (index >= events.length - 1) { slider.value = '0'; paint(); }
+    play.textContent = 'Pause replay'; play.setAttribute('aria-pressed', 'true');
+    timer = window.setInterval(() => { slider.value = String(Math.min(events.length - 1, index + 1)); paint(); }, 1200 / Number(speed.value));
+  });
+  speed.addEventListener('change', () => { if (timer !== null) { stop(); play.click(); } });
+  window.addEventListener('hashchange', stop, { once: true });
+  paint();
+  const sourceLabel = state.meta?.product_mode === 'standalone' ? 'RECORDED SYNTHETIC REPLAY' : 'RECORDED RUN REPLAY';
+  mount(root, ...header('Mission replay', 'Step through persisted Controller events. Playback changes only the local view; it cannot start a run, change records, or consume a budget.'),
+    alertBox('info', sourceLabel, 'Timestamps, event names, statuses, summaries and references are shown exactly as returned. Missing events are not filled in.'),
+    h('section', { class: 'card replayControls' }, h('div', { class: 'row' }, play, previous, next, speed, counter), slider), stage,
+    h('a', { class: 'btn', href: link('scan', { run: ctx.runId }) }, 'Return to live run view'));
+}
+
 // ---------------------------------------------------------------- graph
 
 function graphSvg(snapshot, onSelect) {
@@ -583,7 +679,7 @@ async function finding(root, ctx) {
         ['Suggested fix', h('span', {}, f.suggested_fix, h('div', { class: 'hint' }, 'Suggestion for human review; never applied automatically.'))],
         ['Updated', formatTime(f.updated_at)],
       ])),
-    meta ? alertBox('info', 'Evidence content not exposed', meta.unsupported.evidence_content) : null,
+    meta ? alertBox('info', 'Evidence body unavailable. Reference recorded.', meta.unsupported.evidence_content) : null,
     h('div', { class: 'row' },
       h('a', { class: 'btn', href: `/api/v1/findings/${enc(f.finding_id)}/ticket.md`, download: `kestrel-ticket-${f.finding_id}.md` }, 'Download ticket (Markdown)'),
       h('a', { class: 'btn', href: link('retest', { finding: f.finding_id }) }, 'Request retest'),
@@ -648,7 +744,7 @@ async function warden(root, ctx) {
         'Controller health does not establish independent Warden acceptance or authorize active testing.'),
       kv([['Controller mode', show(health?.mode)], ['Controller revision', show(health?.revision)],
         ['Warden acceptance', 'Not exposed by Controller V1'], ['Target scope and policy', 'Evaluated server-side for each operation']])));
-  mount(root, ...header('Warden console', 'Approvals, audit integrity and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
+  mount(root, ...header('Warden Decision Explorer', 'Recorded approvals, audit integrity, readiness context and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
     readiness, haltBox, approvalsBox, auditBox);
 
   // ---- halt
@@ -921,5 +1017,5 @@ async function candidate(root, ctx) {
 
 export const PAGES = {
   candidate,
-  overview, onboarding, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
+  overview, onboarding, deployments, replay, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
 };

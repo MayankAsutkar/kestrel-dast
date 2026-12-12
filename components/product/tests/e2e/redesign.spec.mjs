@@ -129,7 +129,8 @@ test('Edge lab performance and resource measurements', async ({ browser }) => {
   await page.goto('/landing.html', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1000);
   const before = await cdp.send('Performance.getMetrics');
-  const fps = await page.evaluate(() => new Promise(resolve => {
+  // RAF callback rate is useful render-loop telemetry, but is not a display FPS measurement.
+  const rafCallbacksPerSecond = await page.evaluate(() => new Promise(resolve => {
     let frames = 0; const start = performance.now();
     const frame = now => { frames++; if (now - start < 2000) requestAnimationFrame(frame); else resolve(Math.round(frames * 1000 / (now - start))); };
     requestAnimationFrame(frame);
@@ -159,7 +160,7 @@ test('Edge lab performance and resource measurements', async ({ browser }) => {
     label: 'Edge headless local lab, 1440x900, standalone synthetic fixture; not real-user Web Vitals',
     measuredAt: new Date().toISOString(),
     ...web,
-    animationFps: fps,
+    rafCallbacksPerSecond,
     clickToAssertMs: interactionMs,
     cpuTaskSecondsOverSample: (metrics.TaskDuration ?? 0) - (beforeMetrics.TaskDuration ?? 0),
     jsHeapCdpBytes: metrics.JSHeapUsedSize ?? null,

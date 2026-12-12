@@ -105,6 +105,18 @@ def test_health_and_contract_validation(tmp_path):
     )
 
 
+def test_session_validation_requires_registered_controller_identity(tmp_path):
+    c = client(tmp_path)
+    assert c.get("/v1/session").status_code == 401
+    assert (
+        c.get("/v1/session", headers={"Authorization": "Bearer unknown"}).status_code
+        == 401
+    )
+    valid = c.get("/v1/session", headers={"Authorization": "Bearer fixture-token"})
+    assert valid.status_code == 200
+    assert valid.json()["data"] == {"authenticated": True}
+
+
 def test_deployment_dedup_and_scope(tmp_path):
     c = client(tmp_path)
     headers = {"Authorization": "Bearer fixture-token", "Idempotency-Key": "target"}

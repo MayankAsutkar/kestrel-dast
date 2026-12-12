@@ -36,6 +36,7 @@ class Settings:
     controller_url: str
     revision: str
     session_ttl_seconds: int
+    session_idle_ttl_seconds: int
     cookie_secure: bool
     upstream_timeout_seconds: float
     max_sessions: int
@@ -114,13 +115,18 @@ def load_settings(env: dict | None = None) -> Settings:
     if mode == "integrated" and not cookie_secure:
         raise ConfigError("integrated mode requires secure session cookies")
     timeout = _int(env, "KESTREL_UPSTREAM_TIMEOUT_MS", 5000, 100, 30000) / 1000
+    session_ttl = _int(env, "KESTREL_SESSION_TTL_S", 3600, 60, 43200)
+    session_idle_ttl = _int(env, "KESTREL_SESSION_IDLE_TTL_S", min(session_ttl, 900), 60, 43200)
+    if session_idle_ttl > session_ttl:
+        raise ConfigError("KESTREL_SESSION_IDLE_TTL_S must not exceed KESTREL_SESSION_TTL_S")
     return Settings(
         mode=mode,
         port=_int(env, "KESTREL_PORT", DEFAULT_PORT, 1, 65535),
         bind_host=_bind_host(env),
         controller_url=url,
         revision=env.get("KESTREL_REVISION", "unknown")[:128],
-        session_ttl_seconds=_int(env, "KESTREL_SESSION_TTL_S", 3600, 60, 43200),
+        session_ttl_seconds=session_ttl,
+        session_idle_ttl_seconds=session_idle_ttl,
         cookie_secure=cookie_secure,
         upstream_timeout_seconds=timeout,
         max_sessions=_int(env, "KESTREL_MAX_SESSIONS", 64, 1, 4096),

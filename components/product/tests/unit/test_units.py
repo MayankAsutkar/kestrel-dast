@@ -11,7 +11,7 @@ import pytest
 from server import reports
 from server.config import ConfigError, load_settings
 from server.controller_client import MAX_RESPONSE_BYTES, ControllerClient, UpstreamError
-from server.sessions import SessionStore
+from server.sessions import SessionCapacityError, SessionStore
 
 # ------------------------------------------------------------------ config
 
@@ -70,6 +70,13 @@ def test_config_integrated_and_container_bind():
 
 
 # ------------------------------------------------------------------ client
+
+
+def test_config_bounds_idle_timeout_by_absolute_timeout():
+    with pytest.raises(ConfigError):
+        load_settings({"KESTREL_SESSION_TTL_S": "300", "KESTREL_SESSION_IDLE_TTL_S": "301"})
+    settings = load_settings({"KESTREL_SESSION_TTL_S": "300", "KESTREL_SESSION_IDLE_TTL_S": "120"})
+    assert settings.session_idle_ttl_seconds == 120
 
 
 def _client(handler) -> ControllerClient:
@@ -318,19 +325,22 @@ def test_md_escaper():
 # ---------------------------------------------------------------- sessions
 
 
-def test_session_store_ttl_eviction_and_csrf():
+def test_session_store_ttl_capacity_and_csrf():
     now = [1000.0]
     store = SessionStore(60, 2, clock=lambda: now[0])
     a = store.create("tok-a")
     now[0] += 1
     b = store.create("tok-b")
     now[0] += 1
-    c = store.create("tok-c")  # evicts oldest (a)
-    assert store.get(a.session_id) is None
-    assert store.get(b.session_id) is b and store.get(c.session_id) is c
-    assert store.csrf_ok(b, b.csrf) and not store.csrf_ok(b, c.csrf) and not store.csrf_ok(b, None)
+    with pytest.raises(SessionCapacityError):
+        store.create("tok-c")
+    assert store.get(a.session_id) is a and store.get(b.session_id) is b
+    assert store.csrf_ok(b, b.csrf) and not store.csrf_ok(b, a.csrf) and not store.csrf_ok(b, None)
+    assert not store.csrf_ok(b, "\u00e9" + b.csrf[1:])
+    assert not store.csrf_ok(b, b.csrf + "x")
     now[0] += 61
     assert store.get(b.session_id) is None and len(store) == 0
+    assert store.create("tok-c")
     for bad in ("", "a b", "x" * 5000, "tab\there"):
         with pytest.raises(ValueError):
             store.create(bad)
@@ -343,3 +353,23 @@ def test_session_remembers_bounded_runs():
         s.remember_run(f"run-{i}")
     s.remember_run("run-59")
     assert len(s.run_ids) == 50 and s.run_ids[0] == "run-59"
+
+
+def test_session_idle_expiry_and_absolute_lifetime():
+    now = [1000.0]
+    store = SessionStore(180, 2, clock=lambda: now[0], idle_ttl_seconds=60)
+    session = store.create("tok")
+    now[0] += 50
+    assert store.get(session.session_id) is session
+    now[0] += 50
+    assert store.get(session.session_id) is session
+    now[0] = 1180
+    assert store.get(session.session_id) is None  # absolute lifetime is never extended
+
+
+def test_session_idle_timeout_expires_inactive_session():
+    now = [1000.0]
+    store = SessionStore(180, 2, clock=lambda: now[0], idle_ttl_seconds=60)
+    session = store.create("tok")
+    now[0] += 61
+    assert store.get(session.session_id) is None

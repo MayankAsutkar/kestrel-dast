@@ -67,6 +67,9 @@ V1 lacks persistent run listing, evidence-body retrieval through Product and a d
 
 Implementation workstreams: **Prem** — Controller/integration; **Mayank** — Discovery/deployment; **Yasharth** — Verification/evidence engineering; **Ojayit** — Warden; **Tanishka** — Product. These roles are not release sign-offs.
 
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance and
+[SECURITY.md](SECURITY.md) for vulnerability reporting.
+
 | Path | Purpose |
 |---|---|
 | `components/{controller,discovery,verification,warden,product}/` | Five services, tests and owner documentation |
