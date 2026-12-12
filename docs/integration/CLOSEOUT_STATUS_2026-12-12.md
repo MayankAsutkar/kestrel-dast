@@ -1,5 +1,8 @@
 # KESTREL closeout status — 2026-12-12
 
+> **Historical snapshot:** The status below reflects the pre-publication check
+> and is superseded by the publication reconciliation at the end of this file.
+
 This record reconciles the local final candidate with the GitHub state observed
 before the local GitHub CLI credential was revoked. It does not grant release
 approval or enable integrated execution.
@@ -83,3 +86,76 @@ Google OIDC remains design-only and configuration-required; no OAuth backend,
 identity mapping or genuine Google login is implemented. Integrated active
 DAST remains safety-blocked. No merge, release, or production-readiness claim
 is made by this record.
+
+## Publication reconciliation (2026-12-12)
+
+### Verified GitHub state
+
+| Item | Current state |
+|---|---|
+| Default branch | `feature/controller` at `698a74ae7b435ec2c2cd8a0f5b4c4f3c79b37105` |
+| PR #22 | Open draft, head `3d7318a889b5bf6c6658cc83c84989773d8d00d2`; five checks passed on that SHA; no review submitted. Its security changes are included in the combined candidate. |
+| PR #23 | Closed as superseded by PR #25. Its branch and history remain intact. |
+| PR #24 | Merged; the redesign baseline is already on the default branch. |
+| PR #25 | Open draft: https://github.com/MayankAsutkar/kestrel-dast/pull/25, base `feature/controller`, head `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`. Review requests sent to MayankAsutkar, Yasharthpoddar and ojayit2006. |
+| Local rollback reference | `closeout/candidate-c6633-backup` points to `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`. |
+
+The combined candidate was pushed without force to `closeout/final-candidate`.
+The old Git credential was logged out/revoked before this publication; the
+restored GitHub session was validated as `Prem7105` without displaying its
+credential. A publication scan found no private-key or token-shaped values in
+the changed source/docs; only `.env.example` templates are tracked.
+`git diff --check` passed. The original dirty workspace was not modified.
+
+Yasharth's follow-up E01–E07 commits (`58817c5`, `8eb0206`, `b4da314`) and the
+E08–E11 benchmark integrity commit (`9bce055`) are ancestors of both the current
+default branch and this candidate. No newer Yasharth-owned remote branch head
+was found, so these corrections are retained without duplicate cherry-picks.
+
+### CI and runtime evidence
+
+PR #25 has **no hosted checks**. Automatic checks did not appear, and a manual
+workflow dispatch was rejected because GitHub Actions is disabled for the
+authenticated user. The five successful PR #22 checks apply to `3d7318a`, not
+the combined candidate SHA. No result is attributed to `c6633b2`. A repository
+administrator must enable the workflow or run checks on the exact PR #25 head.
+
+Local tests and browser evidence listed above remain available for this code.
+The Docker daemon remains unavailable on this host; only Compose configuration
+validation passed. Mayank must perform runtime acceptance on exact candidate
+SHA `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`:
+
+1. Build and run the combined `compose.yaml` plus `compose.candidate.yaml` stack
+   in the approved isolated environment; capture exact source SHA, image
+   digests, canonical combined Compose configuration hash and sanitized runtime
+   health/rejection evidence.
+2. Verify deny-all behavior, rejected sessions, HTTPS/Nginx paths and actual
+   CandidateEvidence/unavailable projection on desktop and mobile.
+3. Do not enroll a live target, enable integrated DAST, or bypass D01–D07,
+   Warden, network containment or human-approval gates.
+4. Attach runtime/provenance evidence to the review and record the owner
+   decision. Configuration validation alone is not runtime acceptance.
+
+### Issue register and remaining owners
+
+Issues #5–#8 are now **OPEN** because their recorded owner comments said to
+keep them open and acceptance evidence remains outstanding. Each has a
+reconciliation comment mentioning its owner. Close issues only after evidence
+is attached and accepted.
+
+| Issue | Owner | Remaining closure evidence |
+|---|---|---|
+| [#5 Discovery](https://github.com/MayankAsutkar/kestrel-dast/issues/5) | Mayank | Approved target/observation enrollment, deployment provenance, D01/D05/D07 owner decisions, independent observation-source/containment acceptance, and authorized synthetic slice (F06/F07). |
+| [#6 Verification](https://github.com/MayankAsutkar/kestrel-dast/issues/6) | Yasharth | Independent acquisition-contract review and D01/D02/D03/D05 ratification; genuine authorized lab acquisition (F07); blind `evaluator_private` run (F08). E01–E07 code corrections are integrated. |
+| [#7 Warden](https://github.com/MayankAsutkar/kestrel-dast/issues/7) | Ojayit | Operational key custody/rotation, approved lab overlay, independent egress/containment evidence (F06), and combined Docker runtime/provenance. |
+| [#8 Product](https://github.com/MayankAsutkar/kestrel-dast/issues/8) | Tanishka | D06 owner approval and actual combined Docker/Nginx HTTPS desktop/mobile checks for CandidateEvidence, unavailable states and rejected sessions (F05/F09); verify the referenced WSL runtime JSON if available. |
+
+### Current disposition
+
+The public landing page, synthetic demo and fixture console remain available at
+`http://127.0.0.1:8306/landing.html`, `http://127.0.0.1:8306/demo.html` and
+`http://127.0.0.1:8306/`; each returned HTTP 200. The demo is synthetic and
+read-only. PR #25 is not merge-ready until independent review, exact-SHA hosted
+CI, Docker runtime/provenance and required independent safety/evaluator
+acceptance artifacts are recorded. Integrated DAST remains safety-blocked;
+Google OAuth remains design-only.
