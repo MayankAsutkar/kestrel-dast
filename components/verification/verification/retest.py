@@ -11,6 +11,15 @@ class RetestConflict(ValueError):
     """The submitted record does not match its durable predecessor or issued retest."""
 
 
+class RetestScopeDenied(PermissionError):
+    """The credential does not cover both runs in this retest."""
+
+
+def require_run(allowed_runs, run_id):
+    if allowed_runs is not None and run_id not in allowed_runs:
+        raise RetestScopeDenied()
+
+
 def install_schema(db):
     db.executescript("""
         CREATE TABLE IF NOT EXISTS retest_plans (
@@ -45,12 +54,13 @@ def _same_property(old, current):
     )
 
 
-def plan_retest(repo, db, payload):
+def plan_retest(repo, db, payload, *, allowed_runs=None):
     finding = payload.finding
     head = _original(db, finding)
     old = repo.binding(db, head.plan_id)
     if old is None or triage.fingerprint(old) != finding.finding_id:
         raise RetestConflict("Original reviewed binding is unavailable.")
+    require_run(allowed_runs, old.run_id)
     graph = payload.graph_snapshot
     if graph.target_ref != finding.target_ref:
         return unsupported("retest_scope_mismatch")[0]
@@ -76,6 +86,7 @@ def plan_retest(repo, db, payload):
             0
         ]
     review = reviews[0]
+    require_run(allowed_runs, review.run_id)
     if (
         review.retest_finding_id != finding.finding_id
         or review.run_id == old.run_id
@@ -115,7 +126,7 @@ def plan_retest(repo, db, payload):
     return result
 
 
-def finish_retest(repo, db, payload, *, evidence_loader=None):
+def finish_retest(repo, db, payload, *, evidence_loader=None, allowed_runs=None):
     plan_id, original = payload.test_plan.plan_id, payload.finding
     issued = db.execute(
         "SELECT original_plan_id, original_finding FROM retest_plans WHERE plan_id=?",
@@ -132,6 +143,13 @@ def finish_retest(repo, db, payload, *, evidence_loader=None):
         raise RetestConflict(
             "The submitted plan and revision must match the issued retest."
         )
+
+    if allowed_runs is not None:
+        original_binding = repo.binding(db, issued[0])
+        if original_binding is None:
+            raise RetestConflict("Original reviewed binding is unavailable.")
+        require_run(allowed_runs, original_binding.run_id)
+        require_run(allowed_runs, binding.run_id)
 
     request_digest = digest(payload.model_dump())
     completed = db.execute(
