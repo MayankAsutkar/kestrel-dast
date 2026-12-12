@@ -97,7 +97,7 @@ is made by this record.
 | PR #22 | Open draft, head `3d7318a889b5bf6c6658cc83c84989773d8d00d2`; five checks passed on that SHA; no review submitted. Its security changes are included in the combined candidate. |
 | PR #23 | Closed as superseded by PR #25. Its branch and history remain intact. |
 | PR #24 | Merged; the redesign baseline is already on the default branch. |
-| PR #25 | Open draft: https://github.com/MayankAsutkar/kestrel-dast/pull/25, base `feature/controller`, head `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`. Review requests sent to MayankAsutkar, Yasharthpoddar and ojayit2006. |
+| PR #25 | Open draft: https://github.com/MayankAsutkar/kestrel-dast/pull/25, base `feature/controller`; its current head SHA is the publication source of truth. Review requests sent to MayankAsutkar, Yasharthpoddar and ojayit2006. |
 | Local rollback reference | `closeout/candidate-c6633-backup` points to `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`. |
 
 The combined candidate was pushed without force to `closeout/final-candidate`.
@@ -117,13 +117,15 @@ was found, so these corrections are retained without duplicate cherry-picks.
 PR #25 has **no hosted checks**. Automatic checks did not appear, and a manual
 workflow dispatch was rejected because GitHub Actions is disabled for the
 authenticated user. The five successful PR #22 checks apply to `3d7318a`, not
-the combined candidate SHA. No result is attributed to `c6633b2`. A repository
+the combined candidate SHA. No result is attributed to the combined candidate.
+A repository
 administrator must enable the workflow or run checks on the exact PR #25 head.
 
 Local tests and browser evidence listed above remain available for this code.
-The Docker daemon remains unavailable on this host; only Compose configuration
-validation passed. Mayank must perform runtime acceptance on exact candidate
-SHA `c6633b2b9204cae7d56397e5e2235d4d1a9ef695`:
+The only change after the code/test evidence snapshot was a documentation-only
+closeout update. The Docker daemon remains unavailable on this host; only
+Compose configuration validation passed. Mayank must pin the current PR #25
+head SHA at execution time and perform runtime acceptance on that exact SHA:
 
 1. Build and run the combined `compose.yaml` plus `compose.candidate.yaml` stack
    in the approved isolated environment; capture exact source SHA, image
