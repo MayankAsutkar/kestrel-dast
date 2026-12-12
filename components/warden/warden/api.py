@@ -57,7 +57,9 @@ def _json(status: int, body: dict[str, Any]) -> JSONResponse:
 
 def create_app(settings: Settings | None = None, candidate_backend=None) -> FastAPI:
     svc = WardenService(settings or Settings.from_env())
-    app = FastAPI(title="Kestrel Warden", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(
+        title="Kestrel Warden", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None
+    )
     app.state.svc = svc
 
     def rid(request: Request) -> str:
@@ -73,13 +75,18 @@ def create_app(settings: Settings | None = None, candidate_backend=None) -> Fast
         (duplicate keys / NaN rejected). Runs before authentication so even rejections echo the
         caller's request_id; nothing from the body is acted on until the caller is authenticated."""
         cl = request.headers.get("content-length")
-        if cl is not None and (not cl.isdigit() or int(cl) > MAX_BODY):
+        if cl is not None and (
+            not cl.isascii()
+            or not cl.isdecimal()
+            or len(cl.lstrip("0")) > len(str(MAX_BODY))
+            or int(cl.lstrip("0") or "0") > MAX_BODY
+        ):
             raise ApiError(413, "REQUEST_TOO_LARGE", "request body too large")
         buf = bytearray()
         async for chunk in request.stream():
-            buf.extend(chunk)
-            if len(buf) > MAX_BODY:
+            if len(buf) + len(chunk) > MAX_BODY:
                 raise ApiError(413, "REQUEST_TOO_LARGE", "request body too large")
+            buf.extend(chunk)
         request.state.env = None
         try:
             env = json.loads(bytes(buf), object_pairs_hook=_unique, parse_constant=_no_constant)

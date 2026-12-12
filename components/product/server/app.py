@@ -50,7 +50,7 @@ from server.schemas import (
     TargetRegistered,
     UsageRecord,
 )
-from server.sessions import Session, SessionStore
+from server.sessions import Session, SessionCapacityError, SessionStore
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 COOKIE = "kestrel_session"
@@ -108,7 +108,11 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
-    sessions = SessionStore(settings.session_ttl_seconds, settings.max_sessions)
+    sessions = SessionStore(
+        settings.session_ttl_seconds,
+        settings.max_sessions,
+        idle_ttl_seconds=settings.session_idle_ttl_seconds,
+    )
     health_cache: dict = {"at": 0.0, "value": None}
 
     @asynccontextmanager
@@ -219,10 +223,16 @@ def create_app(
             raise ProductError(400, "invalid_request", "Idempotency-Key header required")
         return session, key
 
+    async def limited_body(request: Request) -> bytes:
+        chunks = bytearray()
+        async for chunk in request.stream():
+            if len(chunks) + len(chunk) > MAX_BODY:
+                raise ProductError(413, "invalid_request", "Request too large")
+            chunks.extend(chunk)
+        return bytes(chunks)
+
     async def body(request: Request, model: type[BaseModel]) -> dict:
-        raw = await request.body()
-        if len(raw) > MAX_BODY:
-            raise ProductError(413, "invalid_request", "Request too large")
+        raw = await limited_body(request)
         try:
             parsed = _json_strict(raw)
             data = parsed["data"] if isinstance(parsed, dict) and "data" in parsed else parsed
@@ -248,11 +258,17 @@ def create_app(
             response = error(request, 405, "invalid_request", "Method not allowed")
         elif request.method in {"POST", "DELETE"} and not _same_origin(request):
             response = error(request, 403, "denied", "Cross-origin request refused")
-        elif int(request.headers.get("content-length") or 0) > MAX_BODY:
-            response = error(request, 413, "invalid_request", "Request too large")
         else:
             try:
-                response = await call_next(request)
+                length = request.headers.get("content-length")
+                if length is not None and (not length.isascii() or not length.isdecimal()):
+                    response = error(request, 400, "invalid_request", "Invalid Content-Length")
+                elif length is not None and (
+                    len(length.lstrip("0")) > len(str(MAX_BODY)) or int(length.lstrip("0") or "0") > MAX_BODY
+                ):
+                    response = error(request, 413, "invalid_request", "Request too large")
+                else:
+                    response = await call_next(request)
             except Exception:  # noqa: BLE001 - never leak stack traces
                 response = error(request, 500, "failed", "Unexpected product error")
         response.headers["Content-Security-Policy"] = CSP
@@ -357,13 +373,31 @@ def create_app(
 
     @app.post("/api/session")
     async def login(request: Request):
-        raw = await request.body()
+        raw = await limited_body(request)
         try:
             parsed = _json_strict(raw)
             token = parsed["token"] if isinstance(parsed, dict) else None
-            if not isinstance(token, str) or set(parsed) != {"token"}:
+            if (
+                not isinstance(token, str)
+                or not token
+                or len(token) > 4096
+                or not token.isascii()
+                or any(ord(char) <= 32 or ord(char) == 127 for char in token)
+                or set(parsed) != {"token"}
+            ):
                 raise ValueError
-            session = sessions.create(token)
+            # Verify the credential before reserving bounded session capacity.
+            # Controller remains the authorization authority for every action.
+            identity = await app.state.client.call("GET", "/v1/session", token=token)
+            if identity != {"authenticated": True}:
+                raise UpstreamError(502, "invalid_upstream", "Controller session response invalid")
+            session = sessions.rotate(request.cookies.get(COOKIE), token)
+        except UpstreamError as exc:
+            if exc.status in (401, 403):
+                raise ProductError(401, "unauthenticated", "Controller token was not accepted") from None
+            raise
+        except SessionCapacityError as exc:
+            raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
         except (ValueError, KeyError, TypeError) as exc:
             raise ProductError(400, "invalid_request", "Provide a controller token") from exc
         response = envelope(request, {"authenticated": True, "csrf": session.csrf, "run_ids": []})

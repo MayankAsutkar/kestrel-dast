@@ -143,3 +143,14 @@ async def test_body_size_is_bounded_while_streaming_not_after_buffering(env_vuln
             "/v1/execute", headers={**idem(), "Content-Length": "abc"}, content=b"{}"
         )
         assert junk.status_code in (400, 413)
+        enormous = await ctl.post(
+            "/v1/execute", headers={**idem(), "Content-Length": "9" * 5000}, content=b"{}"
+        )
+        assert enormous.status_code == 413
+
+
+@pytest.mark.anyio
+async def test_openapi_schema_is_not_exposed(env_vuln):
+    async with env_vuln.client(None) as anon:
+        for path in ("/openapi.json", "/docs", "/redoc"):
+            assert (await anon.get(path)).status_code == 404

@@ -10,3 +10,19 @@ benchmarks/evaluator_private
 benchmarks/synthetic_inputs
 benchmarks/results
 node_modules
+
+# Never send private runtime material in a build context.
+.env.*
+!.env.example
+**/.env
+**/.env.*
+**/.state
+**/.audit-tmp
+**/.integration-local
+**/*.db
+**/*.sqlite*
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.log

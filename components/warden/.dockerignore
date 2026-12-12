@@ -1,0 +1,27 @@
+# Private local state, credentials, and development artifacts.
+.git
+.venv
+**/.venv
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+**/.state
+**/.audit-tmp
+**/.integration-local
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/node_modules
+**/*.pyc
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-wal
+**/*.sqlite-shm
+**/*.key
+**/*.pem
+**/*.p12
+**/*.pfx
+**/*.log

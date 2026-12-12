@@ -426,6 +426,19 @@ def create_app(config: dict | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/v1/session")
+    async def validate_session(
+        request: Request, principal: dict = Depends(authenticate)
+    ):
+        """Validate an operator credential without creating or mutating state.
+
+        Product uses this before allocating its own browser session. Deliberately
+        return no roles, scopes, or identity data; Controller remains the
+        authorization authority for every subsequent operation.
+        """
+        del principal
+        return success(request, {"authenticated": True})
+
     @app.post("/v1/targets")
     async def register_target(
         request: Request,

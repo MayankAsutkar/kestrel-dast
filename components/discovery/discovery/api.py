@@ -1,3 +1,4 @@
+import hmac
 import json
 import os
 import sqlite3
@@ -92,6 +93,7 @@ def load_fixtures(path):
 def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backend=None):
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
+    service_token = os.getenv("KESTREL_SERVICE_TOKEN", "")
     ready = mode == "standalone" and os.getenv("KESTREL_CONTRACT_VERSION", VERSION) == VERSION
     corpora = load_fixtures(fixture_dir) if ready else {}
     ready = ready and bool(corpora)
@@ -114,6 +116,29 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
     async def boundary(request, call_next):
         request.state.request_id = str(uuid4())
         try:
+            # Contract V1 peer routes use the dedicated Discovery credential
+            # provisioned to Controller. Candidate routes retain their own
+            # scoped authorization mechanism.
+            peer_route = (
+                request.url.path in {"/v1/discover", "/v1/impact"}
+                or request.url.path.startswith("/v1/snapshots/")
+            )
+            if peer_route:
+                if mode == "integrated" and not service_token:
+                    raise Problem(
+                        503,
+                        "dependency_unavailable",
+                        "Discovery authorization is not configured",
+                    )
+                if service_token:
+                    expected = f"Bearer {service_token}".encode("utf-8")
+                    presented = request.headers.get("authorization", "").encode(
+                        "utf-8"
+                    )
+                    if not hmac.compare_digest(presented, expected):
+                        raise Problem(
+                            401, "unauthenticated", "Service authentication required"
+                        )
             return await call_next(request)
         except Problem as exc:
             return respond(request, status=exc.status, error={

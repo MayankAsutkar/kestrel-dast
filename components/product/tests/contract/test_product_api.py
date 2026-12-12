@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from tests.conftest import OPERATOR, TARGET, VIEWER, Harness
+from tests.conftest import DEPLOYER, OPERATOR, TARGET, VIEWER, Harness
 
 RUN_GETS = [
     "/api/v1/runs/{run}",
@@ -84,9 +84,68 @@ def test_login_cookie_flags_and_token_never_returned(harness):
     assert OPERATOR not in info.text
 
 
+def test_invalid_token_is_rejected_before_session_allocation(harness):
+    response = harness.client.post("/api/session", json={"token": "not-a-controller-token"})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthenticated"
+    assert harness.client.cookies.get("kestrel_session") is None
+    assert len(harness.app.state.sessions) == 0
+
+
+def test_successful_reauthentication_rotates_session_and_csrf(harness):
+    first = harness.login()
+    old_id = harness.client.cookies.get("kestrel_session")
+    old_csrf = first.json()["data"]["csrf"]
+    second = harness.client.post("/api/session", json={"token": OPERATOR})
+    assert second.status_code == 200
+    assert harness.client.cookies.get("kestrel_session") != old_id
+    assert second.json()["data"]["csrf"] != old_csrf
+    assert len(harness.app.state.sessions) == 1
+    assert harness.app.state.sessions.get(old_id) is None
+
+
 def test_login_rejects_bad_payloads(harness):
     for body in ({"token": ""}, {"token": "a b"}, {"token": 5}, {"token": "x", "extra": 1}, []):
         assert harness.client.post("/api/session", json=body).status_code == 400
+
+
+def test_new_login_at_capacity_does_not_evict_existing_session(make_harness):
+    h = make_harness(env={"KESTREL_MAX_SESSIONS": "1"})
+    h.login()
+    original_cookie = h.client.cookies.get("kestrel_session")
+    h.client.cookies.clear()
+    rejected = h.client.post("/api/session", json={"token": DEPLOYER})
+    assert rejected.status_code == 503
+    assert rejected.json()["error"]["code"] == "session_capacity"
+    h.client.cookies.set("kestrel_session", original_cookie)
+    assert h.client.cookies.get("kestrel_session") == original_cookie
+    assert h.client.get("/api/session").json()["data"]["authenticated"] is True
+
+
+def test_login_rejects_oversized_stream_without_content_length(harness):
+    def chunks():
+        yield b'{"token":"'
+        yield b"x" * (64 * 1024)
+        yield b'"}'
+
+    response = harness.client.post("/api/session", content=chunks())
+    assert response.status_code == 413
+
+
+def test_invalid_content_length_is_rejected(harness):
+    response = harness.client.post("/api/session", content=b"{}", headers={"content-length": "invalid"})
+    assert response.status_code == 400
+
+
+def test_oversized_mutation_stream_is_rejected(harness):
+    harness.login()
+    response = harness.client.post(
+        "/api/v1/targets",
+        content=iter([b"x" * (64 * 1024), b"x"]),
+        headers={"X-Kestrel-CSRF": harness.csrf, "Idempotency-Key": "large-body-0001"},
+    )
+    assert response.status_code == 413
+    assert harness.state.mutations == 0
 
 
 def test_mutation_requires_csrf_and_idempotency(harness):
@@ -117,9 +176,8 @@ def test_logout_requires_csrf_and_clears_session(harness):
     assert harness.client.get("/api/v1/runs/x").status_code == 401
 
 
-def test_upstream_401_destroys_session(harness):
-    harness.client.post("/api/session", json={"token": "not-a-real-token"})
-    res = harness.client.get("/api/v1/runs/fx-run-0001")
+def test_invalid_token_never_creates_a_session(harness):
+    res = harness.client.post("/api/session", json={"token": "not-a-real-token"})
     assert res.status_code == 401
     assert harness.client.get("/api/session").json()["data"]["authenticated"] is False
 
@@ -256,9 +314,10 @@ def test_scenario_malformed_rejected(make_harness):
 
 def test_scenario_stale_version_rejected(make_harness):
     h = make_harness(scenario="stale_version")
-    h.login()
-    res = h.client.get("/api/v1/runs/fx-run-0001")
-    assert res.status_code == 503  # health also stale -> controller not compatible
+    res = h.client.post("/api/session", json={"token": OPERATOR})
+    assert res.status_code == 502
+    assert h.client.get("/api/session").json()["data"]["authenticated"] is False
+    assert len(h.app.state.sessions) == 0
     meta = h.client.get("/api/meta").json()["data"]
     assert meta["controller"]["reachable"] is False
     assert meta["controller"]["reason"] == "version_mismatch"
@@ -559,6 +618,11 @@ def test_candidate_projection_projects_sanitized_verification_and_refuses_live_c
                         "capabilities": [],
                     },
                 },
+            )
+        if request.url.path == "/v1/session":
+            return httpx.Response(
+                200,
+                json={"schema_version": "1.0", "request_id": "s", "data": {"authenticated": True}},
             )
         if request.url.path == "/v1/candidate/runs/run-cand-1":
             return httpx.Response(
