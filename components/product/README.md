@@ -27,8 +27,8 @@ The fonts in `ui/fonts/` and the bundled Three.js scene in
 `ui/js/three-bird.bundle.js` are served locally under the existing
 self-only CSP. License texts are included next to the assets. Run
 `npm run build:visuals` after changing the 3D source. The desktop hero and
-Warden scenes load when visible and stop rendering while offscreen. Warden
-demo states are illustrative and cannot trigger an operation.
+Warden and lifecycle scenes load when visible and stop rendering while
+offscreen. Warden demo states are illustrative and cannot trigger an operation.
 The public knowledge graph can switch between a keyboard-accessible 2D view
 and a synthetic 3D view; the authenticated graph uses real inventory records.
 

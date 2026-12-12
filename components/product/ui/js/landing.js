@@ -80,6 +80,7 @@ $$('[data-arch]').forEach(button => button.addEventListener('click', () => {
 
 $$('[data-stage]').forEach(button => button.addEventListener('click', () => {
   const index = Number(button.dataset.stage);
+  window.dispatchEvent(new CustomEvent('kestrel-stage', { detail: index }));
   $$('[data-stage]').forEach(node => node.classList.toggle('active', node === button));
   $('#stageDetail').replaceChildren(
     Object.assign(document.createElement('span'), { className: 'microLabel', textContent: `${String(index + 1).padStart(2, '0')} / ${stages[index][0]}` }),
@@ -88,6 +89,20 @@ $$('[data-stage]').forEach(button => button.addEventListener('click', () => {
     Object.assign(document.createElement('small'), { textContent: 'ILLUSTRATIVE WORKFLOW · NO ACTIVE EXECUTION' })
   );
 }));
+const orbital = $('.orbital');
+if (orbital && !matchMedia('(prefers-reduced-motion: reduce)').matches && matchMedia('(min-width: 701px)').matches) {
+  const lazyLoop = new IntersectionObserver(async entries => {
+    if (!entries[0].isIntersecting) return;
+    lazyLoop.disconnect();
+    try {
+      const { mountLifecycle } = await import('./three-bird.bundle.js');
+      mountLifecycle(orbital);
+    } catch {
+      // Eight accessible stage controls and the CSS orbit remain in place.
+    }
+  }, { rootMargin: '100px' });
+  lazyLoop.observe(orbital);
+}
 
 $$('[data-policy]').forEach(button => button.addEventListener('click', () => {
   const index = Number(button.dataset.policy);

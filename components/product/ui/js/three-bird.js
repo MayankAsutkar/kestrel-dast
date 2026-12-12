@@ -381,3 +381,96 @@ export function mountKnowledgeGraph(host, onSelect) {
     }
   };
 }
+
+export function mountLifecycle(host) {
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.4));
+  renderer.setSize(host.clientWidth, host.clientHeight, false);
+  renderer.domElement.className = 'orbitCanvas';
+  renderer.domElement.setAttribute('aria-hidden', 'true');
+  host.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, .1, 100);
+  camera.position.set(0, 0, 9);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+  const light = new THREE.PointLight(0xccff00, 34);
+  light.position.set(2, 4, 5);
+  scene.add(light);
+  const root = new THREE.Group();
+  scene.add(root);
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1c2419, metalness: .78, roughness: .3 });
+  const lime = new THREE.MeshStandardMaterial({ color: 0xccff00, emissive: 0x739800, emissiveIntensity: 1.1, metalness: .25, roughness: .32 });
+  const muted = new THREE.MeshStandardMaterial({ color: 0x77856c, metalness: .45, roughness: .45 });
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.55,.012,5,100), muted);
+  ring.rotation.x = .43;
+  root.add(ring);
+  const inner = new THREE.Mesh(new THREE.TorusGeometry(1.5,.015,5,80), muted);
+  inner.rotation.y = .35;
+  root.add(inner);
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.72,1), dark);
+  root.add(core);
+  const coreWire = new THREE.LineSegments(new THREE.EdgesGeometry(core.geometry), new THREE.LineBasicMaterial({ color: 0xccff00, transparent: true, opacity: .65 }));
+  core.add(coreWire);
+  const modules = Array.from({ length: 8 }, (_, index) => {
+    const angle = Math.PI/2 - index * Math.PI/4;
+    const geometry = index % 2 ? new THREE.OctahedronGeometry(.2) : new THREE.BoxGeometry(.32,.32,.2);
+    const mesh = new THREE.Mesh(geometry, index === 0 ? lime : muted);
+    mesh.position.set(Math.cos(angle) * 2.55, Math.sin(angle) * 2.55, .05);
+    mesh.userData.baseZ = .05;
+    root.add(mesh);
+    return mesh;
+  });
+  const lines = modules.map((module, index) => {
+    const next = modules[(index+1)%8];
+    const points = [module.position.clone(), next.position.clone()];
+    const edge = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), new THREE.LineBasicMaterial({ color: 0x89966d, transparent: true, opacity: .28 }));
+    root.add(edge);
+    return edge;
+  });
+  let active = true, visible = true, selected = 0, frame = 0;
+  const onStage = event => {
+    selected = event.detail;
+    modules.forEach((module,index) => { module.material = index === selected ? lime : muted; });
+    lines.forEach((line,index) => { line.material.color.setHex(index === selected || (index+1)%8 === selected ? 0xccff00 : 0x89966d); });
+  };
+  window.addEventListener('kestrel-stage', onStage);
+  const resize = () => {
+    const width = host.clientWidth, height = host.clientHeight;
+    if (!width || !height) return;
+    renderer.setSize(width,height,false);
+    camera.aspect = width/height;
+    camera.updateProjectionMatrix();
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(host);
+  const observer = new IntersectionObserver(entries => {
+    visible = entries[0].isIntersecting;
+    if (visible && !frame) frame = requestAnimationFrame(draw);
+  });
+  observer.observe(host);
+  function draw(now) {
+    frame = 0;
+    if (!active || !visible) return;
+    const t = now * .001;
+    root.rotation.y = Math.sin(t * .21) * .08;
+    ring.rotation.z = t * .025;
+    inner.rotation.z = -t * .035;
+    core.rotation.y = t * .16;
+    modules.forEach((module,index) => {
+      const target = index === selected ? .55 : .05;
+      module.position.z += (target - module.position.z) * .05;
+    });
+    renderer.render(scene,camera);
+    frame = requestAnimationFrame(draw);
+  }
+  resize();
+  frame = requestAnimationFrame(draw);
+  return () => {
+    active = false; cancelAnimationFrame(frame); resizeObserver.disconnect(); observer.disconnect();
+    window.removeEventListener('kestrel-stage', onStage);
+    modules.forEach(module => module.geometry.dispose());
+    lines.forEach(line => { line.geometry.dispose(); line.material.dispose(); });
+    ring.geometry.dispose(); inner.geometry.dispose(); core.geometry.dispose(); coreWire.geometry.dispose();
+    renderer.dispose(); renderer.domElement.remove();
+  };
+}

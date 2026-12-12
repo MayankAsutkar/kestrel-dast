@@ -13,6 +13,8 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await expect(page.locator('#archDetail')).toContainText('safety enforcement');
   await page.locator('[data-stage="4"]').click();
   await expect(page.locator('#stageDetail')).toContainText(/deterministic verification/i);
+  await expect(page.locator('.orbital .orbitCanvas')).toBeVisible();
+  await page.locator('.orbital').screenshot({ path: 'evidence/screenshots/landing-lifecycle-3d.png' });
   await page.locator('[data-preview="4"]').click();
   await expect(page.locator('#previewContent')).toContainText('Warden');
   await page.locator('[data-policy="5"]').click();
