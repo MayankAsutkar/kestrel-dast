@@ -213,7 +213,12 @@ function loginView(root) {
       h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
       state.authNotice ? alertBox('error', 'Sign-in not completed', state.authNotice) : null,
       state.meta?.google_auth_enabled === true
-        ? h('a', { href: '/auth/google', class: 'googleSignIn', 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google')
+        ? h('button', {
+          type: 'button',
+          class: 'googleSignIn',
+          'aria-describedby': 'googleAuthState',
+          on: { click: () => { window.location.assign('/auth/google'); } },
+        }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google')
         : h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
       h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
         ? 'Authorized identities only · Kestrel permissions remain server-controlled.'

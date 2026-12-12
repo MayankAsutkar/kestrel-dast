@@ -158,7 +158,11 @@ def _google_settings(env: dict, *, mode: str, port: int, bind_host: str, cookie_
         )
         local_http = (
             env.get("KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP") == "1"
-            and mode == "integrated"
+            # Explicitly isolated local authentication may use HTTP only when
+            # both Product and Controller are loopback-bound. Standalone mode
+            # is the synthetic fixture path; integrated mode remains HTTPS
+            # only for deployed environments.
+            and mode in {"integrated", "standalone"}
             and cookie_secure
             and _is_loopback(bind_host)
             and parts.scheme == "http"

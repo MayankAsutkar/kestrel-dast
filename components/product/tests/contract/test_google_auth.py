@@ -218,6 +218,28 @@ def test_oauth_disabled_by_default_and_invalid_configuration_fails_closed():
         load_settings(oauth_env(GOOGLE_OAUTH_ENABLED="perhaps"))
 
 
+def test_google_oauth_loopback_http_is_available_for_isolated_standalone_only():
+    env = oauth_env(
+        KESTREL_MODE="standalone",
+        KESTREL_CONTROLLER_URL="http://127.0.0.1:8310",
+        KESTREL_COOKIE_SECURE="1",
+    )
+    settings = load_settings(env)
+    assert settings.google_oauth_enabled is True
+    assert settings.mode == "standalone"
+    # The same local callback must fail closed without the explicit opt-in,
+    # on a non-loopback Product bind, or when its callback port differs.
+    with pytest.raises(ConfigError):
+        load_settings({**env, "KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP": "0"})
+    with pytest.raises(ConfigError):
+        load_settings({**env, "KESTREL_BIND_HOST": "0.0.0.0", "KESTREL_ALLOW_NON_LOOPBACK_BIND": "1"})
+    with pytest.raises(ConfigError):
+        load_settings({**env, "GOOGLE_REDIRECT_URI": "http://localhost:8316/auth/google/callback"})
+    # A standalone Product cannot point at a remote Controller.
+    with pytest.raises(ConfigError):
+        load_settings({**env, "KESTREL_CONTROLLER_URL": "https://controller.example.test"})
+
+
 def test_oauth_return_path_is_fixed_and_callback_error_consumes_transaction():
     app, provider = make_test_app()
     with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:
