@@ -13,8 +13,8 @@ export const state = {
 
 const NAV = [
   ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
-  ['Application intelligence', [['onboarding', 'Targets & runs'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
-  ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['candidate', 'Synthetic candidate']]],
+  ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
+  ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['replay', 'Mission replay'], ['candidate', 'Synthetic candidate']]],
   ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports']]],
 ];
 
@@ -176,9 +176,23 @@ function loginView(root) {
   h('label', { for: 'tokenInput' }, 'Controller bearer token',
     h('div', { class: 'hint' }, 'Sent once to this product server and kept only in its memory. It is never stored in this browser. The controller decides your roles and targets.')),
   h('div', { class: 'secretField' }, token, showToken), submit, status);
-  mount(root, h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'Kestrel · Mission Control'),
-    h('h1', {}, 'Sign in'),
-    h('p', { class: 'lead' }, 'Mission Control reads and acts only through the authenticated Controller API.'), form));
+  mount(root, h('section', { class: 'loginLayout' },
+    h('div', { class: 'loginStory' },
+      h('a', { class: 'loginBrand', href: '/landing.html' }, h('span', { class: 'loginBrandMark', 'aria-hidden': 'true' }, 'K'), h('span', {}, 'KESTREL', h('small', {}, 'AGENTIC SECURITY SYSTEM'))),
+      h('p', { class: 'eyebrow' }, 'CONTROLLED ACCESS'),
+      h('h1', {}, 'Security that never stands still.'),
+      h('p', { class: 'lead' }, 'Hovers over every deploy. Strikes only on proof.'),
+      h('div', { class: 'loginStoryLine' }, h('span', {}, 'IDENTITY'), h('span', { class: 'loginArrow', 'aria-hidden': 'true' }, '→'), h('span', {}, 'KESTREL ACCESS'), h('span', { class: 'loginArrow', 'aria-hidden': 'true' }, '→'), h('span', {}, 'AUTHORIZED WORKSPACE')),
+      h('p', { class: 'small muted' }, 'The Warden and Controller continue to enforce independent scope, approval and execution policy.')),
+    h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'SECURE WORKSPACE'),
+      h('h2', {}, 'Welcome to Kestrel.'),
+      h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
+      h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
+      h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, 'Configuration required · Google sign-in is not enabled for this deployment.'),
+      h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
+      form,
+      h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
+      h('div', { class: 'loginLinks' }, h('a', { href: '/demo.html' }, 'Explore read-only synthetic demo'), h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
 }
 
 export async function refreshMeta() {
@@ -215,7 +229,8 @@ export async function render() {
   renderRunPicker();
   renderAuth();
   const root = document.getElementById('content');
-  if (!state.session.authenticated) { loginView(root); return; }
+  if (!state.session.authenticated) { document.body.classList.add('authGate'); loginView(root); return; }
+  document.body.classList.remove('authGate');
   const page = PAGES[state.route.page];
   mount(root, h('p', { class: 'spinner' }, 'Loading…'));
   try {
