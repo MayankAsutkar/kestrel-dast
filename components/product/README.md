@@ -26,8 +26,9 @@ endpoint or authentication path was added.
 The fonts in `ui/fonts/` and the bundled Three.js scene in
 `ui/js/three-bird.bundle.js` are served locally under the existing
 self-only CSP. License texts are included next to the assets. Run
-`npm run build:visuals` after changing the 3D source. The desktop scene is
-loaded only when its hero enters view and stops rendering while offscreen.
+`npm run build:visuals` after changing the 3D source. The desktop hero and
+Warden scenes load when visible and stop rendering while offscreen. Warden
+demo states are illustrative and cannot trigger an operation.
 
 It **displays and requests**. The Controller (and Warden behind it) decides
 verdicts, scope, approvals, budgets and halts. The product never calls a

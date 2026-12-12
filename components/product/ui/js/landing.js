@@ -92,11 +92,48 @@ $$('[data-stage]').forEach(button => button.addEventListener('click', () => {
 $$('[data-policy]').forEach(button => button.addEventListener('click', () => {
   const index = Number(button.dataset.policy);
   $$('[data-policy]').forEach(node => node.classList.toggle('active', node === button));
+  window.dispatchEvent(new CustomEvent('warden-policy', { detail: index }));
   $('#policyDetail').replaceChildren(
     Object.assign(document.createElement('span'), { textContent: 'ILLUSTRATIVE POLICY VIEW' }),
     Object.assign(document.createElement('p'), { textContent: policies[index] })
   );
 }));
+
+const wardenCore = $('.wardenCore');
+if (wardenCore) {
+  const states = document.createElement('div');
+  states.className = 'wardenDemoStates';
+  const label = document.createElement('span');
+  label.textContent = 'ILLUSTRATIVE POLICY STATES';
+  states.append(label);
+  [['authorized', 'Authorized'], ['awaiting', 'Awaiting approval'], ['blocked', 'Blocked']].forEach(([value, title], index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = title;
+    button.dataset.state = value;
+    button.setAttribute('aria-pressed', String(index === 0));
+    button.addEventListener('click', () => {
+      states.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+      window.dispatchEvent(new CustomEvent('warden-demo-state', { detail: value }));
+      $('#policyDetail').querySelector('span').textContent = `ILLUSTRATIVE POLICY VIEW · ${title.toUpperCase()}`;
+    });
+    states.append(button);
+  });
+  $('.safetyControls').after(states);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches && matchMedia('(min-width: 701px)').matches) {
+    const lazyWarden = new IntersectionObserver(async entries => {
+      if (!entries[0].isIntersecting) return;
+      lazyWarden.disconnect();
+      try {
+        const { mountWarden } = await import('./three-bird.bundle.js');
+        mountWarden(wardenCore);
+      } catch {
+        // The labelled gateway diagram remains usable without WebGL.
+      }
+    }, { rootMargin: '100px' });
+    lazyWarden.observe(wardenCore);
+  }
+}
 
 $$('[data-preview]').forEach(button => button.addEventListener('click', () => {
   const index = Number(button.dataset.preview);

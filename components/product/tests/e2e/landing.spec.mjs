@@ -17,6 +17,10 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await expect(page.locator('#previewContent')).toContainText('Warden');
   await page.locator('[data-policy="5"]').click();
   await expect(page.locator('#policyDetail')).toContainText('emergency halt');
+  await expect(page.locator('.wardenCore.webglReady canvas')).toBeVisible();
+  await page.locator('.wardenDemoStates [data-state="blocked"]').click();
+  await expect(page.locator('#policyDetail')).toContainText('BLOCKED');
+  await page.locator('.safetyRoute').screenshot({ path: 'evidence/screenshots/landing-warden-3d.png' });
   await page.locator('#apiFilter').selectOption('shadow');
   await expect(page.locator('#apiRows tr:visible')).toHaveCount(1);
   await page.locator('#graphZoomIn').click();

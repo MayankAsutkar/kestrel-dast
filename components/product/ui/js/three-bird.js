@@ -131,3 +131,105 @@ export function mountBird(host) {
     renderer.domElement.remove();
   };
 }
+
+export function mountWarden(host) {
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setSize(host.clientWidth, host.clientHeight);
+  renderer.domElement.className = 'wardenCanvas';
+  renderer.domElement.setAttribute('aria-hidden', 'true');
+  host.append(renderer.domElement);
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(38, 1, .1, 100);
+  camera.position.set(0, 0, 7);
+  scene.add(new THREE.AmbientLight(0xdde8c9, 2));
+  const light = new THREE.PointLight(0xccff00, 42);
+  light.position.set(2, 3, 4);
+  scene.add(light);
+  const group = new THREE.Group();
+  scene.add(group);
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1a221c, metalness: .82, roughness: .25, side: THREE.DoubleSide });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x93c49b, metalness: .15, roughness: .08, transparent: true, opacity: .3, depthWrite: false, side: THREE.DoubleSide });
+  const glow = new THREE.MeshStandardMaterial({ color: 0xccff00, emissive: 0x729600, emissiveIntensity: 1.2, metalness: .25, roughness: .3 });
+  const amber = new THREE.MeshStandardMaterial({ color: 0xeab308, emissive: 0x755600, emissiveIntensity: 1.1 });
+  const blocked = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7b1515, emissiveIntensity: 1.1 });
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.7, 1), metal);
+  group.add(core);
+  const shield = new THREE.Mesh(new THREE.IcosahedronGeometry(.96, 1), glass);
+  group.add(shield);
+  const rings = [
+    new THREE.Mesh(new THREE.TorusGeometry(1.22, .018, 6, 64), glow),
+    new THREE.Mesh(new THREE.TorusGeometry(1.46, .013, 6, 64), glow),
+    new THREE.Mesh(new THREE.TorusGeometry(1.73, .01, 6, 64), glow),
+  ];
+  rings[1].rotation.x = .85;
+  rings[2].rotation.y = .9;
+  rings.forEach(ring => group.add(ring));
+  const axis = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 2.2, 8), glow);
+  axis.rotation.z = Math.PI / 2;
+  group.add(axis);
+  const nodes = Array.from({ length: 7 }, (_, index) => {
+    const angle = index * Math.PI * 2 / 7;
+    const node = new THREE.Mesh(new THREE.OctahedronGeometry(.075), glow);
+    node.position.set(Math.cos(angle) * 1.73, Math.sin(angle) * 1.73, 0);
+    group.add(node);
+    return node;
+  });
+  let active = true, visible = true, frame = 0, selected = 0;
+  let state = 'authorized', rotationTarget = 0;
+  const resize = () => {
+    const width = host.clientWidth, height = host.clientHeight;
+    if (!width || !height) return;
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+  };
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(host);
+  const observer = new IntersectionObserver(entries => {
+    visible = entries[0].isIntersecting;
+    if (visible && !frame) frame = requestAnimationFrame(draw);
+  });
+  observer.observe(host);
+  const onPolicy = event => {
+    selected = event.detail;
+    rotationTarget = (selected - 3) * .09;
+    nodes.forEach((node, index) => { node.scale.setScalar(index === selected ? 1.8 : 1); });
+  };
+  const onState = event => {
+    state = event.detail;
+    const material = state === 'blocked' ? blocked : state === 'awaiting' ? amber : glow;
+    rings.forEach(ring => { ring.material = material; });
+    axis.material = material;
+  };
+  window.addEventListener('warden-policy', onPolicy);
+  window.addEventListener('warden-demo-state', onState);
+  function draw(now) {
+    frame = 0;
+    if (!active || !visible) return;
+    const t = now * .001;
+    group.rotation.y += (rotationTarget - group.rotation.y) * .05;
+    group.rotation.x = Math.sin(t * .4) * .07;
+    rings[0].rotation.z = t * .12;
+    rings[1].rotation.y = t * -.1;
+    rings[2].rotation.x = t * .09;
+    core.rotation.y = t * .1;
+    axis.scale.x = state === 'blocked' ? .35 : state === 'awaiting' ? .7 : 1;
+    renderer.render(scene, camera);
+    frame = requestAnimationFrame(draw);
+  }
+  resize();
+  frame = requestAnimationFrame(draw);
+  host.classList.add('webglReady');
+  return () => {
+    active = false;
+    cancelAnimationFrame(frame);
+    resizeObserver.disconnect();
+    observer.disconnect();
+    window.removeEventListener('warden-policy', onPolicy);
+    window.removeEventListener('warden-demo-state', onState);
+    renderer.dispose();
+    renderer.domElement.remove();
+  };
+}
