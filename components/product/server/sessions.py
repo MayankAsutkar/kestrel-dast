@@ -88,7 +88,9 @@ class SessionStore:
 
     @staticmethod
     def csrf_ok(session: Session, presented: str | None) -> bool:
-        return bool(presented) and hmac.compare_digest(session.csrf, presented)
+        if presented is None or len(presented) != len(session.csrf) or not presented.isascii():
+            return False
+        return hmac.compare_digest(session.csrf, presented)
 
     def __len__(self) -> int:
         with self._lock:
