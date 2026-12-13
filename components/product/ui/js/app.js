@@ -12,6 +12,20 @@ export const state = {
   token: 0, // increments on every navigation; stale async work checks it
 };
 
+const AUTH_ERROR_MESSAGES = {
+  google_unavailable: 'Google sign-in is not configured for this deployment. Use an authorized scoped token or read-only demo.',
+  access_denied: 'This Google identity is not enrolled for Kestrel access. Contact your Kestrel administrator.',
+  sign_in_cancelled: 'Google sign-in was cancelled.',
+  temporarily_unavailable: 'Sign-in is temporarily unavailable. Please wait and try again.',
+  provider_unavailable: 'Google authentication could not be reached. No Kestrel session was created.',
+  authentication_failed: 'Google sign-in could not be completed. Please start a new sign-in attempt.',
+};
+const authError = new URLSearchParams(location.search).get('auth_error');
+if (authError && Object.hasOwn(AUTH_ERROR_MESSAGES, authError)) {
+  state.authNotice = AUTH_ERROR_MESSAGES[authError];
+  history.replaceState(null, '', `${location.pathname}${location.hash}`);
+}
+
 const NAV = [
   ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
   ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
@@ -130,14 +144,22 @@ function renderAuth() {
     mount(box, h('span', { class: 'small muted' }, 'Not signed in'));
     return;
   }
-  mount(box, h('span', { class: 'small muted' }, 'Signed in (token held server-side)'),
+  const identity = state.session.identity;
+  const display = identity?.name || (state.session.auth_method === 'google' ? 'Google account' : 'Scoped token');
+  const initials = identity?.name?.trim()?.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
+    || display.slice(0, 1).toUpperCase();
+  mount(box,
+    identity ? h('span', { class: 'authIdentity', title: 'Authenticated Kestrel session' },
+      h('span', { class: 'authAvatar', 'aria-hidden': 'true' }, initials),
+      h('span', { class: 'authIdentityText' }, h('strong', {}, display), h('small', {}, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token')))
+      : h('span', { class: 'small muted' }, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token session'),
     h('button', {
       type: 'button',
       on: {
         click: async () => {
           try { await del('/api/session'); } catch { /* session may already be gone */ }
           setCsrf(null);
-          state.session = { authenticated: false, run_ids: [] };
+          state.session = { authenticated: false, run_ids: [], auth_method: null, identity: null };
           render();
         },
       },
@@ -188,10 +210,19 @@ function loginView(root) {
       h('p', { class: 'small muted' }, 'The Warden and Controller continue to enforce independent scope, approval and execution policy.')),
      h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'SECURE WORKSPACE'),
        h('h2', {}, 'Welcome to Kestrel.'),
-       state.authNotice ? alertBox('error', 'Session rejected', state.authNotice) : null,
       h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
-      h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
-      h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, 'Configuration required · Google sign-in is not enabled for this deployment.'),
+      state.authNotice ? alertBox('error', 'Sign-in not completed', state.authNotice) : null,
+      state.meta?.google_auth_enabled === true
+        ? h('button', {
+          type: 'button',
+          class: 'googleSignIn',
+          'aria-describedby': 'googleAuthState',
+          on: { click: () => { window.location.assign('/auth/google'); } },
+        }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google')
+        : h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
+      h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
+        ? 'Authorized identities only · Kestrel permissions remain server-controlled.'
+        : 'Configuration required · Google sign-in is not enabled for this deployment.'),
       h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
       form,
       h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
@@ -209,7 +240,7 @@ export async function refreshSession() {
     state.session = s;
     setCsrf(s.csrf);
   } catch {
-    state.session = { authenticated: false, run_ids: [] };
+    state.session = { authenticated: false, run_ids: [], auth_method: null, identity: null };
   }
 }
 
@@ -218,7 +249,7 @@ export function handleAuthError(err) {
   if (err && err.code === 'unauthenticated') {
     state.authNotice = 'Your session was rejected or expired. Sign in again.';
     setCsrf(null);
-    state.session = { authenticated: false, run_ids: [] };
+    state.session = { authenticated: false, run_ids: [], auth_method: null, identity: null };
     render();
     return true;
   }

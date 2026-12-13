@@ -2,10 +2,10 @@
 // fixture controller. These are fixture-mode tests (STANDALONE FIXTURE — NOT LIVE).
 import { expect, test } from '@playwright/test';
 
-import { E2E_TOKEN } from '../../playwright.config.mjs';
+import { E2E_TOKEN, FIXTURE_PORT } from '../../playwright.config.mjs';
 
 const fixtureAuth = { headers: { Authorization: `Bearer ${E2E_TOKEN}` } };
-const FIXTURE = 'http://127.0.0.1:8296';
+const FIXTURE = `http://127.0.0.1:${FIXTURE_PORT}`;
 test.describe.configure({ mode: 'serial' });
 
 let dialogs = [];
@@ -20,7 +20,7 @@ async function signIn(page) {
   await expect(page.locator('#tokenInput')).toHaveAttribute('type', 'password');
   await page.fill('#tokenInput', E2E_TOKEN);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('#authBox')).toContainText('Signed in');
+  await expect(page.locator('#authBox')).toContainText('Scoped token session');
 }
 
 test('fixture banner, sign-in keeps no credential in the browser', async ({ page }) => {

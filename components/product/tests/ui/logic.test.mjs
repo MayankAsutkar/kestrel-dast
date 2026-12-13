@@ -117,6 +117,7 @@ test('approvals are actionable only while pending and unexpired', () => {
 test('safeHref only allows in-app routes and product API downloads', () => {
   assert.equal(safeHref('#/findings?run=fx-run-0001'), '#/findings?run=fx-run-0001');
   assert.equal(safeHref('/api/v1/runs/r1/report.json'), '/api/v1/runs/r1/report.json');
+  assert.equal(safeHref('/auth/google'), '/auth/google');
   for (const bad of ['javascript:alert(1)', 'https://evil.example', '//evil.example', '/api/v1/../x"', 'data:text/html,x', ' #/x']) {
     assert.equal(safeHref(bad), '#/', bad);
   }

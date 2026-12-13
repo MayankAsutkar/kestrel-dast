@@ -185,11 +185,12 @@ export function approvalState(approval, nowMs = Date.now()) {
 
 const HREF_ROUTE = /^#\/[A-Za-z0-9/_\-.:?=&%]*$/;
 const HREF_API = /^\/api\/v1\/[A-Za-z0-9/_\-.:]+$/;
+const HREF_AUTH_START = /^\/auth\/google$/;
 
-/** Only in-app routes and same-origin product API downloads are linkable. */
+/** Only in-app routes, API downloads and the fixed same-origin OAuth start are linkable. */
 export function safeHref(value) {
   const s = String(value);
-  return HREF_ROUTE.test(s) || HREF_API.test(s) ? s : '#/';
+  return HREF_ROUTE.test(s) || HREF_API.test(s) || HREF_AUTH_START.test(s) ? s : '#/';
 }
 
 const ID_RE = /^[A-Za-z0-9._:-]{1,256}$/;
