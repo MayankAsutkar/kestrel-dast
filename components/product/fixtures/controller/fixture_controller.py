@@ -576,6 +576,7 @@ def create_fixture_app(
             },
         )
 
+    @app.get("/v1/session")
     @app.get("/v1/auth/session")
     async def validate_session(request: Request):
         # Fixture-only process-local budget; no operational credentials here.
@@ -594,7 +595,10 @@ def create_fixture_app(
         who = principal(request)
         if who is None or not any(role in {"viewer", "operator", "reviewer"} for role in who["roles"]):
             return fail(request, 401, "unauthenticated", "Authentication required")
-        response = ok(request, {"authenticated": True, "mode": "standalone_fixture"})
+        data = {"authenticated": True}
+        if request.url.path == "/v1/auth/session":
+            data["mode"] = "standalone_fixture"
+        response = ok(request, data)
         response.headers["Cache-Control"] = "no-store"
         return response
 

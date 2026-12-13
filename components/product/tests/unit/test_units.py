@@ -72,6 +72,13 @@ def test_config_integrated_and_container_bind():
 # ------------------------------------------------------------------ client
 
 
+def test_config_bounds_idle_timeout_by_absolute_timeout():
+    with pytest.raises(ConfigError):
+        load_settings({"KESTREL_SESSION_TTL_S": "300", "KESTREL_SESSION_IDLE_TTL_S": "301"})
+    settings = load_settings({"KESTREL_SESSION_TTL_S": "300", "KESTREL_SESSION_IDLE_TTL_S": "120"})
+    assert settings.session_idle_ttl_seconds == 120
+
+
 def _client(handler) -> ControllerClient:
     return ControllerClient("http://127.0.0.1:1", 1.0, transport=httpx.MockTransport(handler))
 
@@ -346,3 +353,23 @@ def test_session_remembers_bounded_runs():
         s.remember_run(f"run-{i}")
     s.remember_run("run-59")
     assert len(s.run_ids) == 50 and s.run_ids[0] == "run-59"
+
+
+def test_session_idle_expiry_and_absolute_lifetime():
+    now = [1000.0]
+    store = SessionStore(180, 2, clock=lambda: now[0], idle_ttl_seconds=60)
+    session = store.create("tok")
+    now[0] += 50
+    assert store.get(session.session_id) is session
+    now[0] += 50
+    assert store.get(session.session_id) is session
+    now[0] = 1180
+    assert store.get(session.session_id) is None  # absolute lifetime is never extended
+
+
+def test_session_idle_timeout_expires_inactive_session():
+    now = [1000.0]
+    store = SessionStore(180, 2, clock=lambda: now[0], idle_ttl_seconds=60)
+    session = store.create("tok")
+    now[0] += 61
+    assert store.get(session.session_id) is None

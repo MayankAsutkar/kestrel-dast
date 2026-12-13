@@ -112,7 +112,11 @@ def create_app(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
-    sessions = SessionStore(settings.session_ttl_seconds, settings.max_sessions)
+    sessions = SessionStore(
+        settings.session_ttl_seconds,
+        settings.max_sessions,
+        idle_ttl_seconds=settings.session_idle_ttl_seconds,
+    )
     health_cache: dict = {"at": 0.0, "value": None}
     admissions_in_flight = 0
 
@@ -414,7 +418,7 @@ def create_app(
             if admission["mode"] not in modes:
                 raise ProductError(503, "controller_mode_mismatch", "Sign-in temporarily unavailable")
             try:
-                session = sessions.create(token)
+                session = sessions.rotate(request.cookies.get(COOKIE), token)
             except SessionCapacityError as exc:
                 raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
         finally:

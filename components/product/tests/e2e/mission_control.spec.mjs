@@ -71,12 +71,56 @@ test('onboarding → run → approval → findings → reports, untrusted text i
   await page.goto(`/#/scan?run=${runId}`);
   await expect(page.locator('#content')).toContainText('Run is completed', { timeout: 20_000 });
 
+  await page.goto(`/#/deployments?run=${runId}`);
+  await expect(page.locator('#content h1')).toContainText('Deployment intelligence');
+  await expect(page.locator('#content')).toContainText('Historical snapshot unavailable');
+  const recordedEvents = page.getByRole('table', { name: 'Deployment and run event history' });
+  await expect(recordedEvents).toBeVisible();
+  const inspectEvent = page.getByRole('button', { name: /Inspect event/ }).first();
+  if (await inspectEvent.count()) {
+    await inspectEvent.click();
+    await expect(page.locator('.deployInspector')).toContainText('Recorded event');
+  }
+  await page.screenshot({ path: 'evidence/screenshots/refinement/deployment-intelligence-fixture.png', fullPage: true });
+
+  await page.goto(`/#/replay?run=${runId}`);
+  await expect(page.locator('#content')).toContainText('RECORDED SYNTHETIC REPLAY');
+  await expect(page.getByRole('slider', { name: 'Select recorded event' })).toBeEnabled();
+  const eventCounter = page.locator('.replayCounter');
+  await expect(eventCounter).toContainText('recorded events');
+  if (await page.getByRole('button', { name: 'Next event' }).isEnabled()) {
+    const beforeReplay = await eventCounter.textContent();
+    await page.getByRole('button', { name: 'Next event' }).click();
+    await expect(eventCounter).not.toHaveText(beforeReplay);
+  }
+  await page.getByLabel('Replay speed').selectOption('2');
+  await page.getByRole('button', { name: 'Play replay' }).click();
+  await expect(page.getByRole('button', { name: 'Pause replay' })).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(650);
+  await page.getByRole('button', { name: 'Pause replay' }).click();
+  await expect(page.getByRole('button', { name: 'Play replay' })).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: 'evidence/screenshots/refinement/mission-replay-fixture.png', fullPage: true });
+
   await page.goto(`/#/findings?run=${runId}`);
   await expect(page.locator('#content')).toContainText("Quote total mismatch <img src=x onerror=alert('fixture-xss')>");
+  await page.getByRole('searchbox', { name: 'Search findings' }).fill('no matching finding');
+  await expect(page.locator('#content')).toContainText('No findings in this group.');
+  await page.getByRole('searchbox', { name: 'Search findings' }).fill('');
   expect(await page.locator('#content img').count()).toBe(0);
   expect(await page.locator('#content script').count()).toBe(0);
   await expect(page.locator('#content')).not.toContainText('fixture-should-be-redacted');
   await page.screenshot({ path: 'evidence/screenshots/fixture-findings.png', fullPage: true });
+
+  await page.goto(`/#/inventory?run=${runId}`);
+  await page.getByRole('searchbox', { name: 'Search endpoint paths' }).fill('no-matching-route');
+  await expect(page.locator('#content')).toContainText('No records returned.');
+  await page.getByRole('searchbox', { name: 'Search endpoint paths' }).fill('');
+  await page.goto(`/#/graph?run=${runId}`);
+  await page.getByRole('searchbox', { name: 'Search graph nodes' }).fill('no-matching-node');
+  await expect(page.locator('.graphView')).toContainText('No matching nodes.');
+  await page.getByRole('searchbox', { name: 'Search graph nodes' }).fill('');
+  await page.locator('.graphView g[role="button"]').first().click();
+  await expect(page.locator('.graphNodeInspector')).toContainText('Node ID');
 
   await page.goto(`/#/warden?run=${runId}`);
   await expect(page.locator('#content')).toContainText('Integrity: valid');

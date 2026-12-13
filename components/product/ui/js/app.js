@@ -13,10 +13,10 @@ export const state = {
 };
 
 const NAV = [
-  ['Operate', [['overview', 'Overview'], ['onboarding', 'Onboarding'], ['scan', 'Live scan']]],
-  ['Analyse', [['graph', 'Application graph'], ['inventory', 'API inventory'], ['findings', 'Findings'],
-    ['retest', 'Retest'], ['candidate', 'Synthetic candidate']]],
-  ['Govern', [['warden', 'Warden console'], ['cost', 'Cost console'], ['reports', 'Reports']]],
+  ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
+  ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
+  ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['replay', 'Mission replay'], ['candidate', 'Synthetic candidate']]],
+  ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports']]],
 ];
 
 function parseRoute() {
@@ -146,6 +146,12 @@ function renderAuth() {
 
 function loginView(root) {
   const token = h('input', { id: 'tokenInput', type: 'password', autocomplete: 'off', required: true, maxlength: 4096 });
+  const showToken = h('button', { type: 'button', class: 'showSecret', 'aria-label': 'Show token', on: { click: () => {
+    const showing = token.type === 'password';
+    token.type = showing ? 'text' : 'password';
+    showToken.textContent = showing ? 'Hide' : 'Show';
+    showToken.setAttribute('aria-label', showing ? 'Hide token' : 'Show token');
+  } } }, 'Show');
   const status = h('div', { 'aria-live': 'polite' });
   const submit = h('button', { type: 'submit', class: 'primary' }, 'Sign in');
   const form = h('form', {
@@ -171,11 +177,25 @@ function loginView(root) {
   },
   h('label', { for: 'tokenInput' }, 'Controller bearer token',
     h('div', { class: 'hint' }, 'Sent once to this product server and kept only in its memory. It is never stored in this browser. The controller decides your roles and targets.')),
-  token, submit, status);
-  mount(root, h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'Kestrel · Mission Control'),
-    h('h1', {}, 'Sign in'),
-    state.authNotice ? alertBox('error', 'Session rejected', state.authNotice) : null,
-    h('p', { class: 'lead' }, 'Mission Control reads and acts only through the authenticated Controller API.'), form));
+  h('div', { class: 'secretField' }, token, showToken), submit, status);
+  mount(root, h('section', { class: 'loginLayout' },
+    h('div', { class: 'loginStory' },
+      h('a', { class: 'loginBrand', href: '/landing.html' }, h('span', { class: 'loginBrandMark', 'aria-hidden': 'true' }, 'K'), h('span', {}, 'KESTREL', h('small', {}, 'AGENTIC SECURITY SYSTEM'))),
+      h('p', { class: 'eyebrow' }, 'CONTROLLED ACCESS'),
+      h('h1', {}, 'Security that never stands still.'),
+      h('p', { class: 'lead' }, 'Hovers over every deploy. Strikes only on proof.'),
+      h('div', { class: 'loginStoryLine' }, h('span', {}, 'IDENTITY'), h('span', { class: 'loginArrow', 'aria-hidden': 'true' }, '→'), h('span', {}, 'KESTREL ACCESS'), h('span', { class: 'loginArrow', 'aria-hidden': 'true' }, '→'), h('span', {}, 'AUTHORIZED WORKSPACE')),
+      h('p', { class: 'small muted' }, 'The Warden and Controller continue to enforce independent scope, approval and execution policy.')),
+     h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'SECURE WORKSPACE'),
+       h('h2', {}, 'Welcome to Kestrel.'),
+       state.authNotice ? alertBox('error', 'Session rejected', state.authNotice) : null,
+      h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
+      h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
+      h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, 'Configuration required · Google sign-in is not enabled for this deployment.'),
+      h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
+      form,
+      h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
+       h('div', { class: 'loginLinks' }, h('a', { href: '/demo.html' }, 'Explore read-only synthetic demo'), h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
 }
 
 export async function refreshMeta() {
@@ -213,7 +233,8 @@ export async function render() {
   renderRunPicker();
   renderAuth();
   const root = document.getElementById('content');
-  if (!state.session.authenticated) { loginView(root); return; }
+  if (!state.session.authenticated) { document.body.classList.add('authGate'); loginView(root); return; }
+  document.body.classList.remove('authGate');
   const page = PAGES[state.route.page];
   mount(root, h('p', { class: 'spinner' }, 'Loading…'));
   try {
@@ -225,6 +246,42 @@ export async function render() {
 }
 
 window.addEventListener('hashchange', () => { render(); });
+
+function openPalette() {
+  if (document.getElementById('commandPalette')) return;
+  const input = h('input', { type: 'search', placeholder: 'Search pages or recent runs', 'aria-label': 'Search commands', autocomplete: 'off' });
+  const results = h('div', { class: 'paletteResults' });
+  const overlay = h('div', { class: 'paletteOverlay', id: 'commandPalette' });
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (event) => { if (event.key === 'Escape') close(); };
+  const renderResults = () => {
+    const query = input.value.trim().toLowerCase();
+    const pages = NAV.flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
+    const runs = state.session.authenticated
+      ? state.session.run_ids.filter(id => id.toLowerCase().includes(query)).slice(0, 8) : [];
+    mount(results,
+      h('div', { class: 'paletteLabel' }, 'NAVIGATION'),
+      pages.map(([page, label]) => h('a', { href: link(page), on: { click: close } }, label, h('span', {}, '↗'))),
+      h('div', { class: 'paletteLabel' }, 'RECENT RUNS'),
+      runs.length ? runs.map(id => h('a', { href: link('overview', { run: id }), on: { click: close } }, id, h('span', {}, '↗'))) : h('p', {}, 'No matching runs in this session.'));
+  };
+  input.addEventListener('input', renderResults);
+  overlay.addEventListener('click', event => { if (event.target === overlay) close(); });
+  mount(overlay, h('div', { class: 'palettePanel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Command palette' },
+    h('div', { class: 'paletteTop' }, input, h('button', { type: 'button', on: { click: close }, 'aria-label': 'Close command palette' }, 'ESC')),
+    results));
+  document.body.append(overlay);
+  document.addEventListener('keydown', onKey);
+  renderResults();
+  input.focus();
+}
+document.getElementById('paletteButton')?.addEventListener('click', openPalette);
+window.addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault();
+    openPalette();
+  }
+});
 (async () => {
   await Promise.all([refreshMeta(), refreshSession()]);
   await render();

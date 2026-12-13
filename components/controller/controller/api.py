@@ -502,6 +502,7 @@ def create_app(config: dict | None = None) -> FastAPI:
                 503, "dependency_unavailable", "Sign-in temporarily unavailable"
             ) from exc
 
+    @app.get("/v1/session")
     @app.get("/v1/auth/session")
     def validate_session(
         request: Request, authorization: Annotated[str | None, Header()] = None
@@ -514,8 +515,11 @@ def create_app(config: dict | None = None) -> FastAPI:
         ):
             raise ApiError(401, "unauthenticated", "Authentication required")
         # Credential admission is not permission to access any target or run.
+        data = {"authenticated": True}
+        if request.url.path == "/v1/auth/session":
+            data["mode"] = mode
         return JSONResponse(
-            success(request, {"authenticated": True, "mode": mode}),
+            success(request, data),
             headers={"Cache-Control": "no-store"},
         )
 

@@ -262,3 +262,15 @@ shape; it grants no trust or verdict. Reject `http-observation.v1` as ownership
 proof. D02/D03/D04/D07 remain as stated above. All active gates stay closed.
 
 </details>
+
+### D01 implementation update — 2026-12-12
+
+The closeout candidate adds constant-time bearer validation to integrated
+Discovery V1 peer routes (`/v1/discover`, `/v1/impact`, and snapshot reads),
+using the distinct `KESTREL_SERVICE_TOKEN` provisioned to Controller. Missing
+integrated configuration fails closed. Health/capabilities remain diagnostic;
+opt-in candidate routes retain their own scoped authorization. This closes the
+older V1 bearer-auth code gap only. It does not provide independent D01
+acceptance, credential custody/rotation evidence, or any approval to enable
+integrated execution. Standalone Discovery remains a single-trusted-caller
+synthetic fixture and must not be exposed as an operational service.

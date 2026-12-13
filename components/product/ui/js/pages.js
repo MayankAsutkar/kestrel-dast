@@ -370,9 +370,105 @@ async function scan(root, ctx) {
   await tick();
 }
 
+// ------------------------------------------------------- deployment intel
+
+async function deployments(root, ctx) {
+  if (!needRun(root, ctx, 'Deployment intelligence')) return;
+  const id = enc(ctx.runId);
+  const [run, events] = await Promise.all([
+    load(async () => (await get(`/api/v1/runs/${id}`)).data),
+    load(async () => (await get(`/api/v1/runs/${id}/events?after_seq=0`)).data),
+  ]);
+  if (!isCurrent(ctx.token)) return;
+  if (!run.ok) { mount(root, ...header('Deployment intelligence'), errorPanel(run.err, 'Run revision')); return; }
+  if (!events.ok) { mount(root, ...header('Deployment intelligence'), errorPanel(events.err, 'Deployment events')); return; }
+  const items = Array.isArray(events.value.items) ? events.value.items : [];
+  let selected = items.length - 1;
+  const detail = h('section', { class: 'card deployInspector', 'aria-live': 'polite' });
+  const rows = items.map((event, index) => [
+    h('button', { type: 'button', class: 'textButton', 'aria-label': `Inspect event ${event.seq}: ${event.stage}`, on: { click: () => { selected = index; renderDetail(); } } }, `#${event.seq} ${event.stage}`),
+    formatTime(event.occurred_at), badge(event.status, statusClass(event.status)), event.summary,
+  ]);
+  function renderDetail() {
+    const event = items[selected];
+    mount(detail, h('h2', {}, event ? `Recorded event #${event.seq}` : 'No deployment event selected'),
+      event ? kv([
+        ['Stage', event.stage], ['Status', badge(event.status, statusClass(event.status))], ['Recorded at', formatTime(event.occurred_at)],
+        ['Source', sourceBadge(event.source)], ['Reason code', h('span', { class: 'mono' }, event.reason_code)],
+        ['Evidence references', refList(event.evidence_refs)], ['Recorded summary', event.summary],
+      ]) : h('p', { class: 'muted' }, 'No Controller events are available for this run.'));
+  }
+  renderDetail();
+  mount(root, ...header('Deployment intelligence', 'Revision context and recorded events from the selected Controller run. The Product does not infer changed endpoints or historical snapshots.'),
+    h('div', { class: 'deploymentPair' },
+      h('section', { class: 'card revisionCard' }, h('span', { class: 'eyebrow' }, 'CURRENT RUN REVISION'), h('strong', { class: 'revisionValue mono' }, run.value.revision),
+        kv([['Run', h('span', { class: 'mono' }, run.value.run_id)], ['Target', run.value.target_ref], ['Run status', badge(run.value.status, statusClass(run.value.status))], ['Started', formatTime(run.value.started_at)]])),
+      h('section', { class: 'card unavailableCard' }, h('span', { class: 'eyebrow' }, 'REVISION COMPARISON'), h('h2', {}, 'Historical snapshot unavailable'),
+        h('p', {}, 'Controller V1 returns the selected run revision and its recorded events. It does not expose a prior deployment snapshot or changed-endpoint diff through this Product API, so no comparison is inferred.'))),
+    h('section', { class: 'card' }, h('h2', {}, `Recorded run events (${items.length} returned)`),
+      items.length ? table(['Event', 'Recorded time', 'Status', 'Recorded summary'], rows, 'Deployment and run event history') : h('p', { class: 'muted' }, 'No events are recorded for this run yet.')),
+    detail,
+    h('a', { class: 'btn', href: link('replay', { run: ctx.runId }) }, 'Open mission replay'));
+}
+
+// ------------------------------------------------------------- mission replay
+
+async function replay(root, ctx) {
+  if (!needRun(root, ctx, 'Mission replay')) return;
+  const id = enc(ctx.runId);
+  const [run, page] = await Promise.all([
+    load(async () => (await get(`/api/v1/runs/${id}`)).data),
+    load(async () => (await get(`/api/v1/runs/${id}/events?after_seq=0`)).data),
+  ]);
+  if (!isCurrent(ctx.token)) return;
+  if (!run.ok) { mount(root, ...header('Mission replay'), errorPanel(run.err, 'Run')); return; }
+  if (!page.ok) { mount(root, ...header('Mission replay'), errorPanel(page.err, 'Recorded events')); return; }
+  const events = Array.isArray(page.value.items) ? page.value.items : [];
+  const slider = h('input', { type: 'range', min: 0, max: Math.max(0, events.length - 1), step: 1, value: 0, disabled: !events.length, 'aria-label': 'Select recorded event' });
+  const speed = h('select', { 'aria-label': 'Replay speed' }, [['0.5', '0.5×'], ['1', '1×'], ['2', '2×']].map(([value, label]) => h('option', { value }, label)));
+  const counter = h('span', { class: 'mono replayCounter', 'aria-live': 'polite' });
+  const stage = h('section', { class: 'card replayEvent', 'aria-live': 'polite' });
+  const play = h('button', { type: 'button', class: 'primary', disabled: events.length < 2 }, 'Play replay');
+  const previous = h('button', { type: 'button', disabled: events.length < 2 }, 'Previous event');
+  const next = h('button', { type: 'button', disabled: events.length < 2 }, 'Next event');
+  let index = 0;
+  let timer = null;
+  const stop = () => { if (timer !== null) window.clearInterval(timer); timer = null; play.textContent = 'Play replay'; play.setAttribute('aria-pressed', 'false'); };
+  function paint() {
+    index = Math.max(0, Math.min(events.length - 1, Number(slider.value) || 0));
+    slider.value = String(index);
+    const event = events[index];
+    counter.textContent = events.length ? `${index + 1} / ${events.length} recorded events` : 'No recorded events';
+    mount(stage, event ? h('div', { class: 'replayEventHead' }, h('span', { class: 'eyebrow' }, `RECORDED EVENT #${event.seq}`), badge(event.status, statusClass(event.status)), sourceBadge(event.source),
+      h('h2', {}, event.stage), h('p', { class: 'replaySummary' }, event.summary),
+      kv([['Run', h('span', { class: 'mono' }, event.run_id)], ['Recorded time', formatTime(event.occurred_at)], ['Reason code', h('span', { class: 'mono' }, event.reason_code)], ['Evidence references', refList(event.evidence_refs)]]))
+      : h('div', {}, h('h2', {}, 'No replay events'), h('p', { class: 'muted' }, 'The Controller has not recorded events for this run. Nothing is simulated.')));
+    previous.disabled = !events.length || index <= 0;
+    next.disabled = !events.length || index >= events.length - 1;
+    if (index >= events.length - 1) stop();
+  }
+  slider.addEventListener('input', paint);
+  previous.addEventListener('click', () => { slider.value = String(Math.max(0, index - 1)); paint(); });
+  next.addEventListener('click', () => { slider.value = String(Math.min(events.length - 1, index + 1)); paint(); });
+  play.addEventListener('click', () => {
+    if (timer !== null) { stop(); return; }
+    if (index >= events.length - 1) { slider.value = '0'; paint(); }
+    play.textContent = 'Pause replay'; play.setAttribute('aria-pressed', 'true');
+    timer = window.setInterval(() => { slider.value = String(Math.min(events.length - 1, index + 1)); paint(); }, 1200 / Number(speed.value));
+  });
+  speed.addEventListener('change', () => { if (timer !== null) { stop(); play.click(); } });
+  window.addEventListener('hashchange', stop, { once: true });
+  paint();
+  const sourceLabel = state.meta?.product_mode === 'standalone' ? 'RECORDED SYNTHETIC REPLAY' : 'RECORDED RUN REPLAY';
+  mount(root, ...header('Mission replay', 'Step through persisted Controller events. Playback changes only the local view; it cannot start a run, change records, or consume a budget.'),
+    alertBox('info', sourceLabel, 'Timestamps, event names, statuses, summaries and references are shown exactly as returned. Missing events are not filled in.'),
+    h('section', { class: 'card replayControls' }, h('div', { class: 'row' }, play, previous, next, speed, counter), slider), stage,
+    h('a', { class: 'btn', href: link('scan', { run: ctx.runId }) }, 'Return to live run view'));
+}
+
 // ---------------------------------------------------------------- graph
 
-function graphSvg(snapshot) {
+function graphSvg(snapshot, onSelect) {
   const kinds = [...new Set(snapshot.nodes.map((n) => n.kind))];
   const colW = 210;
   const rowH = 46;
@@ -396,9 +492,14 @@ function graphSvg(snapshot) {
   const boxes = snapshot.nodes.filter((n) => pos.has(n.id)).map((n) => {
     const p = pos.get(n.id);
     const label = n.id.length > 26 ? `${n.id.slice(0, 25)}…` : n.id;
-    return svg('g', {}, svg('title', {}, `${n.id} (${n.kind}, confidence ${formatConfidence(n.confidence)})`),
+    const node = svg('g', { role: 'button', tabindex: '0', 'aria-label': `Inspect ${n.id}` }, svg('title', {}, `${n.id} (${n.kind}, confidence ${formatConfidence(n.confidence)})`),
       svg('rect', { x: p.x, y: p.y, width: 180, height: 28, rx: 6 }),
       svg('text', { x: p.x + 8, y: p.y + 18 }, label));
+    node.addEventListener('click', () => onSelect(n));
+    node.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onSelect(n); }
+    });
+    return node;
   });
   return svg('svg', { class: 'graph', viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-label': `Application graph with ${snapshot.nodes.length} nodes and ${snapshot.edges.length} edges` },
     ...lines, ...heads, ...boxes);
@@ -410,13 +511,45 @@ async function graph(root, ctx) {
   if (!isCurrent(ctx.token)) return;
   if (!res.ok) { mount(root, ...header('Application graph'), errorPanel(res.err, 'Graph snapshot')); return; }
   const s = res.value;
+  const kinds = ['all', ...new Set(s.nodes.map(n => n.kind))];
+  let currentKind = 'all';
+  let search = '';
+  let zoom = 1;
+  const graphBox = h('div', { class: 'graphView' });
+  const inspector = h('div', { class: 'graphNodeInspector', role: 'status' }, 'Select a node to inspect its recorded metadata.');
+  const count = h('span', { class: 'small muted' });
+  const searchField = h('input', { type: 'search', placeholder: 'Search node IDs', 'aria-label': 'Search graph nodes',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderGraph(); } } });
+  const kindField = h('select', { 'aria-label': 'Filter graph node type',
+    on: { change: e => { currentKind = e.target.value; renderGraph(); } } },
+  kinds.map(value => h('option', { value }, value === 'all' ? 'All node types' : value)));
+  function renderGraph() {
+    const nodes = s.nodes.filter(n => (currentKind === 'all' || n.kind === currentKind) && n.id.toLowerCase().includes(search));
+    const ids = new Set(nodes.map(n => n.id));
+    const filtered = { ...s, nodes, edges: s.edges.filter(e => ids.has(e.source_ref) && ids.has(e.target_ref)) };
+    const graphic = graphSvg(filtered, n => {
+      mount(inspector, kv([
+        ['Node ID', h('span', { class: 'mono' }, n.id)], ['Kind', n.kind],
+        ['Confidence', formatConfidence(n.confidence)], ['Evidence refs', refList(n.evidence_refs)],
+      ]));
+    });
+    graphic.style.width = `${Math.round(zoom * 100)}%`;
+    count.textContent = `${nodes.length} nodes · ${filtered.edges.length} displayed edges`;
+    mount(graphBox, nodes.length ? graphic : h('p', { class: 'muted' }, 'No matching nodes.'));
+  }
+  renderGraph();
   mount(root, ...header('Application graph', 'Nodes and edges exactly as returned in the Discovery snapshot (via Controller). Solid edges carry evidence and confidence; dashed edges are inferred or of unknown confidence.'),
     h('section', { class: 'card' }, kv([
       ['Snapshot', h('span', { class: 'mono' }, s.snapshot_ref)], ['Revision', s.revision], ['Created', formatTime(s.created_at)],
       ['Nodes / edges', `${s.nodes.length} / ${s.edges.length}`], ['Observations', String(s.observation_refs.length)],
       ['Capabilities', refList(s.capability_refs)],
     ])),
-    h('section', { class: 'card' }, s.nodes.length ? graphSvg(s) : h('p', { class: 'muted' }, 'Snapshot contains no nodes.')),
+    h('section', { class: 'card' },
+      h('div', { class: 'filterRow' }, searchField, kindField,
+        h('button', { type: 'button', on: { click: () => { zoom = Math.max(.75, zoom - .25); renderGraph(); } } }, '− Zoom'),
+        h('button', { type: 'button', on: { click: () => { zoom = Math.min(2, zoom + .25); renderGraph(); } } }, '+ Zoom'),
+        h('button', { type: 'button', on: { click: () => { zoom = 1; renderGraph(); } } }, 'Fit view')),
+      count, graphBox, inspector),
     h('section', { class: 'card' }, h('h2', {}, 'Edges'), table(['Source', 'Relation', 'Target', 'Evidence class', 'Confidence', 'Evidence refs'],
       s.edges.map((e) => [h('span', { class: 'mono' }, e.source_ref), e.relation, h('span', { class: 'mono' }, e.target_ref), edgeEvidence(e), formatConfidence(e.confidence), refList(e.evidence_refs)]), 'Edges')),
     h('section', { class: 'card' }, h('h2', {}, 'Nodes'), table(['ID', 'Kind', 'Confidence', 'Evidence refs'],
@@ -433,14 +566,31 @@ async function inventory(root, ctx) {
   const eps = res.value.endpoints;
   const filters = ['all', 'active', 'zombie', 'shadow', 'unknown'];
   let current = 'all';
+  let method = 'all';
+  let source = 'all';
+  let search = '';
+  const methods = ['all', ...new Set(eps.map(e => e.method))];
+  const sources = ['all', ...new Set(eps.flatMap(e => e.sources))];
   const tableBox = h('div', {});
   const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by classification' });
+  const queryField = h('input', { type: 'search', placeholder: 'Search endpoint paths', 'aria-label': 'Search endpoint paths',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderTable(); } } });
+  const methodField = h('select', { 'aria-label': 'Filter by HTTP method',
+    on: { change: e => { method = e.target.value; renderTable(); } } },
+  methods.map(value => h('option', { value }, value === 'all' ? 'All methods' : value)));
+  const sourceField = h('select', { 'aria-label': 'Filter by discovery source',
+    on: { change: e => { source = e.target.value; renderTable(); } } },
+  sources.map(value => h('option', { value }, value === 'all' ? 'All sources' : value)));
   function renderTable() {
     mount(tabs, filters.map((f) => h('button', {
       type: 'button', 'aria-pressed': String(f === current),
       on: { click: () => { current = f; renderTable(); } },
     }, `${f} (${f === 'all' ? eps.length : eps.filter((e) => e.classification === f).length})`)));
-    const rows = eps.filter((e) => current === 'all' || e.classification === current).map((e) => {
+    const rows = eps.filter(e =>
+      (current === 'all' || e.classification === current)
+      && (method === 'all' || e.method === method)
+      && (source === 'all' || e.sources.includes(source))
+      && e.route_template.toLowerCase().includes(search)).map((e) => {
       const f = inventoryFields(e);
       return [h('span', { class: 'mono' }, e.method), h('span', { class: 'mono' }, e.route_template),
         badge(e.classification, e.classification === 'active' ? 'b-ok' : e.classification === 'unknown' ? 'b-muted' : 'b-high'),
@@ -457,7 +607,7 @@ async function inventory(root, ctx) {
       h('section', { class: 'card' }, h('h3', {}, 'Classification'), bars(countBy(eps, 'classification', ['active', 'zombie', 'shadow', 'unknown']))),
       h('section', { class: 'card' }, h('h3', {}, 'Auth exposure'), bars(countBy(eps, 'auth_exposure', ['required', 'not_required', 'unknown'])))),
     meta ? alertBox('info', 'Inferred OpenAPI export: unsupported via Controller V1', meta.unsupported.inferred_openapi) : null,
-    h('section', { class: 'card' }, tabs, tableBox));
+    h('section', { class: 'card' }, h('div', { class: 'filterRow' }, queryField, methodField, sourceField), tabs, tableBox));
 }
 
 // ------------------------------------------------------------- findings
@@ -479,6 +629,14 @@ async function findings(root, ctx) {
   if (!res.ok) { mount(root, ...header('Findings'), errorPanel(res.err, 'Findings')); return; }
   const items = res.value;
   let current = 'all';
+  let severity = 'all';
+  let search = '';
+  const severities = ['all', ...new Set(items.map(f => f.severity))];
+  const queryField = h('input', { type: 'search', placeholder: 'Search findings', 'aria-label': 'Search findings',
+    on: { input: e => { search = e.target.value.toLowerCase(); renderList(); } } });
+  const severityField = h('select', { 'aria-label': 'Filter by severity',
+    on: { change: e => { severity = e.target.value; renderList(); } } },
+  severities.map(value => h('option', { value }, value === 'all' ? 'All severities' : value)));
   const tabs = h('div', { class: 'tabs', role: 'group', 'aria-label': 'Filter by status' });
   const listBox = h('div', { class: 'findingList' });
   const desc = h('p', { class: 'small muted' });
@@ -489,12 +647,14 @@ async function findings(root, ctx) {
     }, `${label} (${k === 'all' ? items.length : items.filter((f) => f.status === k).length})`)));
     const group = FINDING_GROUPS.find((g) => g[0] === current);
     desc.textContent = group ? group[2] : 'Only "confirmed" entries are verified findings.';
-    const shown = items.filter((f) => current === 'all' || f.status === current);
+    const shown = items.filter(f => (current === 'all' || f.status === current)
+      && (severity === 'all' || f.severity === severity)
+      && (f.title.toLowerCase().includes(search) || f.finding_id.toLowerCase().includes(search)));
     mount(listBox, shown.length ? shown.map((f) => findingCard(f, ctx.runId)) : h('p', { class: 'muted' }, 'No findings in this group.'));
   }
   renderList();
   mount(root, ...header('Findings', 'Status comes from Verification via the Controller. Candidate and inconclusive results are never presented as vulnerabilities.'),
-    tabs, desc, listBox);
+    h('div', { class: 'filterRow' }, queryField, severityField), tabs, desc, listBox);
 }
 
 async function finding(root, ctx) {
@@ -519,7 +679,7 @@ async function finding(root, ctx) {
         ['Suggested fix', h('span', {}, f.suggested_fix, h('div', { class: 'hint' }, 'Suggestion for human review; never applied automatically.'))],
         ['Updated', formatTime(f.updated_at)],
       ])),
-    meta ? alertBox('info', 'Evidence content not exposed', meta.unsupported.evidence_content) : null,
+    meta ? alertBox('info', 'Evidence body unavailable. Reference recorded.', meta.unsupported.evidence_content) : null,
     h('div', { class: 'row' },
       h('a', { class: 'btn', href: `/api/v1/findings/${enc(f.finding_id)}/ticket.md`, download: `kestrel-ticket-${f.finding_id}.md` }, 'Download ticket (Markdown)'),
       h('a', { class: 'btn', href: link('retest', { finding: f.finding_id }) }, 'Request retest'),
@@ -573,8 +733,19 @@ async function warden(root, ctx) {
   const haltBox = h('section', { class: 'card' });
   const approvalsBox = h('section', { class: 'card' });
   const auditBox = h('section', { class: 'card' });
-  mount(root, ...header('Warden console', 'Approvals, audit integrity and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
-    haltBox, approvalsBox, auditBox);
+  const controller = state.meta?.controller;
+  const health = controller?.health;
+  const readiness = h('section', { class: 'card wardenReadiness' },
+    h('div', { class: 'wardenReadinessIcon', 'aria-hidden': 'true' }, '⬡'),
+    h('div', {}, h('p', { class: 'eyebrow' }, 'INDEPENDENT SAFETY BOUNDARY'),
+      h('h2', {}, 'Execution readiness'),
+      alertBox(health?.ready ? 'info' : 'warn',
+        health?.ready ? 'Controller health is ready' : 'Controller execution readiness is unavailable or blocked',
+        'Controller health does not establish independent Warden acceptance or authorize active testing.'),
+      kv([['Controller mode', show(health?.mode)], ['Controller revision', show(health?.revision)],
+        ['Warden acceptance', 'Not exposed by Controller V1'], ['Target scope and policy', 'Evaluated server-side for each operation']])));
+  mount(root, ...header('Warden Decision Explorer', 'Recorded approvals, audit integrity, readiness context and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
+    readiness, haltBox, approvalsBox, auditBox);
 
   // ---- halt
   const reason = h('input', { id: 'haltReason', value: 'operator_emergency_stop', maxlength: 128, required: true });
@@ -846,5 +1017,5 @@ async function candidate(root, ctx) {
 
 export const PAGES = {
   candidate,
-  overview, onboarding, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
+  overview, onboarding, deployments, replay, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
 };

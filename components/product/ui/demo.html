@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Read-only synthetic KESTREL product demonstration.">
+  <title>KESTREL — Read-only Synthetic Demo</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/landing.css">
+  <link rel="stylesheet" href="/css/landing-extras.css">
+  <link rel="stylesheet" href="/css/demo.css">
+  <script type="module" src="/js/demo.js"></script>
+</head>
+<body>
+  <a class="skip" href="#demoMain">Skip to demo</a>
+  <div class="demoBanner" role="status">INTERACTIVE SYNTHETIC DEMO — NOT LIVE SECURITY OPERATIONS</div>
+  <div class="siteShell demoShell">
+    <header class="siteHeader demoHeader">
+      <a class="siteBrand" href="/landing.html" aria-label="Kestrel overview"><span class="brandIcon" aria-hidden="true">K</span><span>KESTREL<small>READ-ONLY DEMONSTRATION</small></span></a>
+      <nav class="demoNav" aria-label="Demo navigation"><a href="/landing.html">Explore KESTREL</a><a href="/">Launch Console</a></nav>
+    </header>
+    <main id="demoMain" class="demoMain">
+      <section class="demoIntro">
+        <p class="microLabel">[ SANITIZED STATIC DATASET ]</p>
+        <h1>Explore the security loop.<br><em>Nothing here touches a target.</em></h1>
+        <p>This isolated preview uses fixed illustrative records. It makes no requests to the Product API, cannot approve operations and cannot start a scan.</p>
+        <div class="demoFacts"><span>NO AUTH REQUIRED</span><span>NO OPERATIONAL API</span><span>NO MUTATIONS</span></div>
+      </section>
+      <section class="demoWorkspace" aria-label="Synthetic KESTREL workspace">
+        <div class="demoTabs" role="tablist" aria-label="Synthetic demo views">
+          <button type="button" role="tab" id="demoTabOverview" aria-selected="true" aria-controls="demoPanel" data-demo-tab="overview">Overview</button>
+          <button type="button" role="tab" id="demoTabGraph" aria-selected="false" aria-controls="demoPanel" data-demo-tab="graph">Knowledge graph</button>
+          <button type="button" role="tab" id="demoTabInventory" aria-selected="false" aria-controls="demoPanel" data-demo-tab="inventory">API inventory</button>
+          <button type="button" role="tab" id="demoTabWarden" aria-selected="false" aria-controls="demoPanel" data-demo-tab="warden">Warden decision</button>
+          <button type="button" role="tab" id="demoTabEvidence" aria-selected="false" aria-controls="demoPanel" data-demo-tab="evidence">Evidence</button>
+        </div>
+        <div class="demoPanel" id="demoPanel" role="tabpanel" aria-labelledby="demoTabOverview" tabindex="0"></div>
+      </section>
+      <aside class="demoBoundary"><span aria-hidden="true">⬡</span><div><strong>Illustration only</strong><p>All names, endpoints, states and evidence references on this page are synthetic. Evidence bodies and live findings are not present.</p></div></aside>
+    </main>
+    <footer class="demoFooter"><a href="/landing.html">← KESTREL overview</a><span>HOVERS OVER EVERY DEPLOY. STRIKES ONLY ON PROOF.</span><a href="/">Authenticated console ↗</a></footer>
+  </div>
+</body>
+</html>

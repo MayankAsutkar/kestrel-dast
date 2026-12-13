@@ -15,7 +15,7 @@ python -m venv .venv
 .\.venv\Scripts\python -m discovery.api
 ```
 
-Both demos use the actual HTTP application through an in-process ASGI client. The capture demo runs a fixed read-only journey through a synthetic app, normalizes the recorded requests and builds two snapshots. It records stage durations and peak traced Python allocations. The service binds to `127.0.0.1:8102` by default. Set environment variables from the examples in `.env.example` through your shell. Snapshots and idempotency records persist in the configured state directory. Standalone assumes a single trusted local caller. The Dockerfile runs the loopback service inside its container and requires a separate review for any deployment exposure.
+Both demos use the actual HTTP application through an in-process ASGI client. The capture demo runs a fixed read-only journey through a synthetic app, normalizes the recorded requests and builds two snapshots. It records stage durations and peak traced Python allocations. The service binds to `127.0.0.1:8102` by default. Set environment variables from the examples in `.env.example` through your shell. Snapshots and idempotency records persist in the configured state directory. Standalone assumes a single trusted local caller. Integrated V1 peer routes (`/v1/discover`, `/v1/impact`, and snapshot reads) require the distinct `KESTREL_SERVICE_TOKEN` provisioned to Controller; missing integrated configuration fails closed. Health and capabilities remain unauthenticated diagnostics, and candidate routes retain their separate scoped authorization. The Dockerfile runs the loopback service inside its container and requires a separate review for any deployment exposure.
 
 ## Contract subset
 

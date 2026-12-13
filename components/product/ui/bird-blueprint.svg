@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 650" role="img" aria-label="Grayscale technical kestrel illustration">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#303030"/><stop offset=".48" stop-color="#777"/><stop offset="1" stop-color="#151515"/></linearGradient><pattern id="grid" width="35" height="35" patternUnits="userSpaceOnUse"><path d="M35 0H0V35" fill="none" stroke="#999" stroke-opacity=".26"/></pattern></defs>
+<rect width="700" height="650" fill="url(#grid)"/>
+<g fill="none" stroke="#777" opacity=".55"><circle cx="350" cy="285" r="210"/><circle cx="350" cy="285" r="135"/><path d="M350 30V550M30 285H670M80 80 620 490M620 80 80 490" stroke-dasharray="5 7"/></g>
+<g fill="url(#g)" stroke="#222" stroke-width="3">
+<path d="M344 213 260 169 81 107 20 113 131 175 46 193 173 218 97 261 265 257 340 253Z"/>
+<path d="M356 213 440 169 619 107 680 113 569 175 654 193 527 218 603 261 435 257 360 253Z"/>
+<path d="M307 197 348 173 392 197 404 296 361 391 340 391 296 296Z"/>
+<path d="M340 373 325 552 351 497 376 552 362 373Z"/>
+</g>
+<g fill="none" stroke="#eee" stroke-opacity=".7" stroke-width="2"><path d="M310 229 149 157 68 123M287 241 75 193M307 253 128 260M390 229 551 157 632 123M413 241 625 193M393 253 572 260M328 310 351 322 374 310"/></g>
+<g fill="#dedede" stroke="#222" stroke-width="2"><path d="M350 180 372 205 351 227 328 205Z"/><path d="M331 228 351 244 371 228 350 266Z"/></g>
+<g fill="none" stroke="#444" stroke-width="1.5"><path d="M30 37h100M30 37v34M570 37h100M670 37v34M30 610h100M30 610v-34M570 610h100M670 610v-34"/></g>
+<g font-family="monospace" font-size="10" letter-spacing="2" fill="#666"><text x="38" y="93">WING / 01</text><text x="552" y="93">WING / 02</text><text x="250" y="595">KESTREL / SYSTEM FORM</text></g>
+</svg>

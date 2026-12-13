@@ -9,6 +9,29 @@ This component is the operator-facing product. It covers:
 - a labelled local controller double for standalone work;
 - an offline benchmark scorer.
 
+## Obsidian & Lime UI
+
+The public product website is served at `/landing.html`; the authenticated
+Mission Control remains at `/` so existing operator links and contract tests
+keep working. The public site uses labelled synthetic diagrams and a locally
+hosted WebGL kestrel model. Its SVG fallback remains visible when WebGL is
+unavailable, on mobile, or when reduced motion is requested.
+
+The console keeps all operational reads and mutations on the existing
+authenticated Product API. Its command palette (Ctrl/Cmd+K) searches supported
+pages and run IDs from the current server-side session. Inventory and finding
+filters operate on already authorized Controller responses. No new backend
+endpoint or authentication path was added.
+
+The fonts in `ui/fonts/` and the bundled Three.js scene in
+`ui/js/three-bird.bundle.js` are served locally under the existing
+self-only CSP. License texts are included next to the assets. Run
+`npm run build:visuals` after changing the 3D source. The desktop hero and
+Warden and lifecycle scenes load when visible and stop rendering while
+offscreen. Warden demo states are illustrative and cannot trigger an operation.
+The public knowledge graph can switch between a keyboard-accessible 2D view
+and a synthetic 3D view; the authenticated graph uses real inventory records.
+
 It **displays and requests**. The Controller (and Warden behind it) decides
 verdicts, scope, approvals, budgets and halts. The product never calls a
 target or Warden directly.
@@ -109,7 +132,7 @@ See `.env.example` (dummy values only). Key variables:
 
 - `KESTREL_MODE`, `KESTREL_CONTROLLER_URL`, `KESTREL_PORT`
 - `KESTREL_BIND_HOST`; a non-loopback value needs `KESTREL_ALLOW_NON_LOOPBACK_BIND=1`
-- `KESTREL_UPSTREAM_TIMEOUT_MS`, `KESTREL_SESSION_TTL_S`, `KESTREL_MAX_SESSIONS`
+- `KESTREL_UPSTREAM_TIMEOUT_MS`, `KESTREL_SESSION_TTL_S`, `KESTREL_SESSION_IDLE_TTL_S`, `KESTREL_MAX_SESSIONS`
 - `KESTREL_REVISION`
 
 Invalid or unsafe config refuses to start (`ConfigError`).
