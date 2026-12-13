@@ -42,10 +42,37 @@ from controller.model_runtime import FixtureModelRuntime
 from controller.orchestration import OrchestrationError, Orchestrator
 from controller.peers import PeerClient, PeerError
 
+MAX_REQUEST_BYTES = 131072
+SESSION_ADMISSION_LIMIT = 60
+SESSION_ADMISSION_WINDOW_SECONDS = 60
+PRODUCT_ROLES = {"viewer", "operator", "reviewer"}
+
 
 class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str):
         self.status, self.code, self.message = status, code, message
+
+
+class BoundedPostBody:
+    """Reject an oversized ASGI stream before the JSON middleware buffers it."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        received = 0
+
+        async def bounded_receive():
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > MAX_REQUEST_BYTES:
+                raise ApiError(413, "invalid_request", "Request too large")
+            return message
+
+        return await self.app(scope, bounded_receive, send)
 
 
 def now() -> datetime:
@@ -99,6 +126,9 @@ def create_app(config: dict | None = None) -> FastAPI:
           PRIMARY KEY(caller, operation, key));
         CREATE TABLE IF NOT EXISTS controller_limits_registry (
           limits_ref TEXT PRIMARY KEY, document TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS controller_session_admission (
+          singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+          window_started INTEGER NOT NULL, attempts INTEGER NOT NULL);
         """)
         if db.execute("SELECT version FROM controller_schema").fetchall() != [(1,)]:
             raise ValueError("unsupported controller schema")
@@ -249,14 +279,16 @@ def create_app(config: dict | None = None) -> FastAPI:
             size = request.headers.get("content-length")
             if request.method == "POST" and (
                 not size
-                or not size.isdigit()
-                or int(size) > 131072
+                or not size.isascii()
+                or not size.isdecimal()
+                or len(size.lstrip("0")) > len(str(MAX_REQUEST_BYTES))
+                or int(size.lstrip("0") or "0") > MAX_REQUEST_BYTES
                 or request.headers.get("transfer-encoding")
             ):
                 raise ApiError(413, "invalid_request", "Request too large")
             if request.method == "POST":
                 raw = await request.body()
-                if len(raw) > 131072 or size is None or len(raw) != int(size):
+                if size is None or len(raw) != int(size.lstrip("0") or "0"):
                     raise ApiError(413, "invalid_request", "Invalid request size")
                 try:
                     parsed = json.loads(
@@ -281,16 +313,22 @@ def create_app(config: dict | None = None) -> FastAPI:
             response = error(request, exc.status, exc.code, exc.message)
         except Exception:  # noqa: BLE001 - sanitize unexpected failures at boundary
             response = error(request, 500, "failed", "Internal error")
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Request-ID"] = request.state.correlation_header
         return response
 
     def error(request: Request, status: int, code: str, message: str) -> JSONResponse:
+        headers = {"Cache-Control": "no-store"}
+        if status == 429:
+            headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
         return JSONResponse(
             status_code=status,
+            headers=headers,
             content={
                 "schema_version": "1.0",
                 "request_id": request.state.request_id,
-                "error": {"code": code, "message": message, "retryable": False},
+                "error": {"code": code, "message": message, "retryable": status == 429},
             },
         )
 
@@ -344,6 +382,14 @@ def create_app(config: dict | None = None) -> FastAPI:
         if not authorization or not authorization.startswith("Bearer "):
             raise ApiError(401, "unauthenticated", "Authentication required")
         token = authorization[7:]
+        if (
+            not token
+            or len(token) > 4096
+            or not token.isascii()
+            or not token.isprintable()
+            or any(c.isspace() for c in token)
+        ):
+            raise ApiError(401, "unauthenticated", "Authentication required")
         principal = None
         for configured, value in identities.items():
             if hmac.compare_digest(token.encode(), configured.encode()):
@@ -426,18 +472,56 @@ def create_app(config: dict | None = None) -> FastAPI:
             },
         )
 
-    @app.get("/v1/session")
-    async def validate_session(
-        request: Request, principal: dict = Depends(authenticate)
-    ):
-        """Validate an operator credential without creating or mutating state.
+    def reserve_session_admission() -> None:
+        # Shared across workers using the same Controller database.
+        # No credentials or caller-supplied network identifiers are stored.
+        try:
+            with closing(sqlite3.connect(path, timeout=1)) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                started = int(now().timestamp())
+                row = db.execute(
+                    "SELECT window_started, attempts FROM controller_session_admission "
+                    "WHERE singleton=1"
+                ).fetchone()
+                if row is None or started - row[0] >= SESSION_ADMISSION_WINDOW_SECONDS:
+                    db.execute(
+                        "INSERT INTO controller_session_admission VALUES (1, ?, 1) "
+                        "ON CONFLICT(singleton) DO UPDATE SET "
+                        "window_started=excluded.window_started, attempts=1",
+                        (started,),
+                    )
+                elif row[1] >= SESSION_ADMISSION_LIMIT:
+                    raise ApiError(429, "rate_limited", "Sign-in temporarily limited")
+                else:
+                    db.execute(
+                        "UPDATE controller_session_admission SET attempts=attempts+1 "
+                        "WHERE singleton=1"
+                    )
+        except sqlite3.Error as exc:
+            raise ApiError(
+                503, "dependency_unavailable", "Sign-in temporarily unavailable"
+            ) from exc
 
-        Product uses this before allocating its own browser session. Deliberately
-        return no roles, scopes, or identity data; Controller remains the
-        authorization authority for every subsequent operation.
-        """
-        del principal
-        return success(request, {"authenticated": True})
+    @app.get("/v1/session")
+    @app.get("/v1/auth/session")
+    def validate_session(
+        request: Request, authorization: Annotated[str | None, Header()] = None
+    ):
+        reserve_session_admission()
+        principal = authenticate(authorization)
+        if not any(
+            isinstance(role, str) and role in PRODUCT_ROLES
+            for role in principal["roles"]
+        ):
+            raise ApiError(401, "unauthenticated", "Authentication required")
+        # Credential admission is not permission to access any target or run.
+        data = {"authenticated": True}
+        if request.url.path == "/v1/auth/session":
+            data["mode"] = mode
+        return JSONResponse(
+            success(request, data),
+            headers={"Cache-Control": "no-store"},
+        )
 
     @app.post("/v1/targets")
     async def register_target(
@@ -895,6 +979,7 @@ def create_app(config: dict | None = None) -> FastAPI:
         from contracts.candidate_runtime import configure_candidate
 
         configure_candidate(app, "controller", config.get("candidate_backend"))
+    app.add_middleware(BoundedPostBody)
     return app
 
 

@@ -40,6 +40,8 @@ STAGES = [
     ("REPORT", "completed", "run_complete", "Fixture run complete"),
 ]
 APPROVAL_STAGE = 3
+SESSION_ADMISSION_LIMIT = 60
+SESSION_ADMISSION_WINDOW_SECONDS = 60
 TERMINAL = {"completed", "halted", "denied", "uncertain", "failed"}
 
 
@@ -90,6 +92,8 @@ class FixtureState:
         self.reads = 0
         self.counter = 0
         self.lock = threading.Lock()
+        self.admission_started = time.monotonic()
+        self.admission_attempts = 0
 
 
 def _error(
@@ -573,10 +577,30 @@ def create_fixture_app(
         )
 
     @app.get("/v1/session")
+    @app.get("/v1/auth/session")
     async def validate_session(request: Request):
-        if principal(request) is None:
+        # Fixture-only process-local budget; no operational credentials here.
+        with state.lock:
+            current = time.monotonic()
+            if current - state.admission_started >= SESSION_ADMISSION_WINDOW_SECONDS:
+                state.admission_started = current
+                state.admission_attempts = 0
+            if state.admission_attempts >= SESSION_ADMISSION_LIMIT:
+                response = fail(request, 429, "rate_limited", "Sign-in temporarily limited", retryable=True)
+                response.headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
+                return response
+            state.admission_attempts += 1
+        if (resp := await gate(request, None)) is not None:
+            return resp
+        who = principal(request)
+        if who is None or not any(role in {"viewer", "operator", "reviewer"} for role in who["roles"]):
             return fail(request, 401, "unauthenticated", "Authentication required")
-        return ok(request, {"authenticated": True})
+        data = {"authenticated": True}
+        if request.url.path == "/v1/auth/session":
+            data["mode"] = "standalone_fixture"
+        response = ok(request, data)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/v1/candidate/runs/{run_id}")
     async def candidate_unavailable(request: Request, run_id: str):
@@ -914,8 +938,18 @@ def create_fixture_app(
 
     # ------------------------------------------ fixture-only test hooks
 
+    def fixture_control(request: Request, roles: set[str]):
+        who = principal(request)
+        if who is None:
+            return fail(request, 401, "unauthenticated", "Authentication required")
+        if not roles.intersection(who.get("roles", [])):
+            return fail(request, 403, "denied", "Role not permitted")
+        return None
+
     @app.get("/fixture/state")
-    async def fixture_state():
+    async def fixture_state(request: Request):
+        if denied := fixture_control(request, {"operator", "viewer"}):
+            return denied
         return {
             "scenario": state.scenario,
             "mutations": state.mutations,
@@ -924,7 +958,9 @@ def create_fixture_app(
         }
 
     @app.post("/fixture/scenario/{name}")
-    async def fixture_scenario(name: str):
+    async def fixture_scenario(name: str, request: Request):
+        if denied := fixture_control(request, {"operator"}):
+            return denied
         if name not in SCENARIOS:
             return JSONResponse({"error": "unknown scenario"}, status_code=400)
         state.scenario = name

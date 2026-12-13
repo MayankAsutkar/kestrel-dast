@@ -48,13 +48,13 @@ class Anchor:
         return self.file is not None and self.key is not None
 
     def mac(self, seq: int, digest: str) -> str:
-        assert self.key is not None
+        if self.key is None:
+            raise AuditUnavailable("anchor key not configured")
         return hmac.new(self.key, f"{seq}:{digest}".encode(), hashlib.sha256).hexdigest()
 
     def write(self, seq: int, digest: str) -> None:
-        if not self.configured:
+        if self.dir is None or self.file is None or self.key is None:
             raise AuditUnavailable("anchor not configured")
-        assert self.dir is not None and self.file is not None
         line = json.dumps({"seq": seq, "hash": digest, "mac": self.mac(seq, digest)})
         with self._lock:
             self.dir.mkdir(parents=True, exist_ok=True)
@@ -65,9 +65,8 @@ class Anchor:
 
     def read(self) -> tuple[list[dict[str, Any]], bool]:
         """Returns (entries, all_macs_valid)."""
-        if not self.configured:
+        if self.file is None or self.key is None:
             return [], False
-        assert self.file is not None
         if not self.file.exists():
             return [], True
         entries: list[dict[str, Any]] = []

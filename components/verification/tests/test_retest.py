@@ -211,3 +211,55 @@ def test_newer_verified_regression_reopens_and_prevents_stale_fixed_replay(lifec
         assert triage.current_head(db, finding.finding_id).finding.status == "reopened"
     with pytest.raises(retest.RetestConflict):
         finish(repo, finding, fixed, ["fixed"])
+
+
+def test_retest_requires_both_persisted_run_scopes(lifecycle):
+    from fastapi.testclient import TestClient
+
+    from verification.api import create_app
+
+    repo, finding, original = lifecycle
+    request, review = new_request(repo, finding)
+    scopes = {
+        "first": [original.run_id],
+        "second": [review.run_id],
+        "both": [original.run_id, review.run_id],
+    }
+    principals = {
+        key: {"targets": [finding.target_ref], "runs": runs}
+        for key, runs in scopes.items()
+    }
+    with TestClient(create_app(repo, mode="standalone", tokens=principals)) as client:
+
+        def post(endpoint, credential, payload):
+            return client.post(
+                "/v1/" + endpoint,
+                headers={
+                    "Authorization": "Bearer " + credential,
+                    "Idempotency-Key": endpoint,
+                },
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "r",
+                    "data": payload.model_dump(),
+                },
+            )
+
+        for key in ("first", "second"):
+            assert post("retest-plan", key, request).status_code == 403
+        approved = post("retest-plan", "both", request)
+        assert approved.status_code == 200
+        with repo.connect() as db:
+            binding = repo.binding(db, approved.json()["data"]["plans"][0]["plan_id"])
+        payload = RetestResultInput(
+            finding=finding,
+            test_plan=binding.plan,
+            revision=binding.revision,
+            evidence_refs=["second"],
+        )
+        for key in ("first", "second"):
+            assert post("retest-result", key, payload).status_code == 403
+        repo.add_fixture(fixture(binding, measurement(binding), evidence_ref="second"))
+        assert post("retest-result", "both", payload).status_code == 200
+        for key in ("first", "second"):
+            assert post("retest-result", key, payload).status_code == 403

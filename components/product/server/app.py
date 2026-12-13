@@ -62,6 +62,7 @@ ID_PATTERN = r"^[A-Za-z0-9._:-]{1,256}$"
 CURSOR_PATTERN = r"^[A-Za-z0-9._:=-]{1,256}$"
 STANDALONE_UPSTREAM_MODES = {"standalone", "standalone_fixture"}
 HEALTH_CACHE_SECONDS = 5.0
+MAX_SESSION_ADMISSIONS_IN_FLIGHT = 8
 
 Id = Annotated[str, PathParam(pattern=ID_PATTERN)]
 
@@ -91,7 +92,10 @@ def _json_strict(raw: bytes) -> object:
             out[key] = value
         return out
 
-    return json.loads(raw, object_pairs_hook=pairs)
+    def reject_constant(_):
+        raise ValueError("non-finite number")
+
+    return json.loads(raw, object_pairs_hook=pairs, parse_constant=reject_constant)
 
 
 def validated(model: type[BaseModel], data):
@@ -114,6 +118,7 @@ def create_app(
         idle_ttl_seconds=settings.session_idle_ttl_seconds,
     )
     health_cache: dict = {"at": 0.0, "value": None}
+    admissions_in_flight = 0
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -157,6 +162,7 @@ def create_app(
                 "error": {"code": code, "message": message, "retryable": retryable},
             },
             status_code=status,
+            headers={"Retry-After": "60"} if status == 429 else None,
         )
 
     async def controller_status(force: bool = False) -> dict:
@@ -229,6 +235,9 @@ def create_app(
             if len(chunks) + len(chunk) > MAX_BODY:
                 raise ProductError(413, "invalid_request", "Request too large")
             chunks.extend(chunk)
+        media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type != "application/json":
+            raise ProductError(400, "invalid_request", "Expected application/json")
         return bytes(chunks)
 
     async def body(request: Request, model: type[BaseModel]) -> dict:
@@ -237,7 +246,7 @@ def create_app(
             parsed = _json_strict(raw)
             data = parsed["data"] if isinstance(parsed, dict) and "data" in parsed else parsed
             return model.model_validate(data).model_dump()
-        except (ValueError, KeyError, TypeError, ValidationError) as exc:
+        except (ValueError, KeyError, TypeError, RecursionError, ValidationError) as exc:
             raise ProductError(400, "invalid_schema", "Request failed schema validation") from exc
 
     async def upstream(session: Session, method: str, path: str, **kwargs):
@@ -289,7 +298,8 @@ def create_app(
             # is only accepted together with the CSRF token check.
             return True
         host = request.headers.get("host", "")
-        return origin in {f"http://{host}", f"https://{host}"}
+        scheme = "https" if settings.mode == "integrated" else request.url.scheme
+        return origin == f"{scheme}://{host}"
 
     @app.exception_handler(ProductError)
     async def product_error(request: Request, exc: ProductError):
@@ -373,33 +383,46 @@ def create_app(
 
     @app.post("/api/session")
     async def login(request: Request):
-        raw = await limited_body(request)
+        nonlocal admissions_in_flight
+        if admissions_in_flight >= MAX_SESSION_ADMISSIONS_IN_FLIGHT:
+            raise ProductError(429, "rate_limited", "Sign-in temporarily limited", True)
+        admissions_in_flight += 1
         try:
-            parsed = _json_strict(raw)
-            token = parsed["token"] if isinstance(parsed, dict) else None
+            raw = await limited_body(request)
+            try:
+                parsed = _json_strict(raw)
+                token = parsed["token"] if isinstance(parsed, dict) else None
+                if not isinstance(token, str) or set(parsed) != {"token"}:
+                    raise ValueError
+                sessions.validate_token(token)
+            except (ValueError, KeyError, TypeError, RecursionError) as exc:
+                raise ProductError(400, "invalid_request", "Provide a controller token") from exc
+            try:
+                admission = await app.state.client.call("GET", "/v1/auth/session", token=token)
+            except UpstreamError as exc:
+                if exc.status in {401, 403}:
+                    raise ProductError(401, "unauthenticated", "Authentication required") from exc
+                if exc.status == 429:
+                    raise ProductError(429, "rate_limited", "Sign-in temporarily limited", True) from exc
+                raise ProductError(
+                    503, "dependency_unavailable", "Sign-in temporarily unavailable", True
+                ) from exc
             if (
-                not isinstance(token, str)
-                or not token
-                or len(token) > 4096
-                or not token.isascii()
-                or any(ord(char) <= 32 or ord(char) == 127 for char in token)
-                or set(parsed) != {"token"}
+                not isinstance(admission, dict)
+                or set(admission) != {"authenticated", "mode"}
+                or admission["authenticated"] is not True
+                or not isinstance(admission["mode"], str)
             ):
-                raise ValueError
-            # Verify the credential before reserving bounded session capacity.
-            # Controller remains the authorization authority for every action.
-            identity = await app.state.client.call("GET", "/v1/session", token=token)
-            if identity != {"authenticated": True}:
-                raise UpstreamError(502, "invalid_upstream", "Controller session response invalid")
-            session = sessions.rotate(request.cookies.get(COOKIE), token)
-        except UpstreamError as exc:
-            if exc.status in (401, 403):
-                raise ProductError(401, "unauthenticated", "Controller token was not accepted") from None
-            raise
-        except SessionCapacityError as exc:
-            raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
-        except (ValueError, KeyError, TypeError) as exc:
-            raise ProductError(400, "invalid_request", "Provide a controller token") from exc
+                raise ProductError(502, "invalid_upstream", "Invalid sign-in response")
+            modes = {"integrated"} if settings.mode == "integrated" else STANDALONE_UPSTREAM_MODES
+            if admission["mode"] not in modes:
+                raise ProductError(503, "controller_mode_mismatch", "Sign-in temporarily unavailable")
+            try:
+                session = sessions.rotate(request.cookies.get(COOKIE), token)
+            except SessionCapacityError as exc:
+                raise ProductError(503, "session_capacity", "Sign-in temporarily unavailable", True) from exc
+        finally:
+            admissions_in_flight -= 1
         response = envelope(request, {"authenticated": True, "csrf": session.csrf, "run_ids": []})
         response.set_cookie(
             COOKIE,

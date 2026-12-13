@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from tests.conftest import DEPLOYER, OPERATOR, TARGET, VIEWER, Harness
+from tests.conftest import OPERATOR, TARGET, VIEWER, Harness
 
 RUN_GETS = [
     "/api/v1/runs/{run}",
@@ -113,13 +113,58 @@ def test_new_login_at_capacity_does_not_evict_existing_session(make_harness):
     h = make_harness(env={"KESTREL_MAX_SESSIONS": "1"})
     h.login()
     original_cookie = h.client.cookies.get("kestrel_session")
+    rejected = h.client.post("/api/session", json={"token": "invalid-synthetic-token"})
+    assert rejected.status_code == 401
     h.client.cookies.clear()
-    rejected = h.client.post("/api/session", json={"token": DEPLOYER})
+    rejected = h.client.post("/api/session", json={"token": VIEWER})
     assert rejected.status_code == 503
     assert rejected.json()["error"]["code"] == "session_capacity"
     h.client.cookies.set("kestrel_session", original_cookie)
     assert h.client.cookies.get("kestrel_session") == original_cookie
     assert h.client.get("/api/session").json()["data"]["authenticated"] is True
+
+
+def test_login_requires_valid_upstream_credentials_before_admission(make_harness):
+    h = make_harness(env={"KESTREL_MAX_SESSIONS": "1"})
+    for token in ("invalid-synthetic-token", "test-deployer-token"):
+        response = h.client.post("/api/session", json={"token": token})
+        assert response.status_code == 401
+        assert "set-cookie" not in response.headers
+        assert len(h.app.state.sessions) == 0
+    h.login()
+    assert len(h.app.state.sessions) == 1
+
+
+def test_login_fails_closed_when_upstream_unavailable_or_incompatible(make_harness):
+    for scenario in ("unavailable", "stale_version", "delayed"):
+        h = make_harness(scenario=scenario, delay=0.3, env={"KESTREL_UPSTREAM_TIMEOUT_MS": "100"})
+        response = h.client.post("/api/session", json={"token": OPERATOR})
+        assert response.status_code == 503
+        assert "set-cookie" not in response.headers
+        assert len(h.app.state.sessions) == 0
+
+
+def test_shared_upstream_admission_limit_returns_429_and_preserves_session(harness, monkeypatch):
+    from fixtures.controller import fixture_controller
+
+    monkeypatch.setattr(fixture_controller, "SESSION_ADMISSION_LIMIT", 2)
+    harness.login()
+    response = harness.client.post("/api/session", json={"token": "invalid-synthetic-token"})
+    assert response.status_code == 401
+    limited = harness.client.post("/api/session", json={"token": VIEWER})
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "60"
+    assert "set-cookie" not in limited.headers
+    assert len(harness.app.state.sessions) == 1
+    assert harness.client.get("/api/session").json()["data"]["authenticated"] is True
+
+
+def test_login_rejects_fixture_admission_in_integrated_mode(make_harness):
+    h = make_harness(env={"KESTREL_MODE": "integrated", "KESTREL_CONTROLLER_URL": "http://controller:8101"})
+    response = h.client.post("/api/session", json={"token": OPERATOR})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "controller_mode_mismatch"
+    assert len(h.app.state.sessions) == 0
 
 
 def test_login_rejects_oversized_stream_without_content_length(harness):
@@ -174,6 +219,14 @@ def test_logout_requires_csrf_and_clears_session(harness):
     res = harness.client.delete("/api/session", headers={"X-Kestrel-CSRF": harness.csrf})
     assert res.status_code == 200
     assert harness.client.get("/api/v1/runs/x").status_code == 401
+
+
+def test_upstream_401_destroys_session(harness):
+    harness.login()
+    harness.state.tokens = {key: value for key, value in harness.state.tokens.items() if key != OPERATOR}
+    res = harness.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 401
+    assert harness.client.get("/api/session").json()["data"]["authenticated"] is False
 
 
 def test_invalid_token_never_creates_a_session(harness):
@@ -289,8 +342,9 @@ def test_controller_not_ready_propagates_to_product_readiness(make_harness):
 
 
 def test_scenario_unavailable_shows_no_data(make_harness):
-    h = make_harness(scenario="unavailable")
+    h = make_harness()
     h.login()
+    h.state.scenario = "unavailable"
     res = h.client.get("/api/v1/runs/fx-run-0001/findings")
     assert res.status_code == 503
     body = res.json()
@@ -313,11 +367,11 @@ def test_scenario_malformed_rejected(make_harness):
 
 
 def test_scenario_stale_version_rejected(make_harness):
-    h = make_harness(scenario="stale_version")
-    res = h.client.post("/api/session", json={"token": OPERATOR})
-    assert res.status_code == 502
-    assert h.client.get("/api/session").json()["data"]["authenticated"] is False
-    assert len(h.app.state.sessions) == 0
+    h = make_harness()
+    h.login()
+    h.state.scenario = "stale_version"
+    res = h.client.get("/api/v1/runs/fx-run-0001")
+    assert res.status_code == 503  # health also stale -> controller not compatible
     meta = h.client.get("/api/meta").json()["data"]
     assert meta["controller"]["reachable"] is False
     assert meta["controller"]["reason"] == "version_mismatch"
@@ -336,8 +390,9 @@ def test_scenario_empty_is_truthful(make_harness):
 
 
 def test_scenario_delayed_times_out_truthfully(make_harness):
-    h = make_harness(scenario="delayed", delay=0.5, env={"KESTREL_UPSTREAM_TIMEOUT_MS": "150"})
+    h = make_harness(delay=0.5, env={"KESTREL_UPSTREAM_TIMEOUT_MS": "150"})
     h.login()
+    h.state.scenario = "delayed"
     res = h.client.get("/api/v1/runs/fx-run-0001")
     assert res.status_code in {503, 504}
     assert res.json()["error"]["code"] == "dependency_unavailable"
@@ -590,6 +645,16 @@ def test_candidate_projection_projects_sanitized_verification_and_refuses_live_c
     evidence_payload = {"status": "unavailable"}
 
     def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/auth/session":
+            assert request.headers.get("Authorization") == f"Bearer {OPERATOR}"
+            return httpx.Response(
+                200,
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "a",
+                    "data": {"authenticated": True, "mode": "standalone_fixture"},
+                },
+            )
         if request.url.path == "/v1/health":
             return httpx.Response(
                 200,
@@ -619,10 +684,14 @@ def test_candidate_projection_projects_sanitized_verification_and_refuses_live_c
                     },
                 },
             )
-        if request.url.path == "/v1/session":
+        if request.url.path == "/v1/auth/session":
             return httpx.Response(
                 200,
-                json={"schema_version": "1.0", "request_id": "s", "data": {"authenticated": True}},
+                json={
+                    "schema_version": "1.0",
+                    "request_id": "s",
+                    "data": {"authenticated": True, "mode": "standalone_fixture"},
+                },
             )
         if request.url.path == "/v1/candidate/runs/run-cand-1":
             return httpx.Response(
@@ -709,3 +778,65 @@ def test_candidate_projection_projects_sanitized_verification_and_refuses_live_c
         unsupp = client.get("/api/v1/candidate/runs/run-cand-1")
         assert unsupp.status_code == 200
         assert unsupp.json()["data"]["evidence"]["status"] == "unsupported"
+
+
+def test_fixture_controls_require_role_even_during_outage(harness):
+    from fastapi.testclient import TestClient
+
+    with TestClient(harness.fixture) as client:
+        path = "/fixture/scenario/unavailable"
+        assert client.post(path).status_code == 401
+        assert client.post(path, headers={"Authorization": "Bearer " + VIEWER}).status_code == 403
+        assert client.get("/fixture/state").status_code == 401
+        operator = {"Authorization": "Bearer " + OPERATOR}
+        assert client.post(path, headers=operator).status_code == 200
+        assert client.post("/fixture/scenario/valid", headers=operator).status_code == 200
+
+
+def test_browser_session_admission_rejects_simple_content_type_and_different_scheme(harness):
+    assert (
+        harness.client.post(
+            "/api/session", content=json.dumps({"token": OPERATOR}), headers={"Content-Type": "text/plain"}
+        ).status_code
+        == 400
+    )
+    assert (
+        harness.client.post(
+            "/api/session", json={"token": OPERATOR}, headers={"Origin": "https://testserver"}
+        ).status_code
+        == 403
+    )
+    assert len(harness.app.state.sessions) == 0
+
+
+def test_concurrent_admission_is_bounded_and_failed_validation_releases_slot(harness, monkeypatch):
+    import asyncio
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from server import app
+
+    entered = threading.Event()
+    release = threading.Event()
+    original = harness.app.state.client.call
+
+    async def invalid_reply(*args, **kwargs):
+        entered.set()
+        await asyncio.to_thread(release.wait, 5)
+        return {"authenticated": "yes", "mode": "standalone"}
+
+    monkeypatch.setattr(app, "MAX_SESSION_ADMISSIONS_IN_FLIGHT", 1)
+    monkeypatch.setattr(harness.app.state.client, "call", invalid_reply)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(harness.client.post, "/api/session", json={"token": OPERATOR})
+        try:
+            assert entered.wait(5)
+            busy = harness.client.post("/api/session", json={"token": VIEWER})
+            assert busy.status_code == 429
+            assert "set-cookie" not in busy.headers
+        finally:
+            release.set()
+        assert pending.result(timeout=5).status_code == 502
+    assert len(harness.app.state.sessions) == 0
+    monkeypatch.setattr(harness.app.state.client, "call", original)
+    assert harness.login().status_code == 200

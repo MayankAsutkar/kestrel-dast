@@ -28,7 +28,7 @@ import os
 import time
 
 import requests
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, abort, jsonify, request, send_from_directory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Locate index.html whether files are laid out as backend/ + frontend/,
@@ -41,7 +41,20 @@ _candidates = [
 FRONTEND_DIR = next((c for c in _candidates if os.path.exists(os.path.join(c, "index.html"))), HERE)
 ROOT = HERE  # audit.jsonl and findings.md are written next to app.py
 
-app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
+app = Flask(__name__, static_folder=None)
+PUBLIC_ASSETS = {
+    "landing.html", "index.html", "scan.html", "play.html", "graph.html",
+    "inventory.html", "findings.html", "audit.html", "style.css",
+    "charts.js", "common.js", "hero.js",
+}
+
+
+@app.get("/<path:asset>")
+def public_asset(asset):
+    if asset not in PUBLIC_ASSETS:
+        abort(404)
+    return send_from_directory(FRONTEND_DIR, asset)
+
 
 HOST = "127.0.0.1:5000"
 ALLOWLIST = {HOST}
@@ -417,7 +430,7 @@ def api_run_scan():
 @app.get("/api/state")
 def api_state():
     if LAST_SCAN["result"] is None:
-        LAST_SCAN["result"] = run_scan()
+        return jsonify({"status": "idle", "result": None}), 200
     return jsonify(LAST_SCAN["result"])
 
 
@@ -437,9 +450,5 @@ def index():
 
 
 if __name__ == "__main__":
-    open(os.path.join(ROOT, "audit.jsonl"), "w").close()
-    # Charts warm up lazily on the first /api/state call (once the server is
-    # actually listening) — running the scan here would HTTP a server that
-    # isn't up yet.
     print("Kestrel Mission Control: http://127.0.0.1:5000")
     app.run(host="127.0.0.1", port=5000, threaded=True)
