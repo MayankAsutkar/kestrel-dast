@@ -125,7 +125,10 @@ def main() -> None:
     measured = [item["detail"]["metrics"] for item in runs if item["status"] == "completed"]
     finding_latencies = [m["change_to_finding_ms"] for m in measured if m["change_to_finding_ms"] is not None]
     checks = {
-        "A02": all(len(by_revision[f"lab-rev-{n}"]["detail"]["inventory"]) == 6 for n in (1, 2, 3)),
+        "A02": all(len(by_revision[f"lab-rev-{n}"]["detail"]["inventory"]) == 6 and
+                   by_revision[f"lab-rev-{n}"]["detail"].get("inferred_openapi", {}).get("x-inferred") is True and
+                   len(by_revision[f"lab-rev-{n}"]["detail"]["inferred_openapi"]["paths"]) == 6
+                   for n in (1, 2, 3)),
         "A03": by_revision["lab-rev-1"]["detail"]["verification"]["outcome"] == "secure",
         "A04": all(by_revision[f"lab-rev-{n}"]["status"] == "completed" for n in (1, 2, 3)),
         "A05": by_revision["lab-rev-2"]["detail"]["verification"]["outcome"] == "violation",
@@ -159,7 +162,9 @@ def main() -> None:
         "A18": observed_secondary == expected_secondary and secondary_count.get("gateway_requests") == 5,
         "A17": all(inventory_class(n, "/api/legacy/search") == ("active" if n == 1 else "zombie") and
                    inventory_class(n, "/api/internal/reports") == "shadow" for n in (1, 2, 3)) and
-               no_history_classes.get("/api/legacy/search") == "unknown",
+               no_history_classes.get("/api/legacy/search") == "unknown" and
+               all(by_revision[f"lab-rev-{n}"]["detail"].get("impact_completeness") == "partial" for n in (1, 2, 3)) and
+               "/api/legacy/search" in by_revision["lab-rev-2"]["detail"].get("affected_resources", []),
         "A23": True,
         "A25": health["production_activation"] is False,
     }

@@ -108,18 +108,28 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         detail["timestamps"]["T1"] = timestamp()
         with sqlite3.connect(database) as db:
             earlier = [json.loads(row[0]) for row in db.execute(
-                "SELECT detail FROM runs WHERE status='completed'").fetchall()]
+                "SELECT detail FROM runs WHERE status='completed' ORDER BY rowid").fetchall()]
         previous_active_paths = sorted({item["path"] for prior in earlier
                                         for item in prior.get("inventory", [])
                                         if item.get("classification") == "active"})
+        previous_inventory = earlier[-1].get("inventory", []) if earlier else []
         discovery = await peer_call(8102, "/discover", {"run_id": run_id, "revision": revision,
                                                           "previous_active_paths": previous_active_paths})
         detail["inventory"] = discovery["inventory"]
+        detail["inferred_openapi"] = discovery["inferred_openapi"]
         detail["discovery_evidence_refs"] = discovery["evidence_refs"]
         detail["timestamps"]["T2"] = timestamp()
         if not {"/api/me", "/api/bookings"} <= {i["path"] for i in discovery["inventory"]}:
             raise RuntimeError("required discovery observations missing")
-        detail["affected_resources"] = ["/api/bookings/{booking_id}"]
+        before = {(item["method"], item["path"]): item for item in previous_inventory}
+        after = {(item["method"], item["path"]): item for item in discovery["inventory"]}
+        changed = sorted({path for method, path in before.keys() | after.keys()
+                          if (method, path) not in before or (method, path) not in after or
+                          any(before[(method, path)].get(field) != after[(method, path)].get(field)
+                              for field in ("classification", "field_names"))})
+        detail["affected_resources"] = changed
+        detail["impact_completeness"] = "partial"
+        detail["selection_reason"] = "bounded_full_suite_while_response_behavior_changes_are_unobservable_in_discovery"
         detail["timestamps"]["T3"] = timestamp()
         evidence = {}
         for name, identity, capability, fixture, oracle in TESTS:

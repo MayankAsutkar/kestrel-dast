@@ -21,6 +21,24 @@ class DiscoverRequest(BaseModel):
     previous_active_paths: list[str] = Field(default_factory=list, max_length=32)
 
 
+def inferred_openapi(inventory: list[dict], revision: str) -> dict:
+    """Project only observed routes; response shapes and auth remain unknown."""
+    paths: dict[str, dict] = {}
+    for item in inventory:
+        path = item["path"]
+        parameters = [{"name": part[1:-1], "in": "path", "required": True, "schema": {}}
+                      for part in path.split("/") if part.startswith("{") and part.endswith("}")]
+        paths.setdefault(path, {})[item["method"].lower()] = {
+            "parameters": parameters,
+            "responses": {"default": {"description": "Response schema not inferred"}},
+            "x-evidence-refs": [item["evidence_ref"]],
+            "x-inventory-classification": item["classification"],
+        }
+    return {"openapi": "3.1.0", "info": {"title": "Kestrel live observed API", "version": revision},
+            "paths": paths, "x-inferred": True,
+            "x-limitations": ["Approved synthetic observations only", "Authentication and response schemas not inferred"]}
+
+
 @app.get("/health")
 async def health():
     return {"component": "discovery", "ready": bool(os.getenv("LAB_DISCOVERY_TOKEN"))}
@@ -80,5 +98,6 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
             "evidence_ref": item["evidence_ref"],
         })
     return {"run_id": req.run_id, "revision": req.revision, "inventory": inventory,
+            "inferred_openapi": inferred_openapi(inventory, req.revision),
             "evidence_refs": [i["evidence_ref"] for i in items],
             "audit_refs": observed["audit_refs"]}
