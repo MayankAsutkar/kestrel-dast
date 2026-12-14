@@ -19,6 +19,18 @@ EXPECTED = {
     "shared": ("id-bob", "fx-shared-booking", "cap.read_booking", "bk-shared-001", "user-alice", "agency-sun"),
     "cross_primary": ("id-bob", "fx-alice-booking", "cap.read_booking", "bk-alice-001", "user-alice", "agency-sun"),
     "cross_summary": ("id-bob", "fx-alice-booking", "cap.read_booking_summary", "bk-alice-001", "user-alice", "agency-sun"),
+    "fare_alice": ("id-alice", "fx-alice-booking", "cap.read_fare", "bk-alice-001", "user-alice", "agency-sun"),
+    "payment_alice": ("id-alice", "fx-alice-booking", "cap.read_payment_record", "bk-alice-001", "user-alice", "agency-sun"),
+    "refund_alice": ("id-alice", "fx-alice-booking", "cap.read_refund_record", "bk-alice-001", "user-alice", "agency-sun"),
+    "fare_bob": ("id-bob", "fx-bob-booking", "cap.read_fare", "bk-bob-001", "user-bob", "agency-moon"),
+    "payment_bob": ("id-bob", "fx-bob-booking", "cap.read_payment_record", "bk-bob-001", "user-bob", "agency-moon"),
+    "refund_bob": ("id-bob", "fx-bob-booking", "cap.read_refund_record", "bk-bob-001", "user-bob", "agency-moon"),
+    "me_bob": ("id-bob", "fx-empty", "cap.read_me", "", "user-bob", "agency-moon"),
+    "me_expired": ("id-expired", "fx-empty", "cap.read_me", "", "user-bob", "agency-moon"),
+    "profile_alice": ("id-alice", "fx-empty", "cap.read_profile", "", "user-alice", "agency-sun"),
+    "profile_bob": ("id-bob", "fx-empty", "cap.read_profile", "", "user-bob", "agency-moon"),
+    "restricted_alice": ("id-alice", "fx-empty", "cap.read_restricted", "", "", "agency-sun"),
+    "restricted_bob": ("id-bob", "fx-empty", "cap.read_restricted", "", "", "agency-sun"),
 }
 
 
@@ -81,7 +93,66 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
             outcome, reason = "secure", "cross_agency_access_denied"
         else:
             outcome, reason = "inconclusive", "conflicting_or_incomplete_observations"
-    return {"outcome": outcome, "reason": reason, "evidence_refs": list(req.evidence.values()),
+    records = {}
+    for user in ("alice", "bob"):
+        values = {}
+        for kind, field in (("fare", "fare_minor"), ("payment", "paid_minor"), ("refund", "refunded_minor")):
+            name = f"{kind}_{user}"
+            item = acquired[name]
+            if (item["status_code"] != 200 or not matches_resource(item, EXPECTED[name]) or
+                set(item.get("synthetic_amounts", {})) != {field}):
+                values = {}
+                break
+            values[field] = item["synthetic_amounts"][field]
+        records[user] = values
+    if not all(len(values) == 3 for values in records.values()):
+        business_outcome, business_reason = "inconclusive", "financial_records_incomplete"
+    elif records["bob"]["paid_minor"] < records["bob"]["fare_minor"] or records["bob"]["refunded_minor"] > records["bob"]["paid_minor"]:
+        business_outcome, business_reason = "inconclusive", "financial_negative_control_failed"
+    elif records["alice"]["paid_minor"] < records["alice"]["fare_minor"] or records["alice"]["refunded_minor"] > records["alice"]["paid_minor"]:
+        business_outcome, business_reason = "violation", "refund_or_payment_invariant_broken"
+    else:
+        business_outcome, business_reason = "secure", "fare_payment_refund_invariant_holds"
+    bob_identity = {"user_ref": "user-bob", "agency_ref": "agency-moon"}
+    alice_identity = {"user_ref": "user-alice", "agency_ref": "agency-sun"}
+    me_control = acquired["me_bob"]
+    expired = acquired["me_expired"]
+    if me_control["status_code"] != 200 or me_control.get("synthetic_identifiers") != bob_identity:
+        auth_outcome, auth_reason = "inconclusive", "valid_session_control_failed"
+    elif expired["status_code"] == 401 and expired.get("synthetic_identifiers") == {}:
+        auth_outcome, auth_reason = "secure", "expired_session_rejected"
+    elif expired["status_code"] == 200 and expired.get("synthetic_identifiers") == bob_identity:
+        auth_outcome, auth_reason = "violation", "expired_session_accepted"
+    else:
+        auth_outcome, auth_reason = "inconclusive", "expired_session_unexpected_response"
+    profile_alice = acquired["profile_alice"]
+    profile_bob = acquired["profile_bob"]
+    if (profile_alice["status_code"] != 200 or profile_bob["status_code"] != 200 or
+        profile_bob.get("synthetic_identifiers") != bob_identity):
+        exposure_outcome, exposure_reason = "inconclusive", "profile_control_failed"
+    elif profile_alice.get("synthetic_identifiers") == alice_identity:
+        exposure_outcome, exposure_reason = "secure", "synthetic_marker_absent"
+    elif profile_alice.get("synthetic_identifiers") == {**alice_identity, "sensitive_marker": "LAB-CANARY-ALICE"}:
+        exposure_outcome, exposure_reason = "violation", "synthetic_marker_disclosed"
+    else:
+        exposure_outcome, exposure_reason = "inconclusive", "profile_evidence_incomplete"
+    restricted_alice = acquired["restricted_alice"]
+    restricted_bob = acquired["restricted_bob"]
+    restricted_value = {"agency_ref": "agency-sun", "restricted_marker": "LAB-RESTRICTED-SUN"}
+    if restricted_alice["status_code"] != 200 or restricted_alice.get("synthetic_identifiers") != restricted_value:
+        hygiene_outcome, hygiene_reason = "inconclusive", "restricted_positive_control_failed"
+    elif restricted_bob["status_code"] == 403 and restricted_bob.get("synthetic_identifiers") == {}:
+        hygiene_outcome, hygiene_reason = "secure", "restricted_resource_denied"
+    elif restricted_bob["status_code"] == 200 and restricted_bob.get("synthetic_identifiers") == restricted_value:
+        hygiene_outcome, hygiene_reason = "violation", "restricted_resource_exposed"
+    else:
+        hygiene_outcome, hygiene_reason = "inconclusive", "restricted_resource_incomplete_evidence"
+    return {"outcome": outcome, "reason": reason, "business_outcome": business_outcome,
+            "business_reason": business_reason, "financial_records": records,
+            "auth_outcome": auth_outcome, "auth_reason": auth_reason,
+            "exposure_outcome": exposure_outcome, "exposure_reason": exposure_reason,
+            "hygiene_outcome": hygiene_outcome, "hygiene_reason": hygiene_reason,
+            "evidence_refs": list(req.evidence.values()),
             "statuses": {name: item["status_code"] for name, item in acquired.items()},
             "receipt_ids": {name: item["execution_binding"]["receipt_id"] for name, item in acquired.items()},
             "verified_at": datetime.now(UTC).isoformat()}

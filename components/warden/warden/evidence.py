@@ -58,7 +58,10 @@ def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
     approved = {
         "booking_id": {"bk-alice-001", "bk-bob-001", "bk-shared-001", "bk-held-001"},
         "owner_ref": {"user-alice", "user-bob"},
+        "user_ref": {"user-alice", "user-bob"},
         "agency_ref": {"agency-sun", "agency-moon"},
+        "sensitive_marker": {"LAB-CANARY-ALICE"},
+        "restricted_marker": {"LAB-RESTRICTED-SUN"},
     }
     try:
         data = json.loads(res.body)
@@ -68,6 +71,18 @@ def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
         return {}
     return {key: data[key] for key, values in approved.items()
             if isinstance(data.get(key), str) and data[key] in values}
+
+
+def synthetic_amounts(res: GatewayResult) -> dict[str, int]:
+    """Retain only bounded fictional integer ledger values in the opt-in lab."""
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
+        return {}
+    return {key: data[key] for key in ("fare_minor", "paid_minor", "refunded_minor")
+            if type(data.get(key)) is int and 0 <= data[key] <= 100000}
 
 
 def judge(oracle: Oracle, status_code: int) -> str:

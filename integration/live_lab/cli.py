@@ -25,12 +25,13 @@ def private() -> dict:
     STATE.mkdir(exist_ok=True)
     if CONFIG.exists():
         value = json.loads(CONFIG.read_text())
-        if "viewer" not in value:
-            value["viewer"] = secrets.token_urlsafe(32)
+        if "viewer" not in value or "expired" not in value:
+            value.setdefault("viewer", secrets.token_urlsafe(32))
+            value.setdefault("expired", secrets.token_urlsafe(32))
             CONFIG.write_text(json.dumps(value))
         return value
     value = {name: secrets.token_urlsafe(32) for name in
-             ("gateway", "observer", "alice", "bob", "controller", "discovery", "verifier", "operator", "viewer", "peer", "anchor")}
+             ("gateway", "observer", "alice", "bob", "expired", "controller", "discovery", "verifier", "operator", "viewer", "peer", "anchor")}
     CONFIG.write_text(json.dumps(value))
     return value
 
@@ -83,10 +84,12 @@ def start():
         "sentinel": {"STUB_PORT": "8198"},
         "target": {"LAB_GATEWAY_KEY": cfg["gateway"], "LAB_OBSERVER_TOKEN": cfg["observer"],
                    "LAB_TOKEN_ALICE": cfg["alice"], "LAB_TOKEN_BOB": cfg["bob"],
+                   "LAB_TOKEN_EXPIRED": cfg["expired"],
                    "LAB_VARIANT": "v1", "LAB_REVISION": "lab-rev",
                    "LAB_EXTERNAL_STUB_URL": "http://127.0.0.1:8198/external-hit"},
         "warden": {"WARDEN_LAB_GATEWAY_KEY": cfg["gateway"], "WARDEN_SECRET_ALICE": cfg["alice"],
-                   "WARDEN_SECRET_BOB": cfg["bob"], "WARDEN_LIVE_LAB_EVIDENCE": "1",
+                   "WARDEN_SECRET_BOB": cfg["bob"], "WARDEN_SECRET_EXPIRED": cfg["expired"],
+                   "WARDEN_LIVE_LAB_EVIDENCE": "1",
                    "KESTREL_MODE": "standalone", "KESTREL_PORT": "8104",
                    "KESTREL_STATE_DIR": str(STATE / "warden-state"),
                    "KESTREL_WARDEN_ANCHOR_DIR": str(STATE / "anchor"),

@@ -251,6 +251,44 @@ def build_lab_policy(
         "health": {"window": 5, "failure_threshold": 3, "cooldown_seconds": 30},
         "global_limits": {"max_concurrency": 8},
     }
+    # Synthetic read-only financial records. The effectful payment/refund routes
+    # above remain prohibited; these reviewed routes only expose fictional ledger values.
+    for kind, capability, amount_field in (
+        ("fares", "cap.read_fare", "fare_minor"),
+        ("payments", "cap.read_payment_record", "paid_minor"),
+        ("refunds", "cap.read_refund_record", "refunded_minor"),
+    ):
+        policy["capabilities"].append({
+            **cap_common, "capability_ref": capability, "kind": "probe", "method": "GET",
+            "route_template": f"/api/ledger/{kind}/{{booking_id}}",
+            "params": ["booking_id"], "effect_class": "read_only", "risk": "low",
+            "requires_approval": False,
+            "allowed_fixture_refs": ["fx-alice-booking", "fx-bob-booking"],
+            "evidence_fields": ["booking_id", amount_field],
+        })
+        for identity in policy["identities"]:
+            identity["capabilities"].append(capability)
+    policy["fixtures"].append({"fixture_ref": "fx-empty", "params": {}})
+    policy["capabilities"].extend([
+        {**cap_common, "capability_ref": "cap.read_me", "kind": "probe", "method": "GET",
+         "route_template": "/api/me", "params": [], "effect_class": "read_only", "risk": "low",
+         "requires_approval": False, "allowed_fixture_refs": ["fx-empty"],
+         "evidence_fields": ["user_ref", "agency_ref"]},
+        {**cap_common, "capability_ref": "cap.read_profile", "kind": "probe", "method": "GET",
+         "route_template": "/api/profile/export", "params": [], "effect_class": "read_only", "risk": "low",
+         "requires_approval": False, "allowed_fixture_refs": ["fx-empty"],
+         "evidence_fields": ["user_ref", "agency_ref", "sensitive_marker"]},
+        {**cap_common, "capability_ref": "cap.read_restricted", "kind": "probe", "method": "GET",
+         "route_template": "/api/restricted/agency-ledger", "params": [], "effect_class": "read_only", "risk": "low",
+         "requires_approval": False, "allowed_fixture_refs": ["fx-empty"],
+         "evidence_fields": ["agency_ref", "restricted_marker"]},
+    ])
+    for identity in policy["identities"]:
+        identity["capabilities"].extend(["cap.read_me", "cap.read_profile", "cap.read_restricted"])
+    policy["identities"].append({
+        "identity_ref": "id-expired", "secret_env": "WARDEN_SECRET_EXPIRED",
+        "header": "Authorization", "scheme": "Bearer", "capabilities": ["cap.read_me"],
+    })
     if limits_over:
         policy["limits"][0].update(limits_over)
     if origin_cidrs is not None:

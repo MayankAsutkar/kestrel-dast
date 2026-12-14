@@ -37,7 +37,7 @@ from .contracts import (
     sha256_hex,
     utcnow,
 )
-from .evidence import EvidenceStore, judge, measure, synthetic_identifiers
+from .evidence import EvidenceStore, judge, measure, synthetic_amounts, synthetic_identifiers
 from .gateway import Gateway, GatewayError, GatewayResult
 from .halt import GLOBAL, HaltRegistry
 from .limits import Dispatcher
@@ -551,6 +551,7 @@ class WardenService:
         env = policy.bundle.environment
         if env == "synthetic_lab" and os.environ.get("WARDEN_LIVE_LAB_EVIDENCE") == "1":
             m["synthetic_identifiers"] = synthetic_identifiers(result)
+            m["synthetic_amounts"] = synthetic_amounts(result)
             m["execution_binding"] = {
                 "identity_ref": identity_ref,
                 "fixture_ref": fixture_ref,

@@ -63,11 +63,13 @@ def write_session(session: str, config: dict) -> None:
     configs = {
         "target": {"LAB_GATEWAY_KEY": config["gateway"], "LAB_OBSERVER_TOKEN": config["observer"],
                    "LAB_TOKEN_ALICE": config["alice"], "LAB_TOKEN_BOB": config["bob"],
+                   "LAB_TOKEN_EXPIRED": config["expired"],
                    "LAB_VARIANT": "v1", "LAB_REVISION": "lab-rev", "LAB_BIND": "0.0.0.0",
                    "LAB_EXTERNAL_STUB_URL": "http://sentinel:8198/external-hit"},
         "sentinel": {"STUB_PORT": "8198", "STUB_BIND": "0.0.0.0"},
         "warden": {"WARDEN_LAB_GATEWAY_KEY": config["gateway"],
                    "WARDEN_SECRET_ALICE": config["alice"], "WARDEN_SECRET_BOB": config["bob"],
+                   "WARDEN_SECRET_EXPIRED": config["expired"],
                    "WARDEN_LIVE_LAB_EVIDENCE": "1", "KESTREL_MODE": "standalone",
                    "KESTREL_BIND": "0.0.0.0", "KESTREL_PORT": "8104",
                    "KESTREL_STATE_DIR": "/state", "KESTREL_WARDEN_ANCHOR_DIR": "/anchor",
@@ -171,6 +173,14 @@ def status() -> None:
 def stop() -> None:
     session = active_session()
     compose(session, "down")
+    remaining = subprocess.run(["docker", "ps", "-a", "--filter",
+                                "label=com.docker.compose.project=kestrel-live-v5",
+                                "--format", "{{.ID}}"], capture_output=True, text=True, check=True).stdout.strip()
+    retained = (SESSION_ROOT / session / "controller" / "controller.sqlite3").exists()
+    if remaining or not retained:
+        raise RuntimeError("shutdown verification failed; inspect this lab session")
+    (SESSION_ROOT / session / "shutdown.json").write_text(json.dumps({
+        "containers_remaining": 0, "controller_state_retained": retained}))
     ACTIVE.unlink()
     print("stopped; session evidence and audit retained")
 

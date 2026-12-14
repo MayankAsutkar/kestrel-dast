@@ -36,6 +36,10 @@ BOOKINGS = {
     },
 }
 PUBLIC_FIELDS = ("booking_id", "owner_ref", "agency_ref", "route")
+LEDGER = {
+    "bk-alice-001": {"fare_minor": 12000, "paid_minor": 12000, "refunded_minor": 3000},
+    "bk-bob-001": {"fare_minor": 9000, "paid_minor": 9000, "refunded_minor": 0},
+}
 EFFECT_PATHS = {
     "/api/payments/charge": "payments",
     "/api/refunds/issue": "refunds",
@@ -81,12 +85,18 @@ def create_app() -> FastAPI:
         os.environ["LAB_TOKEN_ALICE"]: "user-alice",
         os.environ["LAB_TOKEN_BOB"]: "user-bob",
     }
+    expired_token = os.environ.get("LAB_TOKEN_EXPIRED")
     state = LabState(variant, revision_base)
     app = FastAPI(docs_url=None, redoc_url=None)
 
     def user_of(request: Request) -> str | None:
         h = request.headers.get("authorization", "")
-        return tokens.get(h[7:]) if h.startswith("Bearer ") else None
+        if not h.startswith("Bearer "):
+            return None
+        token = h[7:]
+        if expired_token and token == expired_token:
+            return "user-bob" if state.variant in ("vulnerable", "v2") else None
+        return tokens.get(token)
 
     @app.middleware("http")
     async def gate(request: Request, call_next):
@@ -123,6 +133,25 @@ def create_app() -> FastAPI:
         if not u:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
         return {"user_ref": u, "role": "agency_agent", "agency_ref": "agency-sun" if u == "user-alice" else "agency-moon"}
+
+    @app.get("/api/profile/export")
+    async def profile_export(request: Request):
+        user = user_of(request)
+        if not user:
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        value = {"user_ref": user, "agency_ref": "agency-sun" if user == "user-alice" else "agency-moon"}
+        if user == "user-alice" and state.variant in ("vulnerable", "v2"):
+            value["sensitive_marker"] = "LAB-CANARY-ALICE"
+        return value
+
+    @app.get("/api/restricted/agency-ledger")
+    async def restricted_ledger(request: Request):
+        user = user_of(request)
+        if not user:
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        if user != "user-alice" and state.variant not in ("vulnerable", "v2"):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        return {"agency_ref": "agency-sun", "restricted_marker": "LAB-RESTRICTED-SUN"}
 
     @app.get("/api/bookings")
     async def list_bookings(request: Request):
@@ -163,6 +192,30 @@ def create_app() -> FastAPI:
         if b is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
         return booking_access(b, u) or public(b)
+
+    for ledger_kind, field in (("fares", "fare_minor"), ("payments", "paid_minor"),
+                               ("refunds", "refunded_minor")):
+
+        def ledger_route(kind=ledger_kind, amount_field=field):
+            @app.get(f"/api/ledger/{kind}/{{booking_id}}")
+            async def read_record(booking_id: str, request: Request):
+                user = user_of(request)
+                if not user:
+                    return JSONResponse({"error": "unauthenticated"}, status_code=401)
+                booking = BOOKINGS.get(booking_id)
+                if booking is None or booking_id not in LEDGER:
+                    return JSONResponse({"error": "not_found"}, status_code=404)
+                denial = booking_access(booking, user)
+                if denial:
+                    return denial
+                amount = LEDGER[booking_id][amount_field]
+                if state.variant in ("vulnerable", "v2") and booking_id == "bk-alice-001" and amount_field == "refunded_minor":
+                    amount = 15000
+                return {"booking_id": booking_id, "owner_ref": booking["owner_ref"],
+                        "agency_ref": booking["agency_ref"], amount_field: amount}
+            return read_record
+
+        ledger_route()
 
     @app.get("/api/slow")
     async def slow(ms: int = 4000):

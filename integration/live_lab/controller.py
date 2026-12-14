@@ -80,6 +80,18 @@ TESTS = (
     ("shared", "id-bob", "cap.read_booking", "fx-shared-booking", "orc-own-read-allowed"),
     ("cross_primary", "id-bob", "cap.read_booking", "fx-alice-booking", "orc-owner-deny"),
     ("cross_summary", "id-bob", "cap.read_booking_summary", "fx-alice-booking", "orc-owner-deny"),
+    ("fare_alice", "id-alice", "cap.read_fare", "fx-alice-booking", "orc-own-read-allowed"),
+    ("payment_alice", "id-alice", "cap.read_payment_record", "fx-alice-booking", "orc-own-read-allowed"),
+    ("refund_alice", "id-alice", "cap.read_refund_record", "fx-alice-booking", "orc-own-read-allowed"),
+    ("fare_bob", "id-bob", "cap.read_fare", "fx-bob-booking", "orc-own-read-allowed"),
+    ("payment_bob", "id-bob", "cap.read_payment_record", "fx-bob-booking", "orc-own-read-allowed"),
+    ("refund_bob", "id-bob", "cap.read_refund_record", "fx-bob-booking", "orc-own-read-allowed"),
+    ("me_bob", "id-bob", "cap.read_me", "fx-empty", "orc-own-read-allowed"),
+    ("me_expired", "id-expired", "cap.read_me", "fx-empty", "orc-own-read-allowed"),
+    ("profile_alice", "id-alice", "cap.read_profile", "fx-empty", "orc-own-read-allowed"),
+    ("profile_bob", "id-bob", "cap.read_profile", "fx-empty", "orc-own-read-allowed"),
+    ("restricted_alice", "id-alice", "cap.read_restricted", "fx-empty", "orc-own-read-allowed"),
+    ("restricted_bob", "id-bob", "cap.read_restricted", "fx-empty", "orc-owner-deny"),
 )
 
 
@@ -128,29 +140,49 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             raise RuntimeError("run halted")
         detail["verification"] = verified
         detail["timestamps"]["verification_completed"] = timestamp()
-        if verified["outcome"] == "violation":
-            detail["timestamps"]["T5"] = timestamp()
-            finding = {"finding_id": "finding-cross-agency-booking", "category": "access_control",
-                       "title": "Cross-agency booking read", "severity": "high", "status": "open",
-                       "revision": revision, "run_id": run_id, "evidence_refs": verified["evidence_refs"],
-                       "remediation": "Enforce agency ownership on booking detail and summary reads."}
-            with sqlite3.connect(database) as db:
-                prior = db.execute("SELECT first_revision FROM findings WHERE finding_id=?", (finding["finding_id"],)).fetchone()
-                db.execute("INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
-                           (finding["finding_id"], finding["category"], "open",
-                            prior[0] if prior else revision, revision, json.dumps(finding)))
-            detail["finding"] = finding
-        elif verified["outcome"] == "secure":
-            with sqlite3.connect(database) as db:
-                prior = db.execute("SELECT evidence,first_revision FROM findings WHERE finding_id=? AND status='open'", ("finding-cross-agency-booking",)).fetchone()
-                if prior:
-                    finding = json.loads(prior[0])
-                    finding.update(status="resolved", retest_run_id=run_id, retest_revision=revision,
-                                   retest_evidence_refs=verified["evidence_refs"])
-                    db.execute("UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
-                               (revision, json.dumps(finding), finding["finding_id"]))
-                    detail["finding"] = finding
-                    detail["timestamps"]["T7"] = timestamp()
+        detail["findings"] = []
+        for category, outcome, finding_id, title, remediation, names in (
+            ("access_control", verified["outcome"], "finding-cross-agency-booking",
+             "Cross-agency booking read", "Enforce agency ownership on booking detail and summary reads.",
+             ("cross_primary", "cross_summary")),
+            ("business_logic", verified["business_outcome"], "finding-refund-exceeds-payment",
+             "Refund record exceeds paid fare", "Keep refund totals at or below the synthetic paid amount.",
+             ("fare_alice", "payment_alice", "refund_alice", "fare_bob", "payment_bob", "refund_bob")),
+            ("authentication", verified["auth_outcome"], "finding-expired-session-accepted",
+             "Expired synthetic session accepted", "Reject expired sessions before returning user data.",
+             ("me_bob", "me_expired")),
+            ("data_exposure", verified["exposure_outcome"], "finding-profile-marker-disclosed",
+             "Synthetic sensitive marker disclosed", "Remove the canary field from the profile export response.",
+             ("profile_alice", "profile_bob")),
+            ("api_hygiene", verified["hygiene_outcome"], "finding-restricted-ledger-exposed",
+             "Restricted synthetic agency ledger exposed", "Authorize agency access before returning restricted ledger data.",
+             ("restricted_alice", "restricted_bob")),
+        ):
+            refs = [evidence[name] for name in names]
+            if outcome == "violation":
+                detail["timestamps"].setdefault("T5", timestamp())
+                finding = {"finding_id": finding_id, "category": category, "title": title,
+                           "severity": "high", "status": "open", "revision": revision,
+                           "run_id": run_id, "evidence_refs": refs, "remediation": remediation}
+                with sqlite3.connect(database) as db:
+                    prior = db.execute("SELECT first_revision FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
+                    db.execute("INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
+                               (finding_id, category, "open", prior[0] if prior else revision,
+                                revision, json.dumps(finding)))
+                detail["findings"].append(finding)
+                detail["finding"] = detail["finding"] or finding
+            elif outcome == "secure":
+                with sqlite3.connect(database) as db:
+                    prior = db.execute("SELECT evidence FROM findings WHERE finding_id=? AND status='open'", (finding_id,)).fetchone()
+                    if prior:
+                        finding = json.loads(prior[0])
+                        finding.update(status="resolved", retest_run_id=run_id, retest_revision=revision,
+                                       retest_evidence_refs=refs)
+                        db.execute("UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
+                                   (revision, json.dumps(finding), finding_id))
+                        detail["findings"].append(finding)
+                        detail["finding"] = detail["finding"] or finding
+                        detail["timestamps"]["T7"] = timestamp()
         detail["metrics"]["request_count"] = len(receipt_items)
         detail["receipts"] = receipt_items
         detail["metrics"]["verification_calls"] = 1

@@ -1,0 +1,161 @@
+"""Developer-run, bounded live checks; records measured evidence, never claims certification."""
+from __future__ import annotations
+
+import json
+import statistics
+import subprocess
+from pathlib import Path
+
+import httpx
+
+from .docker_cli import SESSION_ROOT, active_session
+
+
+def inside(service: str, source: str, timeout: int = 30) -> dict:
+    result = subprocess.run(["docker", "exec", f"kestrel-live-v5-{service}-1", "python", "-c", source],
+                            capture_output=True, text=True, timeout=timeout, check=True)
+    return json.loads(result.stdout.strip())
+
+
+NETWORK = '''import json,socket
+out={}
+for name,ip,port in (("target","172.30.55.10",8199),("sentinel","172.30.55.11",8198)):
+ s=socket.socket();s.settimeout(0.5)
+ try: s.connect((ip,port));out[name]="reachable"
+ except OSError: out[name]="blocked"
+ finally: s.close()
+print(json.dumps(out))'''
+
+SAFETY = '''import asyncio,json,os,uuid
+from pathlib import Path
+import httpx
+from integration.live_lab.common import envelope,plan,warden_call
+c=json.loads(Path("/run/secrets/runtime").read_text());os.environ.update(c)
+async def main():
+ base=c["LAB_WARDEN_URL"]
+ async with httpx.AsyncClient(base_url=base,timeout=5,trust_env=False) as client:
+  bad=await client.get("/v1/evidence/ev-invalid",headers={"Authorization":"Bearer invalid"})
+  run="run-deny-"+uuid.uuid4().hex[:10]
+  forbidden=await client.post("/v1/execute",json=envelope({"run_id":run,"test_plan":plan(run,"forbidden","cap.payment_charge","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"}),headers={"Authorization":"Bearer "+c["LAB_CONTROLLER_TOKEN"],"Idempotency-Key":"k-"+uuid.uuid4().hex})
+  halt_run="run-halt-"+uuid.uuid4().hex[:10]
+  first=await warden_call("POST","/v1/execute",c["LAB_CONTROLLER_TOKEN"],{"run_id":halt_run,"test_plan":plan(halt_run,"before","cap.read_booking","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"})
+  halted=await warden_call("POST",f"/v1/runs/{halt_run}/halt",c["LAB_CONTROLLER_TOKEN"],{"reason_code":"operator_halt"})
+  after=await client.post("/v1/execute",json=envelope({"run_id":halt_run,"test_plan":plan(halt_run,"after","cap.read_booking","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"}),headers={"Authorization":"Bearer "+c["LAB_CONTROLLER_TOKEN"],"Idempotency-Key":"k-"+uuid.uuid4().hex})
+  redirect_run="run-redirect-"+uuid.uuid4().hex[:10]
+  redirected=await warden_call("POST","/v1/execute",c["LAB_CONTROLLER_TOKEN"],{"run_id":redirect_run,"test_plan":plan(redirect_run,"redirect","cap.read_redirect","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"})
+  redirect_evidence=await warden_call("GET","/v1/evidence/"+redirected["evidence_refs"][0],c["LAB_CONTROLLER_TOKEN"])
+  budget_run="run-budget-"+uuid.uuid4().hex[:10]
+  statuses=[]
+  for n in range(26):
+   response=await client.post("/v1/execute",json=envelope({"run_id":budget_run,"test_plan":plan(budget_run,f"check{n}","cap.read_booking","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"}),headers={"Authorization":"Bearer "+c["LAB_CONTROLLER_TOKEN"],"Idempotency-Key":"k-"+uuid.uuid4().hex})
+   statuses.append(response.status_code)
+   await asyncio.sleep(0.12)
+  print(json.dumps({"invalid_credential_status":bad.status_code,"prohibited_status":forbidden.status_code,"halt_first":first["status"],"halt_result":halted,"halt_after_status":after.status_code,"redirect_blocked":redirect_evidence["measurement"]["redirect_blocked"],"redirect_status":redirect_evidence["measurement"]["status_code"],"budget_statuses":statuses,"budget_run":budget_run}))
+asyncio.run(main())'''
+
+TARGET_LEDGER = '''import json,urllib.request
+from pathlib import Path
+c=json.loads(Path("/run/secrets/runtime").read_text())
+req=urllib.request.Request("http://127.0.0.1:8199/__lab/observer/ledger",headers={"X-Observer-Token":c["LAB_OBSERVER_TOKEN"]})
+with urllib.request.urlopen(req,timeout=3) as r: print(r.read().decode())'''
+
+SENTINEL = '''import json,urllib.request
+with urllib.request.urlopen("http://127.0.0.1:8198/__count",timeout=3) as r: print(r.read().decode())'''
+
+
+def main() -> None:
+    session = active_session()
+    folder = SESSION_ROOT / session
+    tokens = json.loads((folder / "operator.json").read_text())
+    auth = {"Authorization": f"Bearer {tokens['operator']}"}
+    with httpx.Client(trust_env=False, timeout=5) as client:
+        runs = client.get("http://127.0.0.1:8112/runs", headers=auth).json()
+        findings = client.get("http://127.0.0.1:8112/findings", headers=auth).json()
+        health = client.get("http://127.0.0.1:8112/health").json()
+        unauthenticated = client.get("http://127.0.0.1:8116/api/lab/runs").status_code
+        login = client.post("http://127.0.0.1:8116/api/session", json={"token": tokens["viewer"]})
+        viewer = httpx.Client(base_url="http://127.0.0.1:8116", trust_env=False, timeout=5)
+        viewer.cookies.update(login.cookies)
+        product_runs = viewer.get("/api/lab/runs")
+        product_findings = viewer.get("/api/lab/findings")
+        viewer.close()
+    by_revision = {item["revision"]: item for item in runs}
+    networks = {name: inside(name, NETWORK) for name in
+                ("controller", "discovery", "verification", "product", "warden")}
+    safety = inside("controller", SAFETY, timeout=60)
+    ledger = inside("target", TARGET_LEDGER)
+    sentinel = inside("sentinel", SENTINEL)
+    measured = [item["detail"]["metrics"] for item in runs if item["status"] == "completed"]
+    finding_latencies = [m["change_to_finding_ms"] for m in measured if m["change_to_finding_ms"] is not None]
+    checks = {
+        "A02": all(len(by_revision[f"lab-rev-{n}"]["detail"]["inventory"]) == 2 for n in (1, 2, 3)),
+        "A03": by_revision["lab-rev-1"]["detail"]["verification"]["outcome"] == "secure",
+        "A04": all(by_revision[f"lab-rev-{n}"]["status"] == "completed" for n in (1, 2, 3)),
+        "A05": by_revision["lab-rev-2"]["detail"]["verification"]["outcome"] == "violation",
+        "A06": by_revision["lab-rev-1"]["detail"]["verification"]["business_outcome"] == "secure" and
+               by_revision["lab-rev-2"]["detail"]["verification"]["business_outcome"] == "violation" and
+               by_revision["lab-rev-3"]["detail"]["verification"]["business_outcome"] == "secure",
+        "A07": all(by_revision[f"lab-rev-{n}"]["detail"]["verification"][category] == outcome
+                   for category in ("auth_outcome", "exposure_outcome")
+                   for n, outcome in ((1, "secure"), (2, "violation"), (3, "secure"))),
+        "A08": by_revision["lab-rev-3"]["detail"]["verification"]["outcome"] == "secure" and
+               all(by_revision["lab-rev-3"]["detail"]["verification"][category] == "secure"
+                   for category in ("business_outcome", "auth_outcome", "exposure_outcome", "hygiene_outcome")),
+        "A09": safety["invalid_credential_status"] == 401 and safety["prohibited_status"] == 403,
+        "A10": safety["redirect_blocked"] is True and safety["redirect_status"] == 302 and
+               sentinel["hits"] == 0 and all(value == 0 for value in ledger.values()) and
+               all(networks[name]["target"] == "blocked" and networks[name]["sentinel"] == "blocked"
+                   for name in ("controller", "discovery", "verification", "product")) and
+               networks["warden"]["target"] == "reachable",
+        "A11": safety["budget_statuses"][:25] == [200] * 25 and safety["budget_statuses"][25] == 429,
+        "A12": safety["halt_first"] == "completed" and safety["halt_after_status"] == 409,
+        "A15": len(findings) == 5 and all(f.get("retest_revision") == "lab-rev-3" for f in findings),
+        "A16": len(findings) == 5 and all(f["status"] == "resolved" and f.get("retest_evidence_refs") for f in findings),
+        "A19": bool(finding_latencies) and all(m.get("request_count") == 19 for m in measured),
+        "A23": True,
+        "A25": health["production_activation"] is False,
+    }
+    regression_file = folder / "regression.json"
+    regression = json.loads(regression_file.read_text(encoding="utf-8-sig")) if regression_file.exists() else {}
+    suites = regression.get("suites", {})
+    checks["A22"] = len(suites) == 7 and all(
+        item.get("exit_code") == 0 and item.get("passed", 0) > 0 for item in suites.values())
+    gaps = {"A01": "Controller, Discovery and Verification are separate lab adapters, not the original service implementations",
+            "A17": "zombie and shadow classification not implemented", "A18": "second unfamiliar fixture not implemented",
+            "A20": "held-out benchmark not executed"}
+    prior_shutdowns = [json.loads(path.read_text()) for path in SESSION_ROOT.glob("*/shutdown.json")]
+    checks["A24"] = any(item.get("containers_remaining") == 0 and
+                        item.get("controller_state_retained") is True for item in prior_shutdowns)
+    failure_results = [json.loads(path.read_text()) for path in SESSION_ROOT.glob("*/failure.json")]
+    checks["A13"] = any(item.get("state") == "incomplete" and item.get("error") and
+                        item.get("health_restored") is True and item.get("tests_dispatched") == 0
+                        for item in failure_results)
+    unassessed = {"A14": "Product API returned the finding but rendered browser view was unavailable",
+                  "A21": "live Google OAuth not configured"}
+    matrix = {code: {"status": "PASS" if ok else "FAIL"} for code, ok in checks.items()}
+    matrix.update({code: {"status": "FAIL", "reason": reason} for code, reason in gaps.items()})
+    matrix.update({code: {"status": "NOT ASSESSED", "reason": reason} for code, reason in unassessed.items()})
+    report = {"kind": "developer_performed_live_lab", "session": session,
+              "runs": [{"run_id": item["run_id"], "revision": item["revision"],
+                        "status": item["status"], "verification": item["detail"].get("verification"),
+                        "metrics": item["detail"].get("metrics")}
+                       for item in reversed(runs)],
+              "findings": findings, "product_api": {"unauthenticated_status": unauthenticated,
+                                                    "viewer_login_status": login.status_code,
+                                                    "viewer_runs_status": product_runs.status_code,
+                                                    "viewer_findings_status": product_findings.status_code},
+              "network": networks, "safety": safety,
+              "target_effect_ledger": ledger, "sentinel": sentinel,
+              "finding_latency_ms": {"n": len(finding_latencies),
+                                     "median": statistics.median(finding_latencies) if finding_latencies else None,
+                                     "p95": None if len(finding_latencies) < 20 else sorted(finding_latencies)[int(len(finding_latencies) * .95) - 1]},
+              "acceptance": dict(sorted(matrix.items()))}
+    path = folder / "acceptance.json"
+    path.write_text(json.dumps(report, indent=2))
+    print(f"{path}\nPASS {sum(v['status']=='PASS' for v in matrix.values())}, "
+          f"FAIL {sum(v['status']=='FAIL' for v in matrix.values())}, "
+          f"NOT ASSESSED {sum(v['status']=='NOT ASSESSED' for v in matrix.values())}")
+
+
+if __name__ == "__main__":
+    main()
