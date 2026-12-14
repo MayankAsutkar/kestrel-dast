@@ -13,6 +13,68 @@ import {
 const MAX_POLLS = 600;
 const MAX_POLL_FAILURES = 8;
 
+async function lab(root, ctx) {
+  let active = true;
+  let lastSuccess = null;
+  window.addEventListener('hashchange', () => { active = false; }, { once: true });
+  async function update() {
+    const [health, runs, findings] = await Promise.all([
+      get('/api/lab/health'), get('/api/lab/runs'), get('/api/lab/findings'),
+    ]);
+    if (!active || !isCurrent(ctx.token)) return;
+    lastSuccess = new Date().toISOString();
+    const all = runs.data;
+    const selected = ctx.runId ? all.find(item => item.run_id === ctx.runId) : all[0];
+    const d = selected?.detail;
+    mount(root,
+      h('h1', {}, 'Live lab Command Center'),
+      h('p', { class: 'lead' }, 'Actual local application requests through Warden. Production activation remains disabled.'),
+      h('p', { class: 'small muted' }, `LIVE LAB · last successful update ${formatTime(lastSuccess)}`),
+      h('section', { class: 'card' }, h('h2', {}, 'Components'),
+        table(['Component', 'Status'], Object.entries({ controller: health.data.ready, ...health.data.peers, product: true })
+          .map(([name, ok]) => [name, ok ? 'READY' : 'UNAVAILABLE']), 'Live component health')),
+      h('section', { class: 'card' }, h('h2', {}, 'Deployment runs'),
+        table(['Revision', 'Run', 'Status', 'Verification'], all.map(item => [
+          item.revision, h('a', { href: link('lab', { run: item.run_id }) }, item.run_id),
+          item.status, item.detail.verification?.outcome || 'pending',
+        ]), 'Live deployment runs')),
+      d ? h('section', { class: 'card' }, h('h2', {}, `Run ${d.run_id}`),
+        h('p', {}, `Revision ${d.revision} · ${d.state} · ${d.verification?.reason || d.error || 'in progress'}`),
+        ['queued', 'running'].includes(d.state) ? h('button', { type: 'button', class: 'btn', on: { click: async () => {
+          try { await post(`/api/lab/runs/${enc(d.run_id)}/halt`, {}); await update(); }
+          catch (err) { mount(root, h('h1', {}, 'Live lab Command Center'), errorPanel(err, 'Emergency halt')); }
+        } } }, 'Emergency halt (operator only)') : null,
+        h('h3', {}, 'Observed API inventory'),
+        table(['Method', 'Path', 'Class', 'Evidence'], d.inventory.map(i => [i.method, i.path, i.classification, i.evidence_ref]), 'Observed endpoints'),
+        h('h3', {}, 'Selected checks and Warden receipts'),
+        table(['Check', 'Plan', 'Evidence'], d.tests.map(t => [t.name, t.plan_id, t.evidence_ref]), 'Executed checks'),
+        table(['Receipt', 'Plan', 'Outcome', 'Started (ms)'], (d.receipts || []).map(r =>
+          [r.receipt_id, r.plan_id, r.outcome, String(r.started_ms)]), 'Actual Warden dispatch receipts'),
+        h('h3', {}, 'Actual measurements'),
+        table(['Metric', 'Value'], [
+          ...Object.entries(d.timestamps || {}),
+          ...Object.entries(d.metrics || {}),
+        ].map(([key, value]) => [key, String(value)]), 'Run timestamps and costs')) : null,
+      h('section', { class: 'card' }, h('h2', {}, 'Findings and retests'),
+        findings.data.length ? table(['Finding', 'Severity', 'Status', 'First revision', 'Latest revision', 'Evidence', 'Remediation'],
+          findings.data.map(f => [f.title, f.severity, f.status, f.revision,
+            f.retest_revision || f.revision, (f.evidence_refs || []).join(', '), f.remediation]), 'Actual findings')
+          : h('p', {}, 'No confirmed findings.')),
+    );
+  }
+  await update();
+  while (active && isCurrent(ctx.token)) {
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    if (!active || !isCurrent(ctx.token)) break;
+    try { await update(); } catch (err) {
+      if (!active || !isCurrent(ctx.token)) break;
+      if (handleAuthError(err)) break;
+      mount(root, h('h1', {}, 'Live lab Command Center'),
+        alertBox('error', 'UNAVAILABLE', `Live state could not be refreshed. Last successful update: ${lastSuccess ? formatTime(lastSuccess) : 'none'}. Retrying.`));
+    }
+  }
+}
+
 // ------------------------------------------------------------ helpers
 
 async function load(fn) {
@@ -1042,6 +1104,7 @@ async function candidate(root, ctx) {
 }
 
 export const PAGES = {
+  lab,
   candidate,
   overview, onboarding, deployments, replay, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
 };

@@ -53,6 +53,23 @@ def measure(cap: Capability, res: GatewayResult) -> dict[str, Any]:
     }
 
 
+def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
+    """Extract only fixed fictional lab identifiers; never retain arbitrary response values."""
+    approved = {
+        "booking_id": {"bk-alice-001", "bk-bob-001", "bk-shared-001", "bk-held-001"},
+        "owner_ref": {"user-alice", "user-bob"},
+        "agency_ref": {"agency-sun", "agency-moon"},
+    }
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
+        return {}
+    return {key: data[key] for key, values in approved.items()
+            if isinstance(data.get(key), str) and data[key] in values}
+
+
 def judge(oracle: Oracle, status_code: int) -> str:
     """Reviewed, declarative oracle: never derived from prose or model output."""
     if status_code in oracle.insecure_status:

@@ -1,0 +1,7 @@
+.git
+.live-lab-local
+**/__pycache__
+**/.pytest_cache
+**/node_modules
+**/tests
+**/.venv

@@ -1,0 +1,187 @@
+"""Reproducible, isolated Docker laboratory. No production Compose changes."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+
+from .cli import ROOT, STATE, private
+
+SESSION_ROOT = STATE / "docker" / "sessions"
+ACTIVE = STATE / "docker" / "active.json"
+COMPOSE = ROOT / "compose.live-lab.yaml"
+TARGET = "tgt-synthetic-lab"
+
+
+def compose_env(session: str) -> dict[str, str]:
+    result = os.environ.copy()
+    result["LAB_SESSION_DIR"] = f".live-lab-local/docker/sessions/{session}"
+    return result
+
+
+def compose(session: str, *args: str, capture: bool = False) -> str:
+    result = subprocess.run(["docker", "compose", "-f", str(COMPOSE), "-p", "kestrel-live-v5", *args],
+                            cwd=ROOT, env=compose_env(session), text=True,
+                            stdout=subprocess.PIPE if capture else None,
+                            stderr=subprocess.PIPE if capture else None, check=True)
+    return result.stdout.strip() if capture else ""
+
+
+def active_session() -> str:
+    if not ACTIVE.exists():
+        raise RuntimeError("Docker lab is not started")
+    return json.loads(ACTIVE.read_text())["session"]
+
+
+def write_session(session: str, config: dict) -> None:
+    sys.path.insert(0, str(ROOT / "components" / "warden"))
+    from warden.admin import build_lab_policy, principal_entry
+
+    folder = SESSION_ROOT / session
+    (folder / "secrets").mkdir(parents=True)
+    (folder / "warden").mkdir()
+    (folder / "anchor").mkdir()
+    (folder / "controller").mkdir()
+    policy = build_lab_policy(8199, rate=12, host="target",
+                              origin_cidrs=["172.30.55.10/32"],
+                              limits_over={"max_requests": 25, "max_steps": 25})
+    (folder / "policy.json").write_text(json.dumps(policy))
+    entries = []
+    for name, role in (("controller", "controller"), ("discovery", "discovery"), ("verifier", "verifier")):
+        token, entry = principal_entry(name, [role], [TARGET])
+        config[name] = token
+        entries.append(entry)
+    (folder / "principals.json").write_text(json.dumps({"principals": entries}))
+    configs = {
+        "target": {"LAB_GATEWAY_KEY": config["gateway"], "LAB_OBSERVER_TOKEN": config["observer"],
+                   "LAB_TOKEN_ALICE": config["alice"], "LAB_TOKEN_BOB": config["bob"],
+                   "LAB_VARIANT": "v1", "LAB_REVISION": "lab-rev", "LAB_BIND": "0.0.0.0",
+                   "LAB_EXTERNAL_STUB_URL": "http://sentinel:8198/external-hit"},
+        "sentinel": {"STUB_PORT": "8198", "STUB_BIND": "0.0.0.0"},
+        "warden": {"WARDEN_LAB_GATEWAY_KEY": config["gateway"],
+                   "WARDEN_SECRET_ALICE": config["alice"], "WARDEN_SECRET_BOB": config["bob"],
+                   "WARDEN_LIVE_LAB_EVIDENCE": "1", "KESTREL_MODE": "standalone",
+                   "KESTREL_BIND": "0.0.0.0", "KESTREL_PORT": "8104",
+                   "KESTREL_STATE_DIR": "/state", "KESTREL_WARDEN_ANCHOR_DIR": "/anchor",
+                   "KESTREL_WARDEN_ANCHOR_KEY": config["anchor"],
+                   "KESTREL_WARDEN_POLICY_FILE": "/config/policy.json",
+                   "KESTREL_WARDEN_PRINCIPALS_FILE": "/config/principals.json",
+                   "KESTREL_WARDEN_OBSERVER_URL": "http://target:8199",
+                   "KESTREL_WARDEN_OBSERVER_TOKEN": config["observer"]},
+        "discovery": {"LAB_DISCOVERY_TOKEN": config["discovery"], "LAB_PEER_TOKEN": config["peer"],
+                      "LAB_WARDEN_URL": "http://warden:8104"},
+        "verification": {"LAB_VERIFIER_TOKEN": config["verifier"], "LAB_PEER_TOKEN": config["peer"],
+                         "LAB_WARDEN_URL": "http://warden:8104"},
+        "controller": {"LAB_CONTROLLER_TOKEN": config["controller"],
+                       "LAB_OPERATOR_TOKEN": config["operator"], "LAB_VIEWER_TOKEN": config["viewer"],
+                       "LAB_PEER_TOKEN": config["peer"], "LAB_STATE_DIR": "/state",
+                       "LAB_WARDEN_URL": "http://warden:8104",
+                       "LAB_DISCOVERY_URL": "http://discovery:8102",
+                       "LAB_VERIFICATION_URL": "http://verification:8103"},
+        "product": {"KESTREL_MODE": "lab", "KESTREL_PORT": "8115",
+                    "KESTREL_BIND_HOST": "0.0.0.0", "KESTREL_ALLOW_NON_LOOPBACK_BIND": "1",
+                    "KESTREL_LAB_CONTAINER": "1", "KESTREL_CONTROLLER_URL": "http://controller:8111",
+                    "KESTREL_COOKIE_SECURE": "0"},
+    }
+    for service, values in configs.items():
+        (folder / "secrets" / f"{service}.json").write_text(json.dumps(values))
+    (folder / "operator.json").write_text(json.dumps({"operator": config["operator"], "viewer": config["viewer"]}))
+
+
+def wait_ready(url: str, *, ready: bool = False) -> None:
+    for _ in range(90):
+        try:
+            response = httpx.get(url, timeout=1, trust_env=False)
+            if response.status_code == 200 and (not ready or response.json().get("ready")):
+                return
+        except (httpx.HTTPError, ValueError):
+            pass
+        time.sleep(0.3)
+    raise RuntimeError(f"service unavailable: {url}")
+
+
+def event(session: str, revision: str) -> dict:
+    config = json.loads((SESSION_ROOT / session / "operator.json").read_text())
+    response = httpx.post("http://127.0.0.1:8112/deploy",
+                          json={"event_id": f"deploy-{uuid.uuid4().hex[:12]}",
+                                "target_ref": TARGET, "revision": revision},
+                          headers={"Authorization": f"Bearer {config['operator']}"},
+                          timeout=10, trust_env=False)
+    response.raise_for_status()
+    return response.json()
+
+
+def start() -> None:
+    if ACTIVE.exists():
+        raise RuntimeError("Docker lab already has an active session; stop it first")
+    subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], check=True,
+                   stdout=subprocess.DEVNULL)
+    config = private()
+    session = uuid.uuid4().hex
+    write_session(session, config)
+    try:
+        subprocess.run(["docker", "build", "-t", "kestrel-live-v5:local", "-f", "Dockerfile.live-lab", "."],
+                       cwd=ROOT, check=True)
+        compose(session, "up", "-d", "--no-build")
+        wait_ready("http://127.0.0.1:8112/health", ready=True)
+        wait_ready("http://127.0.0.1:8116/v1/health")
+        ACTIVE.parent.mkdir(parents=True, exist_ok=True)
+        ACTIVE.write_text(json.dumps({"session": session}))
+        baseline = event(session, "lab-rev-1")
+    except BaseException:
+        compose(session, "down")
+        ACTIVE.unlink(missing_ok=True)
+        raise
+    print(f"LIVE LAB Command Center: http://127.0.0.1:8116/#/lab")
+    print(f"Baseline run: {baseline['run_id']}")
+    print(f"Session credentials: {SESSION_ROOT / session / 'operator.json'}")
+
+
+def deploy(variant: str) -> None:
+    session = active_session()
+    revision = compose(session, "exec", "-T", "target", "python", "-m", "integration.live_lab.switch", variant,
+                       capture=True).splitlines()[-1]
+    print(json.dumps({"revision": revision, **event(session, revision)}))
+
+
+def status() -> None:
+    session = active_session()
+    compose(session, "ps")
+    config = json.loads((SESSION_ROOT / session / "operator.json").read_text())
+    try:
+        response = httpx.get("http://127.0.0.1:8112/runs",
+                             headers={"Authorization": f"Bearer {config['operator']}"},
+                             timeout=3, trust_env=False)
+        response.raise_for_status()
+        for item in response.json():
+            print(item["run_id"], item["revision"], item["status"],
+                  item["detail"].get("verification", {}).get("outcome", "-"))
+    except httpx.HTTPError as exc:
+        print(f"controller unavailable: {type(exc).__name__}")
+
+
+def stop() -> None:
+    session = active_session()
+    compose(session, "down")
+    ACTIVE.unlink()
+    print("stopped; session evidence and audit retained")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("start", "v2", "v3", "status", "stop"))
+    action = parser.parse_args().action
+    {"start": start, "v2": lambda: deploy("v2"), "v3": lambda: deploy("v3"),
+     "status": status, "stop": stop}[action]()
+
+
+if __name__ == "__main__":
+    main()

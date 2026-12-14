@@ -37,7 +37,7 @@ from .contracts import (
     sha256_hex,
     utcnow,
 )
-from .evidence import EvidenceStore, judge, measure
+from .evidence import EvidenceStore, judge, measure, synthetic_identifiers
 from .gateway import Gateway, GatewayError, GatewayResult
 from .halt import GLOBAL, HaltRegistry
 from .limits import Dispatcher
@@ -474,6 +474,7 @@ class WardenService:
             snapshot_ref=plan.snapshot_ref,
             all_fields=False,
             op_key=ev.digest,
+            fixture_ref=plan.fixture_ref,
         )
 
     async def _dispatch(
@@ -494,6 +495,7 @@ class WardenService:
         snapshot_ref: str,
         all_fields: bool,
         op_key: str | None = None,
+        fixture_ref: str | None = None,
     ) -> Outcome:
         dest = cap.model_copy(update={"route_template": template})
         res = self.dispatcher.reserve(run_id, target_ref, plan_id, lim, policy, approval_id, op_key)
@@ -547,6 +549,16 @@ class WardenService:
         if result.redirect_blocked:
             outcome = "unknown"
         env = policy.bundle.environment
+        if env == "synthetic_lab" and os.environ.get("WARDEN_LIVE_LAB_EVIDENCE") == "1":
+            m["synthetic_identifiers"] = synthetic_identifiers(result)
+            m["execution_binding"] = {
+                "identity_ref": identity_ref,
+                "fixture_ref": fixture_ref,
+                "receipt_id": f"rcp-{res.dispatch_id}",
+                "policy_ref": policy.bundle.policy_ref,
+                "policy_revision": policy.bundle.revision,
+                "capability_ref": cap.capability_ref,
+            }
         try:
             ev_ref = self.evidence.save(
                 run_id,

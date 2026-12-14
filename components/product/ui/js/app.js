@@ -27,6 +27,7 @@ if (authError && Object.hasOwn(AUTH_ERROR_MESSAGES, authError)) {
 }
 
 const NAV = [
+  ['Live laboratory', [['lab', 'Live lab']]],
   ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
   ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
   ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['replay', 'Mission replay'], ['candidate', 'Synthetic candidate']]],
@@ -36,7 +37,7 @@ const NAV = [
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query] = raw.split('?');
-  const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
+  const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : state.meta?.product_mode === 'lab' ? 'lab' : 'overview');
   return { page, params: new URLSearchParams(query || '') };
 }
 
@@ -93,6 +94,9 @@ function renderBanner() {
   } else if (c.ready === false) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER NOT READY (controller reports ready=false) — results may be unavailable`;
+  } else if (meta.product_mode === 'lab') {
+    el.className = 'originBanner live';
+    el.textContent = 'LIVE LAB · acquired local Warden evidence · production dispatch disabled';
   } else if (meta.product_mode === 'standalone') {
     el.className = 'originBanner fixture';
     el.textContent = `STANDALONE FIXTURE — NOT LIVE · controller mode "${c.health.mode}" · all records are synthetic`;
@@ -105,7 +109,7 @@ function renderBanner() {
 function renderNav() {
   const nav = document.getElementById('nav');
   let n = 0;
-  mount(nav, NAV.map(([group, items]) => [
+  mount(nav, (state.meta?.product_mode === 'lab' ? NAV.slice(0, 1) : NAV.slice(1)).map(([group, items]) => [
     h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
     items.map(([key, label]) => {
       n += 1;

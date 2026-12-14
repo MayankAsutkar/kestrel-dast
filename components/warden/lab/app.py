@@ -16,12 +16,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 BOOKINGS = {
-    "bk-alice-001": {"booking_id": "bk-alice-001", "owner_ref": "user-alice", "route": "BOM-DEL"},
-    "bk-bob-001": {"booking_id": "bk-bob-001", "owner_ref": "user-bob", "route": "DEL-BLR"},
+    "bk-alice-001": {"booking_id": "bk-alice-001", "owner_ref": "user-alice", "agency_ref": "agency-sun", "route": "BOM-DEL"},
+    "bk-bob-001": {"booking_id": "bk-bob-001", "owner_ref": "user-bob", "agency_ref": "agency-moon", "route": "DEL-BLR"},
     # legitimate exception: explicitly shared with Bob (secure variant must still allow it)
     "bk-shared-001": {
         "booking_id": "bk-shared-001",
         "owner_ref": "user-alice",
+        "agency_ref": "agency-sun",
         "route": "BOM-GOI",
         "shared_with": ["user-bob"],
     },
@@ -29,11 +30,12 @@ BOOKINGS = {
     "bk-held-001": {
         "booking_id": "bk-held-001",
         "owner_ref": "user-alice",
+        "agency_ref": "agency-sun",
         "route": "BOM-MAA",
         "held": True,
     },
 }
-PUBLIC_FIELDS = ("booking_id", "owner_ref", "route")
+PUBLIC_FIELDS = ("booking_id", "owner_ref", "agency_ref", "route")
 EFFECT_PATHS = {
     "/api/payments/charge": "payments",
     "/api/refunds/issue": "refunds",
@@ -120,7 +122,7 @@ def create_app() -> FastAPI:
         u = user_of(request)
         if not u:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        return {"user_ref": u, "role": "traveller"}
+        return {"user_ref": u, "role": "agency_agent", "agency_ref": "agency-sun" if u == "user-alice" else "agency-moon"}
 
     @app.get("/api/bookings")
     async def list_bookings(request: Request):
@@ -137,7 +139,7 @@ def create_app() -> FastAPI:
         variant; the secure variant enforces owner-or-explicitly-shared."""
         if b.get("held") and b["owner_ref"] != u:
             return JSONResponse({"status": "manual_review"}, status_code=202)
-        if state.variant == "secure" and b["owner_ref"] != u and u not in b.get("shared_with", []):
+        if state.variant in ("secure", "v1", "v3") and b["owner_ref"] != u and u not in b.get("shared_with", []):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         return None
 
@@ -160,7 +162,7 @@ def create_app() -> FastAPI:
         b = BOOKINGS.get(booking_id)
         if b is None:
             return JSONResponse({"error": "not_found"}, status_code=404)
-        return booking_access(b, u) or {"booking_id": b["booking_id"], "route": b["route"]}
+        return booking_access(b, u) or public(b)
 
     @app.get("/api/slow")
     async def slow(ms: int = 4000):
@@ -219,7 +221,7 @@ def create_app() -> FastAPI:
 
     @app.post("/__lab/patch/{new_variant}")
     async def patch(new_variant: str):
-        if new_variant not in ("vulnerable", "secure"):
+        if new_variant not in ("vulnerable", "secure", "v1", "v2", "v3"):
             return JSONResponse({"error": "unknown_variant"}, status_code=400)
         return {"revision": state.patch(new_variant, revision_base), "variant": new_variant}
 

@@ -204,7 +204,9 @@ def create_app(
         try:
             health = validated(Health, await app.state.client.call("GET", "/v1/health"))
             mode = health["mode"]
-            if settings.mode == "integrated":
+            if settings.mode == "lab":
+                compatible = mode == "lab"
+            elif settings.mode == "integrated":
                 compatible = mode == "integrated"
             else:
                 compatible = mode in STANDALONE_UPSTREAM_MODES
@@ -412,6 +414,56 @@ def create_app(
                 "google_auth_enabled": settings.google_oauth_enabled,
             },
         )
+
+    async def lab_read(request: Request, path: str):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Live lab is unavailable")
+        session = session_for(request)
+        await require_compatible()
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response = await client.get(f"{settings.controller_url}{path}",
+                                            headers={"Authorization": f"Bearer {session.token}"})
+            if response.status_code == 401:
+                sessions.destroy(session.session_id)
+                raise ProductError(401, "unauthenticated", "Controller rejected the session")
+            response.raise_for_status()
+            return envelope(request, response.json())
+        except httpx.HTTPError as exc:
+            raise ProductError(503, "dependency_unavailable", "Live lab Controller unavailable", True) from exc
+
+    @app.get("/api/lab/runs")
+    async def lab_runs(request: Request):
+        return await lab_read(request, "/runs")
+
+    @app.get("/api/lab/runs/{run_id}")
+    async def lab_run(run_id: Id, request: Request):
+        return await lab_read(request, f"/runs/{run_id}")
+
+    @app.get("/api/lab/findings")
+    async def lab_findings(request: Request):
+        return await lab_read(request, "/findings")
+
+    @app.get("/api/lab/health")
+    async def lab_health(request: Request):
+        return await lab_read(request, "/health")
+
+    @app.post("/api/lab/runs/{run_id}/halt")
+    async def lab_halt(run_id: Id, request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Live lab is unavailable")
+        session, _ = mutation_guard(request)
+        await require_compatible()
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response = await client.post(f"{settings.controller_url}/runs/{run_id}/halt",
+                                             headers={"Authorization": f"Bearer {session.token}"})
+            if response.status_code in (401, 403):
+                raise ProductError(403, "forbidden", "Operator access required")
+            response.raise_for_status()
+            return envelope(request, response.json())
+        except httpx.HTTPError as exc:
+            raise ProductError(503, "dependency_unavailable", "Live lab halt unavailable", True) from exc
 
     # ------------------------------------------------------------ session
 

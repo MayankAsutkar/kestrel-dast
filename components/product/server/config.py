@@ -50,6 +50,8 @@ class Settings:
 
     @property
     def data_origin_label(self) -> str:
+        if self.mode == "lab":
+            return "LIVE LAB — ACQUIRED LOCAL EVIDENCE"
         if self.mode == "standalone":
             return "STANDALONE FIXTURE — NOT LIVE"
         return "INTEGRATED — LIVE CONTROLLER"
@@ -162,7 +164,7 @@ def _google_settings(env: dict, *, mode: str, port: int, bind_host: str, cookie_
             # both Product and Controller are loopback-bound. Standalone mode
             # is the synthetic fixture path; integrated mode remains HTTPS
             # only for deployed environments.
-            and mode in {"integrated", "standalone"}
+            and mode in {"integrated", "standalone", "lab"}
             and cookie_secure
             and _is_loopback(bind_host)
             and parts.scheme == "http"
@@ -197,8 +199,8 @@ def _unique_json_object(pairs):
 def load_settings(env: dict | None = None) -> Settings:
     env = dict(os.environ if env is None else env)
     mode = env.get("KESTREL_MODE", "standalone")
-    if mode not in {"standalone", "integrated"}:
-        raise ConfigError("KESTREL_MODE must be standalone or integrated")
+    if mode not in {"standalone", "integrated", "lab"}:
+        raise ConfigError("KESTREL_MODE must be standalone, lab or integrated")
     version = env.get("KESTREL_CONTRACT_VERSION", CONTRACT_VERSION)
     if version != CONTRACT_VERSION:
         raise ConfigError("Unsupported KESTREL_CONTRACT_VERSION")
@@ -207,6 +209,10 @@ def load_settings(env: dict | None = None) -> Settings:
         if not raw_url:
             raise ConfigError("integrated mode requires KESTREL_CONTROLLER_URL")
         url = _validate_url(raw_url, require_loopback=False)
+    elif mode == "lab" and env.get("KESTREL_LAB_CONTAINER") == "1":
+        if raw_url != "http://controller:8111":
+            raise ConfigError("container lab requires its fixed controller service URL")
+        url = raw_url
     else:
         url = _validate_url(raw_url or DEFAULT_FIXTURE_CONTROLLER_URL, require_loopback=True)
     secure_default = "1" if mode == "integrated" else "0"

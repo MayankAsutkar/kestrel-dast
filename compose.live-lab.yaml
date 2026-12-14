@@ -1,0 +1,100 @@
+name: kestrel-live-v5
+
+x-common: &common
+  image: kestrel-live-v5:local
+  build:
+    context: .
+    dockerfile: Dockerfile.live-lab
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:rw,noexec,nosuid,size=32m"]
+  pids_limit: 64
+  mem_limit: 256m
+  cpus: 1.0
+  init: true
+  restart: "no"
+  entrypoint: ["python", "-m", "integration.live_lab.container_entry"]
+
+services:
+  target:
+    <<: *common
+    command: ["python", "-m", "lab.app"]
+    secrets: [{source: target_runtime, target: runtime}]
+    networks:
+      target_zone:
+        ipv4_address: 172.30.55.10
+
+  sentinel:
+    <<: *common
+    command: ["python", "-m", "lab.external_stub"]
+    secrets: [{source: sentinel_runtime, target: runtime}]
+    networks:
+      target_zone:
+        ipv4_address: 172.30.55.11
+
+  warden:
+    <<: *common
+    command: ["python", "-m", "warden"]
+    secrets: [{source: warden_runtime, target: runtime}]
+    volumes:
+      - ./${LAB_SESSION_DIR:?}/warden:/state
+      - ./${LAB_SESSION_DIR:?}/anchor:/anchor
+      - ./${LAB_SESSION_DIR:?}/policy.json:/config/policy.json:ro
+      - ./${LAB_SESSION_DIR:?}/principals.json:/config/principals.json:ro
+    networks:
+      services: {}
+      target_zone:
+        ipv4_address: 172.30.55.12
+    depends_on: [target]
+
+  discovery:
+    <<: *common
+    command: ["python", "-m", "uvicorn", "integration.live_lab.discovery:app", "--host", "0.0.0.0", "--port", "8102"]
+    secrets: [{source: discovery_runtime, target: runtime}]
+    networks: [services]
+    depends_on: [warden]
+
+  verification:
+    <<: *common
+    command: ["python", "-m", "uvicorn", "integration.live_lab.verification:app", "--host", "0.0.0.0", "--port", "8103"]
+    secrets: [{source: verification_runtime, target: runtime}]
+    networks: [services]
+    depends_on: [warden]
+
+  controller:
+    <<: *common
+    command: ["python", "-m", "uvicorn", "integration.live_lab.controller:app", "--host", "0.0.0.0", "--port", "8111"]
+    secrets: [{source: controller_runtime, target: runtime}]
+    volumes: ["./${LAB_SESSION_DIR:?}/controller:/state"]
+    networks: [services, product_api, host_ports]
+    ports: ["127.0.0.1:8112:8111"]
+    depends_on: [discovery, verification]
+
+  product:
+    <<: *common
+    command: ["python", "-m", "server.app"]
+    secrets: [{source: product_runtime, target: runtime}]
+    networks: [product_api, host_ports]
+    ports: ["127.0.0.1:8116:8115"]
+    depends_on: [controller]
+
+networks:
+  target_zone:
+    internal: true
+    ipam:
+      config: [{subnet: 172.30.55.0/24}]
+  services:
+    internal: true
+  product_api:
+    internal: true
+  host_ports: {}
+
+secrets:
+  target_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/target.json"}
+  sentinel_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/sentinel.json"}
+  warden_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/warden.json"}
+  discovery_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/discovery.json"}
+  verification_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/verification.json"}
+  controller_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/controller.json"}
+  product_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/product.json"}
