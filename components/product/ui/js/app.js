@@ -3,6 +3,7 @@ import { del, get, post, setCsrf } from './api.js';
 import { alertBox, h, mount } from './dom.js';
 import { explainError, isSafeId } from './logic.js';
 import { PAGES } from './pages.js';
+import { LAB_PAGES } from './lab_pages.js';
 
 export const state = {
   meta: null,
@@ -109,7 +110,7 @@ function renderBanner() {
 function renderNav() {
   const nav = document.getElementById('nav');
   let n = 0;
-  mount(nav, (state.meta?.product_mode === 'lab' ? NAV.slice(0, 1) : NAV.slice(1)).map(([group, items]) => [
+  mount(nav, (state.meta?.product_mode === 'lab' ? NAV : NAV.slice(1)).map(([group, items]) => [
     h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
     items.map(([key, label]) => {
       n += 1;
@@ -124,7 +125,9 @@ function renderNav() {
 function renderRunPicker() {
   const box = document.getElementById('runPicker');
   const input = h('input', {
-    id: 'runInput', list: 'recentRuns', placeholder: 'Run ID (e.g. from Onboarding)', value: runId() || '',
+    id: 'runInput', list: 'recentRuns',
+    placeholder: state.meta?.product_mode === 'lab' ? 'Select an acquired run ID' : 'Run ID (e.g. from Onboarding)',
+    value: runId() || '',
     'aria-label': 'Run ID', autocomplete: 'off', spellcheck: 'false', maxlength: 256,
   });
   const recent = h('datalist', { id: 'recentRuns' }, state.session.run_ids.map((r) => h('option', { value: r })));
@@ -140,6 +143,15 @@ function renderRunPicker() {
     },
   }, 'Open run');
   mount(box, h('label', { for: 'runInput', class: 'small' }, 'Run'), input, recent, open, msg);
+  if (state.meta?.product_mode === 'lab' && state.session.authenticated) {
+    get('/api/lab/runs').then(response => {
+      if (!recent.isConnected) return;
+      const ids = response.data.map(item => item.run_id).filter(isSafeId);
+      state.session.run_ids = ids;
+      mount(recent, ids.map(id => h('option', { value: id })));
+      if (!runId() && ids.length && !input.value) input.value = ids[0];
+    }).catch(() => { /* Page reports lab availability; no fixture fallback. */ });
+  }
 }
 
 function renderAuth() {
@@ -270,7 +282,7 @@ export async function render() {
   const root = document.getElementById('content');
   if (!state.session.authenticated) { document.body.classList.add('authGate'); loginView(root); return; }
   document.body.classList.remove('authGate');
-  const page = PAGES[state.route.page];
+  const page = state.meta?.product_mode === 'lab' ? LAB_PAGES[state.route.page] : PAGES[state.route.page];
   mount(root, h('p', { class: 'spinner' }, 'Loading…'));
   try {
     await page(root, { token, params: state.route.params, runId: runId() });

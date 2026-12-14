@@ -556,7 +556,7 @@ async function replay(root, ctx) {
 
 // ---------------------------------------------------------------- graph
 
-function graphSvg(snapshot, onSelect) {
+export function graphSvg(snapshot, onSelect) {
   const kinds = [...new Set(snapshot.nodes.map((n) => n.kind))];
   const colW = 210;
   const rowH = 46;
