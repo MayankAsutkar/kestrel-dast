@@ -175,6 +175,12 @@ def main() -> None:
                      heldout.get("configurations") == 4 and sum(counts.values()) == 28 and
                      all(heldout.get(name) is not None for name in ("precision", "recall", "f1")) and
                      (folder / "heldout.labels.json").exists() and (folder / "heldout.observations.json").exists())
+    ui_file = folder / "ui-probe.json"
+    rendered_ui = json.loads(ui_file.read_text(encoding="utf-8")) if ui_file.exists() else {}
+    if ui_file.exists():
+        checks["A14"] = (rendered_ui.get("kind") == "developer_performed_rendered_ui" and
+                         len(rendered_ui.get("checks", {})) == 8 and all(rendered_ui["checks"].values()) and
+                         (folder / rendered_ui.get("screenshot", "missing")).exists())
     gaps = {"A01": "Controller, Discovery and Verification are separate lab adapters, not the original service implementations"}
     if not checks["A20"]:
         gaps["A20"] = "developer-run held-out evaluation not completed or invalid"
@@ -185,8 +191,9 @@ def main() -> None:
     checks["A13"] = any(item.get("state") == "incomplete" and item.get("error") and
                         item.get("health_restored") is True and item.get("tests_dispatched") == 0
                         for item in failure_results)
-    unassessed = {"A14": "Product API returned the finding but rendered browser view was unavailable",
-                  "A21": "live Google OAuth not configured"}
+    unassessed = {"A21": "live Google OAuth not configured"}
+    if not ui_file.exists():
+        unassessed["A14"] = "rendered browser view not checked in this session"
     matrix = {code: {"status": "PASS" if ok else "FAIL"} for code, ok in checks.items()}
     matrix.update({code: {"status": "FAIL", "reason": reason} for code, reason in gaps.items()})
     matrix.update({code: {"status": "NOT ASSESSED", "reason": reason} for code, reason in unassessed.items()})
@@ -207,6 +214,7 @@ def main() -> None:
                                  "error": secondary.get("error")},
               "no_history_inventory_classes": no_history_classes,
               "heldout": heldout,
+              "rendered_ui": rendered_ui,
               "target_effect_ledger": ledger, "sentinel": sentinel,
               "finding_latency_ms": {"n": len(finding_latencies),
                                      "median": statistics.median(finding_latencies) if finding_latencies else None,
