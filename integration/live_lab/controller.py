@@ -260,7 +260,7 @@ async def session(authorization: str = Header(default="")):
 @app.post("/deploy")
 async def deploy(event: Deployment, authorization: str = Header(default="")):
     require_operator(authorization)
-    if event.target_ref != TARGET or not re.fullmatch(r"lab-rev-[1-9][0-9]*", event.revision) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", event.event_id):
+    if event.target_ref != TARGET or not re.fullmatch(r"lab-(?:rev|bench)-[1-9][0-9]*", event.revision) or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", event.event_id):
         raise HTTPException(422, "invalid scoped deployment")
     with sqlite3.connect(database) as db:
         prior = db.execute("SELECT run_id,revision FROM deployments WHERE event_id=?", (event.event_id,)).fetchone()
