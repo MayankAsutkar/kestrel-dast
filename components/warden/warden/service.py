@@ -37,7 +37,8 @@ from .contracts import (
     sha256_hex,
     utcnow,
 )
-from .evidence import EvidenceStore, judge, measure, synthetic_amounts, synthetic_identifiers
+from .evidence import (EvidenceStore, judge, measure, synthetic_amounts, synthetic_identifiers,
+                       synthetic_navigation_links, synthetic_path_field, synthetic_script_routes)
 from .gateway import Gateway, GatewayError, GatewayResult
 from .halt import GLOBAL, HaltRegistry
 from .limits import Dispatcher
@@ -552,6 +553,14 @@ class WardenService:
         if env == "synthetic_lab" and os.environ.get("WARDEN_LIVE_LAB_EVIDENCE") == "1":
             m["synthetic_identifiers"] = synthetic_identifiers(result)
             m["synthetic_amounts"] = synthetic_amounts(result)
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and template == "/":
+                m["lab_navigation_links"] = synthetic_navigation_links(result)
+                m["lab_retired_links"] = synthetic_path_field(result, "retired")
+                m["lab_script_assets"] = synthetic_path_field(result, "scripts")
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and template.startswith("/assets/"):
+                m["lab_script_routes"] = synthetic_script_routes(result)
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary"):
+                m["lab_deprecated"] = result.deprecated
             m["execution_binding"] = {
                 "identity_ref": identity_ref,
                 "fixture_ref": fixture_ref,
@@ -622,7 +631,13 @@ class WardenService:
         evidence_refs: list[str] = []
         audit_refs: list[str] = []
         last = Outcome("completed", "observation_recorded", [], [])
+        approved_links: set[str] | None = None
         for route in cap.observation_routes:
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and approved_links is not None and route.route_template not in approved_links:
+                continue
+            if (policy.bundle.environment == "synthetic_lab" and
+                cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and evidence_refs):
+                await asyncio.sleep(1.1 / lim.rate_per_second)
             out = await self._dispatch(
                 principal,
                 req.run_id,
@@ -645,6 +660,10 @@ class WardenService:
                 return Outcome(out.status, out.reason_code, evidence_refs, audit_refs), observations
             evidence_refs += out.evidence_refs
             rec, meas = self.evidence.get(out.evidence_refs[0]) or ({}, {})
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and route.route_template == "/":
+                approved_links = set(meas.get("lab_navigation_links", [])) | set(meas.get("lab_retired_links", [])) | set(meas.get("lab_script_assets", []))
+            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary") and route.route_template.startswith("/assets/"):
+                approved_links = (approved_links or set()) | set(meas.get("lab_script_routes", []))
             observations.append(observation_item(req, route, cap, rec, meas, out.evidence_refs[0]))
         last = Outcome(
             "completed", "observation_recorded", evidence_refs, audit_refs, cacheable=True

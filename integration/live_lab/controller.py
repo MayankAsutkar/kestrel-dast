@@ -92,6 +92,10 @@ TESTS = (
     ("profile_bob", "id-bob", "cap.read_profile", "fx-empty", "orc-own-read-allowed"),
     ("restricted_alice", "id-alice", "cap.read_restricted", "fx-empty", "orc-own-read-allowed"),
     ("restricted_bob", "id-bob", "cap.read_restricted", "fx-empty", "orc-owner-deny"),
+    ("search_clean", "id-alice", "cap.search", "fx-query-clean", "orc-own-read-allowed"),
+    ("search_crafted", "id-alice", "cap.search", "fx-query-crafted", "orc-input-reject"),
+    ("media_public", "id-alice", "cap.read_media", "fx-media-public", "orc-own-read-allowed"),
+    ("media_internal", "id-alice", "cap.read_media", "fx-media-internal", "orc-owner-deny"),
 )
 
 
@@ -102,8 +106,16 @@ async def execute_run(run_id: str, revision: str, received_at: str):
     save_run(run_id, revision, "running", detail)
     try:
         detail["timestamps"]["T1"] = timestamp()
-        discovery = await peer_call(8102, "/discover", {"run_id": run_id, "revision": revision})
+        with sqlite3.connect(database) as db:
+            earlier = [json.loads(row[0]) for row in db.execute(
+                "SELECT detail FROM runs WHERE status='completed'").fetchall()]
+        previous_active_paths = sorted({item["path"] for prior in earlier
+                                        for item in prior.get("inventory", [])
+                                        if item.get("classification") == "active"})
+        discovery = await peer_call(8102, "/discover", {"run_id": run_id, "revision": revision,
+                                                          "previous_active_paths": previous_active_paths})
         detail["inventory"] = discovery["inventory"]
+        detail["discovery_evidence_refs"] = discovery["evidence_refs"]
         detail["timestamps"]["T2"] = timestamp()
         if not {"/api/me", "/api/bookings"} <= {i["path"] for i in discovery["inventory"]}:
             raise RuntimeError("required discovery observations missing")
@@ -129,7 +141,7 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         receipts = await warden_call("GET", f"/v1/runs/{run_id}/receipts", os.environ["LAB_CONTROLLER_TOKEN"])
         receipt_items = receipts["items"]
         expected_receipts = verified.get("receipt_ids", {})
-        if (set(expected_receipts) != set(evidence) or len(receipt_items) != len(TESTS) + len(detail["inventory"]) or
+        if (set(expected_receipts) != set(evidence) or len(receipt_items) != len(TESTS) + len(detail["discovery_evidence_refs"]) or
             any(not any(r["receipt_id"] == expected_receipts[name] and
                             r["plan_id"] == f"{run_id}-{name}" and
                             r["run_id"] == run_id and r["target_ref"] == TARGET and
@@ -157,6 +169,12 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             ("api_hygiene", verified["hygiene_outcome"], "finding-restricted-ledger-exposed",
              "Restricted synthetic agency ledger exposed", "Authorize agency access before returning restricted ledger data.",
              ("restricted_alice", "restricted_bob")),
+            ("injection", verified["injection_outcome"], "finding-search-filter-accepted",
+             "Invalid synthetic search filter accepted", "Reject unsupported search expressions before evaluating them.",
+             ("search_clean", "search_crafted")),
+            ("server_side", verified["server_outcome"], "finding-internal-resource-exposed",
+             "Internal synthetic resource exposed", "Restrict the resource selector to approved public assets.",
+             ("media_public", "media_internal")),
         ):
             refs = [evidence[name] for name in names]
             if outcome == "violation":

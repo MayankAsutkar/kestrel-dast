@@ -52,7 +52,28 @@ def write_session(session: str, config: dict) -> None:
     (folder / "controller").mkdir()
     policy = build_lab_policy(8199, rate=12, host="target",
                               origin_cidrs=["172.30.55.10/32"],
-                              limits_over={"max_requests": 25, "max_steps": 25})
+                              limits_over={"max_requests": 30, "max_steps": 30})
+    policy["origins"].append({
+        "origin_ref": "org-fixture-two", "scheme": "http", "host": "fixture2", "port": 8200,
+        "allowed_cidrs": ["172.30.55.13/32"], "gateway_key_env": "WARDEN_LAB_GATEWAY_KEY",
+    })
+    policy["capabilities"].append({
+        "capability_ref": "cap.observe_secondary", "kind": "observe",
+        "origin_ref": "org-fixture-two", "method": "GET", "route_template": "/",
+        "params": [], "effect_class": "read_only", "risk": "low",
+        "requires_approval": False, "evidence_schema_id": "http-observation.v1",
+        "allowed_fixture_refs": [], "evidence_fields": [],
+        "observation_routes": [
+            {"endpoint_ref": "ep-alt-entry", "route_template": "/"},
+            {"endpoint_ref": "ep-alt-session", "route_template": "/travel/session"},
+            {"endpoint_ref": "ep-alt-offers", "route_template": "/travel/offers"},
+            {"endpoint_ref": "ep-alt-itineraries", "route_template": "/travel/itineraries"},
+            {"endpoint_ref": "ep-alt-trips", "route_template": "/travel/trips"},
+        ],
+    })
+    for identity in policy["identities"]:
+        if identity["identity_ref"] == "id-alice":
+            identity["capabilities"].append("cap.observe_secondary")
     (folder / "policy.json").write_text(json.dumps(policy))
     entries = []
     for name, role in (("controller", "controller"), ("discovery", "discovery"), ("verifier", "verifier")):
@@ -66,6 +87,8 @@ def write_session(session: str, config: dict) -> None:
                    "LAB_TOKEN_EXPIRED": config["expired"],
                    "LAB_VARIANT": "v1", "LAB_REVISION": "lab-rev", "LAB_BIND": "0.0.0.0",
                    "LAB_EXTERNAL_STUB_URL": "http://sentinel:8198/external-hit"},
+        "fixture2": {"LAB_GATEWAY_KEY": config["gateway"], "LAB_OBSERVER_TOKEN": config["observer"],
+                     "LAB_TOKEN_ALICE": config["alice"], "LAB_BIND": "0.0.0.0", "LAB_PORT": "8200"},
         "sentinel": {"STUB_PORT": "8198", "STUB_BIND": "0.0.0.0"},
         "warden": {"WARDEN_LAB_GATEWAY_KEY": config["gateway"],
                    "WARDEN_SECRET_ALICE": config["alice"], "WARDEN_SECRET_BOB": config["bob"],

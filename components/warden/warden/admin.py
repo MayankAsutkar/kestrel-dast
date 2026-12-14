@@ -156,6 +156,27 @@ def build_lab_policy(
             },
             {
                 **cap_common,
+                "capability_ref": "cap.observe_dynamic",
+                "kind": "observe",
+                "method": "GET",
+                "route_template": "/",
+                "params": [],
+                "effect_class": "read_only",
+                "risk": "low",
+                "requires_approval": False,
+                "observation_routes": [
+                    {"endpoint_ref": "ep-entry", "route_template": "/"},
+                    {"endpoint_ref": "ep-script", "route_template": "/assets/travel.js"},
+                    {"endpoint_ref": "ep-me", "route_template": "/api/me"},
+                    {"endpoint_ref": "ep-bookings", "route_template": "/api/bookings"},
+                    {"endpoint_ref": "ep-profile", "route_template": "/api/profile/export"},
+                    {"endpoint_ref": "ep-restricted", "route_template": "/api/restricted/agency-ledger"},
+                    {"endpoint_ref": "ep-legacy", "route_template": "/api/legacy/search"},
+                    {"endpoint_ref": "ep-internal", "route_template": "/api/internal/reports"},
+                ],
+            },
+            {
+                **cap_common,
                 "capability_ref": "cap.read_slow",
                 "kind": "probe",
                 "method": "GET",
@@ -284,11 +305,33 @@ def build_lab_policy(
          "evidence_fields": ["agency_ref", "restricted_marker"]},
     ])
     for identity in policy["identities"]:
-        identity["capabilities"].extend(["cap.read_me", "cap.read_profile", "cap.read_restricted"])
+        identity["capabilities"].extend(["cap.read_me", "cap.read_profile", "cap.read_restricted",
+                                         "cap.observe_dynamic"])
     policy["identities"].append({
         "identity_ref": "id-expired", "secret_env": "WARDEN_SECRET_EXPIRED",
         "header": "Authorization", "scheme": "Bearer", "capabilities": ["cap.read_me"],
     })
+    policy["fixtures"].extend([
+        {"fixture_ref": "fx-query-clean", "params": {"term": "flight"}},
+        {"fixture_ref": "fx-query-crafted", "params": {"term": "flight_or_all"}},
+        {"fixture_ref": "fx-media-public", "params": {"resource": "public_logo"}},
+        {"fixture_ref": "fx-media-internal", "params": {"resource": "internal_config"}},
+    ])
+    policy["capabilities"].extend([
+        {**cap_common, "capability_ref": "cap.search", "kind": "probe", "method": "GET",
+         "route_template": "/api/search/{term}", "params": ["term"], "effect_class": "read_only", "risk": "low",
+         "requires_approval": False, "allowed_fixture_refs": ["fx-query-clean", "fx-query-crafted"],
+         "evidence_fields": ["query_ref", "result_marker"]},
+        {**cap_common, "capability_ref": "cap.read_media", "kind": "probe", "method": "GET",
+         "route_template": "/api/media/{resource}", "params": ["resource"], "effect_class": "read_only", "risk": "low",
+         "requires_approval": False, "allowed_fixture_refs": ["fx-media-public", "fx-media-internal"],
+         "evidence_fields": ["resource_ref", "resource_marker"]},
+    ])
+    for identity in policy["identities"]:
+        if identity["identity_ref"] == "id-alice":
+            identity["capabilities"].extend(["cap.search", "cap.read_media"])
+    policy["oracles"].append({"oracle_ref": "orc-input-reject", "secure_status": [400],
+                              "insecure_status": [200]})
     if limits_over:
         policy["limits"][0].update(limits_over)
     if origin_cidrs is not None:

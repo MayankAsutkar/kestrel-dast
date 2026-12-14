@@ -62,6 +62,10 @@ def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
         "agency_ref": {"agency-sun", "agency-moon"},
         "sensitive_marker": {"LAB-CANARY-ALICE"},
         "restricted_marker": {"LAB-RESTRICTED-SUN"},
+        "query_ref": {"flight", "flight_or_all"},
+        "result_marker": {"LAB-FLIGHT-BOM", "LAB-SEARCH-ALL"},
+        "resource_ref": {"public_logo", "internal_config"},
+        "resource_marker": {"LAB-PUBLIC-LOGO", "LAB-INTERNAL-CONFIG"},
     }
     try:
         data = json.loads(res.body)
@@ -83,6 +87,40 @@ def synthetic_amounts(res: GatewayResult) -> dict[str, int]:
         return {}
     return {key: data[key] for key in ("fare_minor", "paid_minor", "refunded_minor")
             if type(data.get(key)) is int and 0 <= data[key] <= 100000}
+
+
+def synthetic_path_field(res: GatewayResult, field: str) -> list[str]:
+    """Extract bounded local paths from one reviewed lab entry-page field."""
+    if res.truncated or res.redirect_blocked:
+        return []
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get(field), list):
+        return []
+    links = data[field]
+    if len(links) > 16:
+        return []
+    pattern = (r"/assets/[A-Za-z0-9_.-]{1,80}" if field == "scripts" else
+               r"/(?:api|travel)/[A-Za-z0-9_/-]{1,80}")
+    return sorted({path for path in links if isinstance(path, str) and
+                   re.fullmatch(pattern, path) and "//" not in path})
+
+
+def synthetic_navigation_links(res: GatewayResult) -> list[str]:
+    return synthetic_path_field(res, "links")
+
+
+def synthetic_script_routes(res: GatewayResult) -> list[str]:
+    """Read only literal local fetch paths in the approved small synthetic JS asset."""
+    if res.truncated or res.redirect_blocked or len(res.body) > 65536:
+        return []
+    try:
+        source = res.body.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    return sorted(set(re.findall(r'''fetch\(["'](/(?:api|travel)/[A-Za-z0-9_/-]{1,80})["']\)''', source)))[:16]
 
 
 def judge(oracle: Oracle, status_code: int) -> str:

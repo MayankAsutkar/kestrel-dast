@@ -6,7 +6,8 @@ import hashlib
 import json
 
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from typing import Literal
 
 from .common import LIMITS, TARGET, warden_call
 
@@ -16,6 +17,8 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 class DiscoverRequest(BaseModel):
     run_id: str
     revision: str
+    fixture: Literal["main", "secondary"] = "main"
+    previous_active_paths: list[str] = Field(default_factory=list, max_length=32)
 
 
 @app.get("/health")
@@ -29,10 +32,12 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
         raise HTTPException(401, "unauthorized")
     observed = await warden_call("POST", "/v1/observe", os.environ["LAB_DISCOVERY_TOKEN"], {
         "run_id": req.run_id, "target_ref": TARGET, "identity_ref": "id-alice",
-        "approved_observation_capability_ref": "cap.observe_basic", "limits_ref": LIMITS,
+        "approved_observation_capability_ref": "cap.observe_secondary" if req.fixture == "secondary" else "cap.observe_dynamic",
+        "limits_ref": LIMITS,
     })
     items = observed["items"]
-    inventory = []
+    validated = []
+    measurements = {}
     for item in items:
         if item["target_ref"] != TARGET or item["run_id"] != req.run_id or item["source"] != "traffic":
             raise HTTPException(502, "observation provenance mismatch")
@@ -47,13 +52,33 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
             measurement.get("execution_binding", {}).get("identity_ref") != item["identity_ref"] or
             measurement["allowlisted_fields_present"] != item["field_names"]):
             raise HTTPException(502, "observation evidence mismatch")
+        measurements[item["route_template"]] = measurement
+        validated.append((item, rec, measurement))
+    entry = measurements.get("/", {})
+    navigation = set(entry.get("lab_navigation_links", []))
+    retired = set(entry.get("lab_retired_links", []))
+    script_routes = set().union(*(set(measurement.get("lab_script_routes", []))
+                                  for measurement in measurements.values()))
+    inventory = []
+    for item, rec, measurement in validated:
+        path = item["route_template"]
+        if not path.startswith(("/api/", "/travel/")):
+            continue
+        if path in navigation:
+            classification = "active"
+        elif path in retired and path in req.previous_active_paths and measurement.get("lab_deprecated") is True:
+            classification = "zombie"
+        elif path in script_routes:
+            classification = "shadow"
+        else:
+            classification = "unknown"
         inventory.append({
             "method": item["method"], "path": item["route_template"],
-            "classification": "active", "identity_ref": item["identity_ref"],
+            "classification": classification, "identity_ref": item["identity_ref"],
             "revision": rec["revision"],
             "field_names": item["field_names"], "observed_at": item["observed_at"],
             "evidence_ref": item["evidence_ref"],
         })
     return {"run_id": req.run_id, "revision": req.revision, "inventory": inventory,
-            "evidence_refs": [i["evidence_ref"] for i in inventory],
+            "evidence_refs": [i["evidence_ref"] for i in items],
             "audit_refs": observed["audit_refs"]}

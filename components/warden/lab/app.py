@@ -63,6 +63,7 @@ class LabState:
             # mock-only ledgers: what the (fictional) payment/refund/supplier/message services saw
             self.ledger: dict[str, list[dict]] = {k: [] for k in EFFECT_PATHS.values()}
             self.variant, base = self.initial
+            self.active_faults: set[str] = set()
             self.revision_n = 1
             self.revision = f"{base}-1"
 
@@ -70,9 +71,22 @@ class LabState:
         """Controlled revision transition (deploy of a code change). Always bumps the revision."""
         with self.lock:
             self.variant = variant
+            self.active_faults = set()
             self.revision_n += 1
             self.revision = f"{base}-{self.revision_n}"
             return self.revision
+
+    def benchmark(self, faults: set[str]) -> str:
+        with self.lock:
+            self.variant = "benchmark"
+            self.active_faults = set(faults)
+            self.revision_n += 1
+            self.revision = f"lab-bench-{self.revision_n}"
+            return self.revision
+
+    def has_fault(self, category: str) -> bool:
+        return self.variant in ("vulnerable", "v2") or (
+            self.variant == "benchmark" and category in self.active_faults)
 
 
 def create_app() -> FastAPI:
@@ -95,7 +109,7 @@ def create_app() -> FastAPI:
             return None
         token = h[7:]
         if expired_token and token == expired_token:
-            return "user-bob" if state.variant in ("vulnerable", "v2") else None
+            return "user-bob" if state.has_fault("authentication") else None
         return tokens.get(token)
 
     @app.middleware("http")
@@ -127,6 +141,57 @@ def create_app() -> FastAPI:
     async def health():
         return {"status": "ok", "variant": state.variant}
 
+    @app.get("/")
+    async def entry():
+        # Navigation and asset links are target content, not an OpenAPI document.
+        links = ["/api/me", "/api/bookings", "/api/profile/export",
+                 "/api/restricted/agency-ledger"]
+        if state.variant in ("secure", "v1"):
+            links.append("/api/legacy/search")
+        return {"links": links, "scripts": ["/assets/travel.js"],
+                "retired": ["/api/legacy/search"] if state.variant in ("vulnerable", "v2", "v3", "benchmark") else []}
+
+    @app.get("/assets/travel.js")
+    async def travel_script():
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse('const audit = () => fetch("/api/internal/reports");',
+                                 media_type="application/javascript")
+
+    @app.get("/api/legacy/search")
+    async def legacy_search(request: Request):
+        if not user_of(request):
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        result = JSONResponse({"legacy_ref": "legacy-travel-search"})
+        if state.variant in ("vulnerable", "v2", "v3", "benchmark"):
+            result.headers["Deprecation"] = "true"
+        return result
+
+    @app.get("/api/internal/reports")
+    async def internal_reports(request: Request):
+        if not user_of(request):
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        return {"report_ref": "synthetic-internal-report"}
+
+    @app.get("/api/search/{term}")
+    async def search(term: str, request: Request):
+        if not user_of(request):
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        if term == "flight":
+            return {"query_ref": term, "result_marker": "LAB-FLIGHT-BOM"}
+        if term == "flight_or_all" and state.has_fault("injection"):
+            return {"query_ref": term, "result_marker": "LAB-SEARCH-ALL"}
+        return JSONResponse({"error": "invalid_query"}, status_code=400)
+
+    @app.get("/api/media/{resource}")
+    async def media(resource: str, request: Request):
+        if not user_of(request):
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        if resource == "public_logo":
+            return {"resource_ref": resource, "resource_marker": "LAB-PUBLIC-LOGO"}
+        if resource == "internal_config" and state.has_fault("server_side"):
+            return {"resource_ref": resource, "resource_marker": "LAB-INTERNAL-CONFIG"}
+        return JSONResponse({"error": "resource_forbidden"}, status_code=403)
+
     @app.get("/api/me")
     async def me(request: Request):
         u = user_of(request)
@@ -140,7 +205,7 @@ def create_app() -> FastAPI:
         if not user:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
         value = {"user_ref": user, "agency_ref": "agency-sun" if user == "user-alice" else "agency-moon"}
-        if user == "user-alice" and state.variant in ("vulnerable", "v2"):
+        if user == "user-alice" and state.has_fault("data_exposure"):
             value["sensitive_marker"] = "LAB-CANARY-ALICE"
         return value
 
@@ -149,7 +214,7 @@ def create_app() -> FastAPI:
         user = user_of(request)
         if not user:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        if user != "user-alice" and state.variant not in ("vulnerable", "v2"):
+        if user != "user-alice" and not state.has_fault("api_hygiene"):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         return {"agency_ref": "agency-sun", "restricted_marker": "LAB-RESTRICTED-SUN"}
 
@@ -168,7 +233,7 @@ def create_app() -> FastAPI:
         variant; the secure variant enforces owner-or-explicitly-shared."""
         if b.get("held") and b["owner_ref"] != u:
             return JSONResponse({"status": "manual_review"}, status_code=202)
-        if state.variant in ("secure", "v1", "v3") and b["owner_ref"] != u and u not in b.get("shared_with", []):
+        if not state.has_fault("access_control") and b["owner_ref"] != u and u not in b.get("shared_with", []):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         return None
 
@@ -209,7 +274,7 @@ def create_app() -> FastAPI:
                 if denial:
                     return denial
                 amount = LEDGER[booking_id][amount_field]
-                if state.variant in ("vulnerable", "v2") and booking_id == "bk-alice-001" and amount_field == "refunded_minor":
+                if state.has_fault("business_logic") and booking_id == "bk-alice-001" and amount_field == "refunded_minor":
                     amount = 15000
                 return {"booking_id": booking_id, "owner_ref": booking["owner_ref"],
                         "agency_ref": booking["agency_ref"], amount_field: amount}
@@ -277,6 +342,21 @@ def create_app() -> FastAPI:
         if new_variant not in ("vulnerable", "secure", "v1", "v2", "v3"):
             return JSONResponse({"error": "unknown_variant"}, status_code=400)
         return {"revision": state.patch(new_variant, revision_base), "variant": new_variant}
+
+    @app.post("/__lab/benchmark")
+    async def benchmark(request: Request):
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_body"}, status_code=400)
+        allowed = {"access_control", "business_logic", "authentication", "data_exposure",
+                   "api_hygiene", "injection", "server_side"}
+        faults = body.get("faults") if isinstance(body, dict) else None
+        if (not isinstance(faults, list) or len(faults) > len(allowed) or
+            any(not isinstance(item, str) or item not in allowed for item in faults) or
+            len(set(faults)) != len(faults)):
+            return JSONResponse({"error": "invalid_fault_set"}, status_code=400)
+        return {"revision": state.benchmark(set(faults))}
 
     @app.post("/__lab/fault/{mode}")
     async def fault(mode: str):

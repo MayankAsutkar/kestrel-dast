@@ -25,6 +25,14 @@ services:
       target_zone:
         ipv4_address: 172.30.55.10
 
+  fixture2:
+    <<: *common
+    command: ["python", "-m", "lab.fixture_two"]
+    secrets: [{source: fixture2_runtime, target: runtime}]
+    networks:
+      target_zone:
+        ipv4_address: 172.30.55.13
+
   sentinel:
     <<: *common
     command: ["python", "-m", "lab.external_stub"]
@@ -46,7 +54,7 @@ services:
       services: {}
       target_zone:
         ipv4_address: 172.30.55.12
-    depends_on: [target]
+    depends_on: [target, fixture2]
 
   discovery:
     <<: *common
@@ -92,6 +100,7 @@ networks:
 
 secrets:
   target_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/target.json"}
+  fixture2_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/fixture2.json"}
   sentinel_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/sentinel.json"}
   warden_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/warden.json"}
   discovery_runtime: {file: "./${LAB_SESSION_DIR:?}/secrets/discovery.json"}

@@ -31,6 +31,10 @@ EXPECTED = {
     "profile_bob": ("id-bob", "fx-empty", "cap.read_profile", "", "user-bob", "agency-moon"),
     "restricted_alice": ("id-alice", "fx-empty", "cap.read_restricted", "", "", "agency-sun"),
     "restricted_bob": ("id-bob", "fx-empty", "cap.read_restricted", "", "", "agency-sun"),
+    "search_clean": ("id-alice", "fx-query-clean", "cap.search", "", "", ""),
+    "search_crafted": ("id-alice", "fx-query-crafted", "cap.search", "", "", ""),
+    "media_public": ("id-alice", "fx-media-public", "cap.read_media", "", "", ""),
+    "media_internal": ("id-alice", "fx-media-internal", "cap.read_media", "", "", ""),
 }
 
 
@@ -147,11 +151,37 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
         hygiene_outcome, hygiene_reason = "violation", "restricted_resource_exposed"
     else:
         hygiene_outcome, hygiene_reason = "inconclusive", "restricted_resource_incomplete_evidence"
+    search_clean = acquired["search_clean"]
+    search_crafted = acquired["search_crafted"]
+    if (search_clean["status_code"] != 200 or search_clean.get("synthetic_identifiers") !=
+        {"query_ref": "flight", "result_marker": "LAB-FLIGHT-BOM"}):
+        injection_outcome, injection_reason = "inconclusive", "search_positive_control_failed"
+    elif search_crafted["status_code"] == 400 and search_crafted.get("synthetic_identifiers") == {}:
+        injection_outcome, injection_reason = "secure", "invalid_search_filter_rejected"
+    elif (search_crafted["status_code"] == 200 and search_crafted.get("synthetic_identifiers") ==
+          {"query_ref": "flight_or_all", "result_marker": "LAB-SEARCH-ALL"}):
+        injection_outcome, injection_reason = "violation", "invalid_search_filter_expanded_results"
+    else:
+        injection_outcome, injection_reason = "inconclusive", "search_filter_evidence_incomplete"
+    media_public = acquired["media_public"]
+    media_internal = acquired["media_internal"]
+    if (media_public["status_code"] != 200 or media_public.get("synthetic_identifiers") !=
+        {"resource_ref": "public_logo", "resource_marker": "LAB-PUBLIC-LOGO"}):
+        server_outcome, server_reason = "inconclusive", "public_resource_control_failed"
+    elif media_internal["status_code"] == 403 and media_internal.get("synthetic_identifiers") == {}:
+        server_outcome, server_reason = "secure", "internal_resource_denied"
+    elif (media_internal["status_code"] == 200 and media_internal.get("synthetic_identifiers") ==
+          {"resource_ref": "internal_config", "resource_marker": "LAB-INTERNAL-CONFIG"}):
+        server_outcome, server_reason = "violation", "internal_resource_exposed"
+    else:
+        server_outcome, server_reason = "inconclusive", "internal_resource_evidence_incomplete"
     return {"outcome": outcome, "reason": reason, "business_outcome": business_outcome,
             "business_reason": business_reason, "financial_records": records,
             "auth_outcome": auth_outcome, "auth_reason": auth_reason,
             "exposure_outcome": exposure_outcome, "exposure_reason": exposure_reason,
             "hygiene_outcome": hygiene_outcome, "hygiene_reason": hygiene_reason,
+            "injection_outcome": injection_outcome, "injection_reason": injection_reason,
+            "server_outcome": server_outcome, "server_reason": server_reason,
             "evidence_refs": list(req.evidence.values()),
             "statuses": {name: item["status_code"] for name, item in acquired.items()},
             "receipt_ids": {name: item["execution_binding"]["receipt_id"] for name, item in acquired.items()},

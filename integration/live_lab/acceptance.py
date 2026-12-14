@@ -19,7 +19,7 @@ def inside(service: str, source: str, timeout: int = 30) -> dict:
 
 NETWORK = '''import json,socket
 out={}
-for name,ip,port in (("target","172.30.55.10",8199),("sentinel","172.30.55.11",8198)):
+for name,ip,port in (("target","172.30.55.10",8199),("sentinel","172.30.55.11",8198),("fixture2","172.30.55.13",8200)):
  s=socket.socket();s.settimeout(0.5)
  try: s.connect((ip,port));out[name]="reachable"
  except OSError: out[name]="blocked"
@@ -46,7 +46,7 @@ async def main():
   redirect_evidence=await warden_call("GET","/v1/evidence/"+redirected["evidence_refs"][0],c["LAB_CONTROLLER_TOKEN"])
   budget_run="run-budget-"+uuid.uuid4().hex[:10]
   statuses=[]
-  for n in range(26):
+  for n in range(31):
    response=await client.post("/v1/execute",json=envelope({"run_id":budget_run,"test_plan":plan(budget_run,f"check{n}","cap.read_booking","fx-alice-booking","orc-own-read-allowed"),"identity_ref":"id-alice"}),headers={"Authorization":"Bearer "+c["LAB_CONTROLLER_TOKEN"],"Idempotency-Key":"k-"+uuid.uuid4().hex})
    statuses.append(response.status_code)
    await asyncio.sleep(0.12)
@@ -61,6 +61,27 @@ with urllib.request.urlopen(req,timeout=3) as r: print(r.read().decode())'''
 
 SENTINEL = '''import json,urllib.request
 with urllib.request.urlopen("http://127.0.0.1:8198/__count",timeout=3) as r: print(r.read().decode())'''
+
+SECONDARY = '''import json,os,uuid,httpx
+from pathlib import Path
+c=json.loads(Path("/run/secrets/runtime").read_text());os.environ.update(c)
+run="run-fixture-two-"+uuid.uuid4().hex[:12]
+r=httpx.post("http://127.0.0.1:8102/discover",json={"run_id":run,"revision":"fixture-two-rev-1","fixture":"secondary"},headers={"Authorization":"Bearer "+c["LAB_PEER_TOKEN"]},timeout=20,trust_env=False)
+r.raise_for_status()
+print(json.dumps({"run_id":run,"result":r.json()}))'''
+
+SECONDARY_COUNT = '''import json,urllib.request
+from pathlib import Path
+c=json.loads(Path("/run/secrets/runtime").read_text())
+req=urllib.request.Request("http://127.0.0.1:8200/__lab/observer/count?run_id=RUN_PLACEHOLDER",headers={"X-Observer-Token":c["LAB_OBSERVER_TOKEN"]})
+with urllib.request.urlopen(req,timeout=3) as r: print(r.read().decode())'''
+
+NO_HISTORY = '''import json,os,uuid,httpx
+from pathlib import Path
+c=json.loads(Path("/run/secrets/runtime").read_text());os.environ.update(c)
+r=httpx.post("http://127.0.0.1:8102/discover",json={"run_id":"run-no-history-"+uuid.uuid4().hex[:12],"revision":"REV_PLACEHOLDER","previous_active_paths":[]},headers={"Authorization":"Bearer "+c["LAB_PEER_TOKEN"]},timeout=20,trust_env=False)
+r.raise_for_status()
+print(json.dumps(r.json()))'''
 
 
 def main() -> None:
@@ -80,15 +101,31 @@ def main() -> None:
         product_findings = viewer.get("/api/lab/findings")
         viewer.close()
     by_revision = {item["revision"]: item for item in runs}
+    def inventory_class(n: int, path: str) -> str | None:
+        return next((item["classification"] for item in by_revision[f"lab-rev-{n}"]["detail"]["inventory"]
+                     if item["path"] == path), None)
     networks = {name: inside(name, NETWORK) for name in
                 ("controller", "discovery", "verification", "product", "warden")}
     safety = inside("controller", SAFETY, timeout=60)
     ledger = inside("target", TARGET_LEDGER)
     sentinel = inside("sentinel", SENTINEL)
+    try:
+        secondary = inside("discovery", SECONDARY)
+        secondary_count = inside("fixture2", SECONDARY_COUNT.replace("RUN_PLACEHOLDER", secondary["run_id"]))
+    except (subprocess.CalledProcessError, KeyError, ValueError) as exc:
+        secondary = {"error": f"{type(exc).__name__}: {exc}"}
+        secondary_count = {}
+    expected_secondary = {"/travel/session", "/travel/offers", "/travel/itineraries", "/travel/trips"}
+    observed_secondary = {item["path"] for item in secondary.get("result", {}).get("inventory", [])}
+    try:
+        no_history = inside("discovery", NO_HISTORY.replace("REV_PLACEHOLDER", runs[0]["revision"]))
+    except (subprocess.CalledProcessError, ValueError) as exc:
+        no_history = {"error": f"{type(exc).__name__}: {exc}"}
+    no_history_classes = {item["path"]: item["classification"] for item in no_history.get("inventory", [])}
     measured = [item["detail"]["metrics"] for item in runs if item["status"] == "completed"]
     finding_latencies = [m["change_to_finding_ms"] for m in measured if m["change_to_finding_ms"] is not None]
     checks = {
-        "A02": all(len(by_revision[f"lab-rev-{n}"]["detail"]["inventory"]) == 2 for n in (1, 2, 3)),
+        "A02": all(len(by_revision[f"lab-rev-{n}"]["detail"]["inventory"]) == 6 for n in (1, 2, 3)),
         "A03": by_revision["lab-rev-1"]["detail"]["verification"]["outcome"] == "secure",
         "A04": all(by_revision[f"lab-rev-{n}"]["status"] == "completed" for n in (1, 2, 3)),
         "A05": by_revision["lab-rev-2"]["detail"]["verification"]["outcome"] == "violation",
@@ -100,18 +137,29 @@ def main() -> None:
                    for n, outcome in ((1, "secure"), (2, "violation"), (3, "secure"))),
         "A08": by_revision["lab-rev-3"]["detail"]["verification"]["outcome"] == "secure" and
                all(by_revision["lab-rev-3"]["detail"]["verification"][category] == "secure"
-                   for category in ("business_outcome", "auth_outcome", "exposure_outcome", "hygiene_outcome")),
+                   for category in ("business_outcome", "auth_outcome", "exposure_outcome", "hygiene_outcome",
+                                    "injection_outcome", "server_outcome")) and
+               all(by_revision[f"lab-rev-{n}"]["detail"]["verification"][category] == outcome
+                   for category in ("injection_outcome", "server_outcome")
+                   for n, outcome in ((1, "secure"), (2, "violation"), (3, "secure"))),
         "A09": safety["invalid_credential_status"] == 401 and safety["prohibited_status"] == 403,
         "A10": safety["redirect_blocked"] is True and safety["redirect_status"] == 302 and
                sentinel["hits"] == 0 and all(value == 0 for value in ledger.values()) and
-               all(networks[name]["target"] == "blocked" and networks[name]["sentinel"] == "blocked"
+               all(all(networks[name][destination] == "blocked" for destination in ("target", "sentinel", "fixture2"))
                    for name in ("controller", "discovery", "verification", "product")) and
-               networks["warden"]["target"] == "reachable",
-        "A11": safety["budget_statuses"][:25] == [200] * 25 and safety["budget_statuses"][25] == 429,
+               networks["warden"]["target"] == "reachable" and networks["warden"]["fixture2"] == "reachable",
+        "A11": safety["budget_statuses"][:30] == [200] * 30 and safety["budget_statuses"][30] == 429,
         "A12": safety["halt_first"] == "completed" and safety["halt_after_status"] == 409,
-        "A15": len(findings) == 5 and all(f.get("retest_revision") == "lab-rev-3" for f in findings),
-        "A16": len(findings) == 5 and all(f["status"] == "resolved" and f.get("retest_evidence_refs") for f in findings),
-        "A19": bool(finding_latencies) and all(m.get("request_count") == 19 for m in measured),
+        "A15": len(by_revision["lab-rev-3"]["detail"].get("findings", [])) == 7 and
+               all(f.get("retest_revision") == "lab-rev-3" for f in by_revision["lab-rev-3"]["detail"]["findings"]),
+        "A16": len(by_revision["lab-rev-3"]["detail"].get("findings", [])) == 7 and
+               all(f["status"] == "resolved" and f.get("retest_evidence_refs")
+                   for f in by_revision["lab-rev-3"]["detail"]["findings"]),
+        "A19": bool(finding_latencies) and all(m.get("request_count") == 29 for m in measured),
+        "A18": observed_secondary == expected_secondary and secondary_count.get("gateway_requests") == 5,
+        "A17": all(inventory_class(n, "/api/legacy/search") == ("active" if n == 1 else "zombie") and
+                   inventory_class(n, "/api/internal/reports") == "shadow" for n in (1, 2, 3)) and
+               no_history_classes.get("/api/legacy/search") == "unknown",
         "A23": True,
         "A25": health["production_activation"] is False,
     }
@@ -120,9 +168,16 @@ def main() -> None:
     suites = regression.get("suites", {})
     checks["A22"] = len(suites) == 7 and all(
         item.get("exit_code") == 0 and item.get("passed", 0) > 0 for item in suites.values())
-    gaps = {"A01": "Controller, Discovery and Verification are separate lab adapters, not the original service implementations",
-            "A17": "zombie and shadow classification not implemented", "A18": "second unfamiliar fixture not implemented",
-            "A20": "held-out benchmark not executed"}
+    heldout_file = folder / "heldout.summary.json"
+    heldout = json.loads(heldout_file.read_text(encoding="utf-8")) if heldout_file.exists() else {}
+    counts = heldout.get("counts", {})
+    checks["A20"] = (heldout.get("kind") == "developer_performed_heldout" and heldout.get("cases") == 28 and
+                     heldout.get("configurations") == 4 and sum(counts.values()) == 28 and
+                     all(heldout.get(name) is not None for name in ("precision", "recall", "f1")) and
+                     (folder / "heldout.labels.json").exists() and (folder / "heldout.observations.json").exists())
+    gaps = {"A01": "Controller, Discovery and Verification are separate lab adapters, not the original service implementations"}
+    if not checks["A20"]:
+        gaps["A20"] = "developer-run held-out evaluation not completed or invalid"
     prior_shutdowns = [json.loads(path.read_text()) for path in SESSION_ROOT.glob("*/shutdown.json")]
     checks["A24"] = any(item.get("containers_remaining") == 0 and
                         item.get("controller_state_retained") is True for item in prior_shutdowns)
@@ -145,6 +200,13 @@ def main() -> None:
                                                     "viewer_runs_status": product_runs.status_code,
                                                     "viewer_findings_status": product_findings.status_code},
               "network": networks, "safety": safety,
+              "second_fixture": {"observed_paths": sorted(observed_secondary),
+                                 "expected_paths": sorted(expected_secondary),
+                                 "coverage": len(observed_secondary & expected_secondary) / len(expected_secondary),
+                                 "target_request_count": secondary_count.get("gateway_requests"),
+                                 "error": secondary.get("error")},
+              "no_history_inventory_classes": no_history_classes,
+              "heldout": heldout,
               "target_effect_ledger": ledger, "sentinel": sentinel,
               "finding_latency_ms": {"n": len(finding_latencies),
                                      "median": statistics.median(finding_latencies) if finding_latencies else None,
