@@ -98,6 +98,7 @@ def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
 
 def create_app(config: dict | None = None) -> FastAPI:
     config = config or {}
+    staging = config.get("staging", os.getenv("KESTREL_READ_ONLY_STAGING") == "1")
     mode = config.get("mode", os.getenv("KESTREL_MODE", "standalone"))
     if mode not in ("standalone", "integrated"):
         raise ValueError("invalid KESTREL_MODE")
@@ -108,7 +109,9 @@ def create_app(config: dict | None = None) -> FastAPI:
     path = state_dir / "controller.sqlite3"
     identities = config.get("identities")
     if identities is None:
-        identities = json.loads(os.getenv("KESTREL_IDENTITIES", "{}"))
+        identities = json.loads(
+            os.getenv("KESTREL_IDENTITIES", "{}"), object_pairs_hook=unique_object
+        )
     limits_config = config.get("limits")
     if limits_config is None:
         limits_config = json.loads(os.getenv("KESTREL_LIMITS", "{}"))
@@ -246,12 +249,34 @@ def create_app(config: dict | None = None) -> FastAPI:
             app.state.scheduler = Orchestrator(
                 path, app.state.peers, mode, model_runtime=app.state.model_runtime
             )
-            app.state.scheduler.recover_stale()
+            if not staging:
+                app.state.scheduler.recover_stale()
         except ValueError:
             app.state.scheduler = None
 
+    if staging:
+        from controller.staging import initialize, workspace_data
+
+        if (
+            mode != "integrated"
+            or limits
+            or not app.state.scheduler
+            or not app.state.peers
+        ):
+            raise ValueError(
+                "Read-only staging requires integrated peers and no limits"
+            )
+        initialize(
+            path,
+            identities,
+            json.loads(
+                os.getenv("KESTREL_STAGING_CATALOG", "[]"),
+                object_pairs_hook=unique_object,
+            ),
+        )
+
     async def peer_ready() -> bool:
-        if not dispatch_allowed(mode):
+        if staging or not dispatch_allowed(mode):
             return False
         if app.state.scheduler is None or app.state.peers is None:
             return False
@@ -276,6 +301,8 @@ def create_app(config: dict | None = None) -> FastAPI:
         request.state.request_id = uuid.uuid4().hex
         request.state.correlation_header = request.state.request_id
         try:
+            if staging and request.method != "GET":
+                raise ApiError(403, "denied", "Read-only staging")
             size = request.headers.get("content-length")
             if request.method == "POST" and (
                 not size
@@ -522,6 +549,26 @@ def create_app(config: dict | None = None) -> FastAPI:
             success(request, data),
             headers={"Cache-Control": "no-store"},
         )
+
+    if staging:
+
+        @app.get("/v1/staging/identity")
+        def binding(request: Request, principal: dict = Depends(authenticate)):
+            authorize(principal, "viewer")
+            return success(
+                request,
+                {
+                    "identity_ref": principal["identity_ref"],
+                    "scoped": bool(principal["targets"]),
+                },
+            )
+
+        @app.get("/v1/staging/workspace")
+        async def workspace(request: Request, principal: dict = Depends(authenticate)):
+            authorize(principal, "viewer")
+            return success(
+                request, await workspace_data(path, principal, app.state.peers)
+            )
 
     @app.post("/v1/targets")
     async def register_target(

@@ -49,9 +49,12 @@ class Settings:
     google_subject_tokens: dict[str, str]
     # Only the isolated demo entrypoint supplies this, never general Product env.
     demo_origin: str | None = None
+    staging_origin: str | None = None
 
     @property
     def data_origin_label(self) -> str:
+        if self.staging_origin:
+            return "INTEGRATED STAGING - EXECUTION BLOCKED"
         if self.mode == "standalone":
             return "STANDALONE FIXTURE — NOT LIVE"
         return "INTEGRATED — LIVE CONTROLLER"

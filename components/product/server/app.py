@@ -16,7 +16,7 @@ import time
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import httpx
 from fastapi import FastAPI, Query, Request
@@ -61,6 +61,9 @@ from server.schemas import (
     UsageRecord,
 )
 from server.sessions import Session, SessionCapacityError, SessionStore
+
+if TYPE_CHECKING:
+    from server.accounts import Accounts
 
 UI_DIR = Path(__file__).resolve().parent.parent / "ui"
 COOKIE = "kestrel_session"
@@ -122,8 +125,24 @@ def create_app(
     settings: Settings | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
     google_transport: httpx.AsyncBaseTransport | None = None,
+    accounts: Accounts | None = None,
 ) -> FastAPI:
     settings = settings or load_settings()
+    staging = settings.staging_origin
+    if accounts:
+        from server.accounts import Grant, Workspace, identity_ref
+    origin_pin = settings.demo_origin or staging
+    if bool(staging) != (accounts is not None) or (
+        staging
+        and (
+            settings.mode != "integrated"
+            or settings.demo_origin
+            or not settings.google_oauth_enabled
+            or not settings.cookie_secure
+            or settings.google_redirect_uri != staging + "/auth/google/callback"
+        )
+    ):
+        raise ValueError("Inconsistent staging identity configuration")
     sessions = SessionStore(
         settings.session_ttl_seconds,
         settings.max_sessions,
@@ -216,7 +235,7 @@ def create_app(
                 compatible = mode in STANDALONE_UPSTREAM_MODES
             # Product readiness requires the Controller's own V1 `ready` flag (D06):
             # reachable and compatible is not enough.
-            ready = compatible and health["ready"] is True
+            ready = not staging and compatible and health["ready"] is True
             reason = None
             if not compatible:
                 reason = "controller_mode_mismatch"
@@ -252,14 +271,26 @@ def create_app(
                 f"mode '{status['health']['mode']}'. No substitute data is shown.",
             )
 
-    def session_for(request: Request) -> Session:
+    def current(request: Request) -> Session | None:
         session = sessions.get(request.cookies.get(COOKIE))
+        if accounts and session:
+            account = accounts.active(session.subject)
+            if not account or account["generation"] != session.generation:
+                sessions.destroy(session.session_id)
+                return None
+            request.state.account = account
+        return session
+
+    def session_for(request: Request) -> Session:
+        session = current(request)
         if session is None:
-            raise ProductError(401, "unauthenticated", "Sign in with a controller token")
+            raise ProductError(401, "unauthenticated", "Sign in to Mission Control")
         return session
 
     def mutation_guard(request: Request) -> tuple[Session, str]:
         session = session_for(request)
+        if staging and request.url.path != "/api/admin/accounts":
+            raise ProductError(403, "execution_blocked", "Staging is read-only. RELEASE_BLOCKED")
         if not sessions.csrf_ok(session, request.headers.get(CSRF_HEADER)):
             raise ProductError(403, "csrf_failed", "Missing or invalid CSRF token")
         key = request.headers.get("idempotency-key", "")
@@ -287,9 +318,22 @@ def create_app(
         except (ValueError, KeyError, TypeError, RecursionError, ValidationError) as exc:
             raise ProductError(400, "invalid_schema", "Request failed schema validation") from exc
 
+    async def check_binding(subject, token):
+        binding = await app.state.client.call("GET", "/v1/staging/identity", token=token)
+        if (
+            not isinstance(binding, dict)
+            or set(binding) != {"identity_ref", "scoped"}
+            or binding["identity_ref"] != identity_ref(subject)
+            or type(binding["scoped"]) is not bool
+            or (subject == accounts.admin and binding["scoped"])
+        ):
+            raise ProductError(403, "denied", "Identity binding rejected")
+
     async def upstream(session: Session, method: str, path: str, **kwargs):
         await require_compatible()
         try:
+            if accounts:
+                await check_binding(session.subject, session.token)
             return await app.state.client.call(method, path, token=session.token, **kwargs)
         except UpstreamError as exc:
             if exc.status == 401:
@@ -301,9 +345,7 @@ def create_app(
     @app.middleware("http")
     async def boundary(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
-        if settings.demo_origin and request.headers.getlist("host") != [
-            settings.demo_origin.removeprefix("https://")
-        ]:
+        if origin_pin and request.headers.getlist("host") != [origin_pin.removeprefix("https://")]:
             response = error(request, 400, "invalid_request", "Unexpected host")
         elif request.method not in {"GET", "HEAD", "POST", "DELETE"}:
             response = error(request, 405, "invalid_request", "Method not allowed")
@@ -323,7 +365,7 @@ def create_app(
             except Exception:  # noqa: BLE001 - never leak stack traces
                 response = error(request, 500, "failed", "Unexpected product error")
         response.headers["Content-Security-Policy"] = CSP
-        if settings.demo_origin:
+        if origin_pin:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -341,8 +383,8 @@ def create_app(
         return response
 
     def _same_origin(request: Request) -> bool:
-        if settings.demo_origin:
-            return request.headers.getlist("origin") == [settings.demo_origin]
+        if origin_pin:
+            return request.headers.getlist("origin") == [origin_pin]
         origin = request.headers.get("origin")
         if origin is None:
             # Browsers always send Origin on cross-site POST; a missing header
@@ -438,6 +480,7 @@ def create_app(
                 "controller_capabilities": caps,
                 "unsupported": reports.UNSUPPORTED,
                 "google_auth_enabled": settings.google_oauth_enabled,
+                **({"integrated_staging": True, "execution_blocked": True} if staging else {}),
                 **({"synthetic_demo": True} if settings.demo_origin else {}),
             },
         )
@@ -470,6 +513,7 @@ def create_app(
 
     @app.get("/auth/google")
     async def google_login(request: Request):
+        nonlocal admissions_in_flight
         provider = app.state.google_provider
         if not settings.google_oauth_enabled or provider is None:
             return auth_redirect("google_unavailable")
@@ -483,6 +527,9 @@ def create_app(
         state = secrets.token_urlsafe(32)
         nonce = secrets.token_urlsafe(32)
         code_verifier = secrets.token_urlsafe(64)
+        if admissions_in_flight >= MAX_SESSION_ADMISSIONS_IN_FLIGHT:
+            return auth_redirect("temporarily_unavailable")
+        admissions_in_flight += 1
         try:
             authorization_url = await provider.authorization_url(
                 state=state, nonce=nonce, code_verifier=code_verifier
@@ -501,6 +548,8 @@ def create_app(
             return auth_redirect("temporarily_unavailable")
         except Exception:  # noqa: BLE001 - provider/config errors must not leak
             return auth_redirect("provider_unavailable")
+        finally:
+            admissions_in_flight -= 1
         response = RedirectResponse(authorization_url, status_code=302)
         response.headers["Cache-Control"] = "no-store"
         response.set_cookie(
@@ -562,11 +611,16 @@ def create_app(
             ):
                 raise ValueError("identity rejected")
             mapped_token = settings.google_subject_tokens.get(subject)
-            if mapped_token is None:
+            account = accounts.active(subject) if accounts else None
+            if mapped_token is None or (accounts and not account):
                 response = auth_redirect("access_denied")
                 response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
                 return response
             await validate_admission(mapped_token)
+            if accounts:
+                await check_binding(subject, mapped_token)
+                if accounts.active(subject) != account:
+                    raise ProductError(403, "denied", "Identity binding rejected")
             session = sessions.rotate(
                 request.cookies.get(COOKIE),
                 mapped_token,
@@ -577,6 +631,9 @@ def create_app(
                     "name": str(profile.get("name", ""))[:160],
                 },
             )
+            if account:
+                session.subject = subject
+                session.generation = account["generation"]
         except SessionCapacityError:
             response = auth_redirect("temporarily_unavailable")
             response.delete_cookie(GOOGLE_BROWSER_COOKIE, path="/auth/google/callback")
@@ -608,6 +665,8 @@ def create_app(
     @app.post("/api/session")
     async def login(request: Request):
         nonlocal admissions_in_flight
+        if staging:
+            raise ProductError(403, "denied", "Google sign-in required for staging")
         if admissions_in_flight >= MAX_SESSION_ADMISSIONS_IN_FLIGHT:
             raise ProductError(429, "rate_limited", "Sign-in temporarily limited", True)
         admissions_in_flight += 1
@@ -643,7 +702,7 @@ def create_app(
 
     @app.get("/api/session")
     async def session_info(request: Request):
-        session = sessions.get(request.cookies.get(COOKIE))
+        session = current(request)
         if session is None:
             return envelope(
                 request,
@@ -663,6 +722,7 @@ def create_app(
                 "run_ids": list(session.run_ids),
                 "auth_method": session.auth_method,
                 "identity": session.identity or None,
+                **({"role": request.state.account["role"]} if accounts else {}),
             },
         )
 
@@ -677,6 +737,49 @@ def create_app(
             COOKIE, path="/", secure=settings.cookie_secure, httponly=True, samesite="strict"
         )
         return response
+
+    if accounts:
+
+        @app.get("/livez")
+        async def live():
+            connected = (await controller_status(force=True))["compatible"]
+            healthy = connected and bool(accounts.active(accounts.admin))
+            return JSONResponse(
+                {"connected": healthy, "execution_ready": False}, status_code=200 if healthy else 503
+            )
+
+        @app.get("/api/workspace")
+        async def workspace(request: Request):
+            session = session_for(request)
+            data = validated(Workspace, await upstream(session, "GET", "/v1/staging/workspace"))
+            if (
+                data["identity_ref"] != identity_ref(session.subject)
+                or set(data["services"]) != {"discovery", "verification", "warden"}
+                or any(item["workspace"] not in data["targets"] for item in data["runs"] + data["revisions"])
+            ):
+                raise ProductError(502, "invalid_upstream", "Invalid Controller workspace")
+            return envelope(request, {**data, "role": request.state.account["role"]})
+
+        @app.get("/api/admin/accounts")
+        async def directory(request: Request):
+            session = session_for(request)
+            try:
+                return envelope(request, accounts.admin_view(session.subject))
+            except PermissionError as exc:
+                raise ProductError(403, "denied", "Account administrator required") from exc
+
+        @app.post("/api/admin/accounts")
+        async def change_account(request: Request):
+            session, _ = mutation_guard(request)
+            grant = Grant.model_validate(await body(request, Grant))
+            try:
+                accounts.change(session.subject, grant)
+            except PermissionError as exc:
+                raise ProductError(403, "denied", "Account change refused") from exc
+            except ValueError as exc:
+                raise ProductError(409, "conflict", "Reload the account list") from exc
+            sessions.revoke(grant.subject)
+            return envelope(request, {"updated": True})
 
     # -------------------------------------------------- read-only proxies
 
@@ -993,11 +1096,38 @@ def create_app(
             headers={"Content-Disposition": f'attachment; filename="{safe}"'},
         )
 
+    def exporter(request: Request):
+        session = session_for(request)
+        if accounts and request.state.account["role"] != "exporter":
+            raise ProductError(403, "denied", "A separate export grant is required")
+        return session
+
+    async def export_report(request: Request, run_id: str):
+        session = exporter(request)
+        await require_compatible()
+        if accounts:
+            await read_run(session, run_id)
+        report = await build_run_report(session, run_id)
+        if accounts:
+            exporter(request)
+            accounts.archive(session.subject, run_id, report)
+        return report
+
+    if accounts:
+
+        @app.get("/api/v1/runs/{run_id}/archive.json")
+        async def archive(request: Request, run_id: Id):
+            session = exporter(request)
+            await read_run(session, run_id)
+            exporter(request)
+            payload = accounts.recent(session.subject, run_id)
+            if payload is None:
+                raise ProductError(404, "not_found", "No saved report")
+            return download(payload, "application/json", f"kestrel-archive-{run_id}.json")
+
     @app.get("/api/v1/runs/{run_id}/report.json")
     async def report_json(request: Request, run_id: Id):
-        session = session_for(request)
-        await require_compatible()
-        report = await build_run_report(session, run_id)
+        report = await export_report(request, run_id)
         return download(
             json.dumps(report, indent=2, sort_keys=True),
             "application/json",
@@ -1006,9 +1136,7 @@ def create_app(
 
     @app.get("/api/v1/runs/{run_id}/report.md")
     async def report_md(request: Request, run_id: Id):
-        session = session_for(request)
-        await require_compatible()
-        report = await build_run_report(session, run_id)
+        report = await export_report(request, run_id)
         return download(
             reports.report_markdown(report),
             "text/markdown; charset=utf-8",
@@ -1017,7 +1145,7 @@ def create_app(
 
     @app.get("/api/v1/findings/{finding_id}/ticket.md")
     async def ticket_md(request: Request, finding_id: Id):
-        session = session_for(request)
+        session = exporter(request)
         finding = validated(Finding, await upstream(session, "GET", f"/v1/findings/{finding_id}"))
         return download(
             reports.ticket_markdown(

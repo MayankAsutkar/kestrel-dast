@@ -35,6 +35,8 @@ class Session:
     run_ids: list[str] = field(default_factory=list)
     auth_method: str = "scoped_token"
     identity: dict[str, str] = field(default_factory=dict)
+    subject: str | None = None
+    generation: int = 0
 
     def remember_run(self, run_id: str) -> None:
         if run_id in self.run_ids:
@@ -148,6 +150,11 @@ class SessionStore:
             return
         with self._lock:
             self._sessions.pop(session_id, None)
+
+    def revoke(self, subject: str) -> None:
+        with self._lock:
+            for key in [key for key, value in self._sessions.items() if value.subject == subject]:
+                del self._sessions[key]
 
     @staticmethod
     def csrf_ok(session: Session, presented: str | None) -> bool:
