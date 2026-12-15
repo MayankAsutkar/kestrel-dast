@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from playwright.sync_api import expect, sync_playwright
 
 sys.path.insert(0, str(Path("components/product").resolve()))
-from demo_runtime import configuration, fixture_app  # noqa: E402
-from server.app import create_app  # noqa: E402
+from demo_runtime import configuration, fixture_app
+from server.app import create_app
 
 PUBLIC = "https://public.example.test"
 CONSOLE = "https://operator.example.test"

@@ -60,6 +60,7 @@ def build(folder, origin="", success=True):
     result = subprocess.run(
         ["node", ROOT / "deployment/static.mjs"],
         cwd=folder,
+        check=False,
         capture_output=True,
         env={**os.environ, "KESTREL_CONSOLE_ORIGIN": origin},
         timeout=30,
