@@ -59,3 +59,33 @@ python -m benchmarks.cli `
 4. **Strict Blind Separation & Certification Caveat (`E11`):**
    - `--require-blind` requires `--results` + external `--labels` (`label_origin: "evaluator_private"`) and **forbids** both `--cases` (synthetic fixture execution) and `--allow-synthetic-results`.
    - Even in `--require-blind`, `label_origin == "evaluator_private"` alone does **not** certify independent evaluator authority or observation integrity; human verification of the independent evaluator and frozen observation artifacts remains mandatory before certification (mode stays `measured_evaluator_private_pending_certification`).
+
+## V5 live-lab randomized challenge (developer-run)
+
+`benchmarks.challenge_v5` is an offline selector and scorer for the existing approved 28-case live-lab trial. It never switches target revisions, deploys, scans, or calls a service. The source session must contain `heldout.labels.json`, `heldout.observations.json`, and `heldout.summary.json` from the prior four-configuration trial. Selection creates an ignored host-only private catalog, a private case plan, and a separate private answer file. Only `.live-lab-local/challenges/public/` is mounted read-only into Product. The historical 28-case score remains a separate developer-held-out result; a selected challenge stays pending until new completed runs are imported.
+
+From the repository root in PowerShell, substitute the session directory containing those three historical files:
+
+```powershell
+python -m benchmarks.challenge_v5 prepare --source-session .live-lab-local/docker/sessions/<historical-session-id>
+python -m benchmarks.challenge_v5 select --auto-seed --configurations 2
+# Or repeat a user-chosen selection exactly:
+python -m benchmarks.challenge_v5 select --seed jury-2026-12-15 --configurations 2
+```
+
+The selection prints its opaque `challenge_id` and seed. Two configurations select 14 of the approved 28 cases and guarantee both expected classes. The selected configuration ordinals and synthetic fault names are in `.live-lab-local/challenges/private/<challenge-id>/selection.private.json`; the answers are in a different file and must stay evaluator-private. An operator uses the existing documented laboratory workflow to run each selected configuration, then binds each completed run ID to its ordinal. Scoring rejects historical source revisions and does not publish a score before prediction import.
+
+```powershell
+python -m benchmarks.challenge_v5 bind --challenge-id <challenge-id> --ordinal 1 --run-id <new-completed-run-id-1>
+python -m benchmarks.challenge_v5 bind --challenge-id <challenge-id> --ordinal 2 --run-id <new-completed-run-id-2>
+```
+
+Save the authenticated Controller `GET /runs` JSON array locally, including each bound completed run's `detail` with verification, Warden receipts, and metrics. This read-only export command keeps the operator token out of the saved result file:
+
+```powershell
+python -c "import json,httpx; from pathlib import Path; from integration.live_lab.docker_cli import SESSION_ROOT,active_session; token=json.loads((SESSION_ROOT/active_session()/'operator.json').read_text())['operator']; response=httpx.get('http://127.0.0.1:8112/runs',headers={'Authorization':f'Bearer {token}'},trust_env=False); response.raise_for_status(); Path('.live-lab-local/challenges/private/controller-runs.json').write_text(json.dumps(response.json()),encoding='utf-8')"
+python -m benchmarks.challenge_v5 record --challenge-id <challenge-id> --runs .live-lab-local/challenges/private/controller-runs.json
+python -m benchmarks.challenge_v5 finalize --challenge-id <challenge-id>
+```
+
+`record` freezes the actual imported outcomes before `finalize` reads the separate answer file. The public manifest is `.live-lab-local/challenges/public/public.json`; Product serves its validated projection at `/api/challenge`. It contains opaque case IDs, recorded outcomes, run references, measured run/finding latency where present, and aggregate TP/FP/TN/FN, precision, recall, and F1. Missing, unsupported, and inconclusive counts remain explicit; precision, recall, and F1 remain unavailable until every selected case has a binary outcome. The local export and ordinal-to-run binding are operator assertions; the evaluator validates completed Controller records and receipts but cannot independently prove which synthetic faults were active at run time. This is a developer-run known-application challenge, not independent blind certification.

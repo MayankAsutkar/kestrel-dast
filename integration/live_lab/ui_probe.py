@@ -12,11 +12,13 @@ from .docker_cli import SESSION_ROOT, active_session
 
 
 ROUTES = {
-    "lab": "Live Lab", "overview": "Command Center", "onboarding": "Targets & runs",
-    "scan": "Activity Timeline", "deployments": "Deployment intelligence",
-    "inventory": "API Inventory", "graph": "Knowledge Graph", "findings": "Findings",
-    "retest": "Retest history", "replay": "Mission Replay", "warden": "Warden Safety Center",
-    "cost": "Budget & Cost", "reports": "Reports", "candidate": "Synthetic candidate",
+    "overview": "Command Center", "onboarding": "Targets & Runs",
+    "inventory": "API Inventory", "graph": "Knowledge Graph",
+    "deployments": "Deployment Intelligence", "scan": "Activity Timeline",
+    "replay": "Mission Replay", "findings": "Findings",
+    "warden": "Warden Safety Center", "cost": "Budget & Cost",
+    "reports": "Reports", "retest": "Retest History", "lab": "Live Lab",
+    "challenge": "Blind Challenge",
 }
 
 
@@ -34,6 +36,7 @@ def main() -> None:
         findings = findings_response.json()
     revision = runs[0]["revision"] if runs else "no-run"
     errors: list[str] = []
+    requests: list[str] = []
     checks: dict[str, bool] = {}
     headings: dict[str, str] = {}
     with sync_playwright() as playwright:
@@ -49,15 +52,35 @@ def main() -> None:
         page = browser.new_page(viewport={"width": 1440, "height": 900})
         page.on("pageerror", lambda error: errors.append(str(error)[:200]))
         page.on("console", lambda message: errors.append(message.text[:200]) if message.type == "error" else None)
-        page.goto("http://127.0.0.1:8116/#/lab", wait_until="domcontentloaded")
+        page.on("response", lambda response: requests.append(f"{response.status} {response.url.split('8116')[-1]}")
+                if "/api/" in response.url else None)
+        page.on("requestfailed", lambda request: requests.append(f"FAILED {request.url.split('8116')[-1]}"))
+        page.goto("http://127.0.0.1:8116/", wait_until="domcontentloaded")
         page.locator("#tokenInput").fill(credentials["viewer"])
         page.get_by_role("button", name="Sign in").click()
-        page.locator("#content h1").wait_for(timeout=15000)
-        checks["full_navigation"] = page.locator("#nav a").count() == len(ROUTES)
+        page.get_by_role("heading", name="Command Center", exact=True).wait_for(timeout=15000)
+        checks["default_command_center"] = page.locator("#content h1").inner_text() == "Command Center"
+        nav_labels = [re.sub(r"^\s*\d+\s*", "", label).strip()
+                      for label in page.locator("#nav a").all_text_contents()]
+        checks["full_navigation"] = nav_labels == list(ROUTES.values())
+        checks["desktop_sidebar_fits"] = page.locator("#nav").evaluate(
+            "nav => nav.scrollHeight <= nav.clientHeight")
+        checks["sidebar_routes"] = page.locator("#nav a").evaluate_all(
+            "nodes => nodes.map(node => node.getAttribute('href'))") == [f"#/{route}" for route in ROUTES]
+        checks["presentation_link_removed"] = page.locator('a[href*="presentation"]').count() == 0
+        page.keyboard.press("Control+k")
+        page.get_by_role("searchbox", name="Search commands").fill("Judge Presentation")
+        checks["presentation_search_removed"] = page.locator("#commandPalette a").count() == 0
+        page.keyboard.press("Escape")
         checks["live_origin"] = "LIVE LAB" in page.locator("#originBanner").inner_text()
         for route, heading in ROUTES.items():
             page.goto(f"http://127.0.0.1:8116/#/{route}", wait_until="domcontentloaded")
-            page.locator("#content h1").wait_for(timeout=15000)
+            try:
+                page.get_by_role("heading", name=heading, exact=True).wait_for(timeout=15000)
+            except Exception as exc:
+                detail = page.locator("#content").inner_text()[:300]
+                state = page.evaluate("async () => { const m = await import('/js/app.js'); return {token: m.state.token, route: m.state.route.page, authenticated: m.state.session.authenticated}; }")
+                raise RuntimeError(f"route {route} did not render at {page.url}: {detail}; state: {state}; browser errors: {errors}; requests: {requests[-20:]}") from exc
             actual = page.locator("#content h1").first.inner_text()
             headings[route] = actual
             body = page.locator("#content").inner_text()
@@ -92,8 +115,9 @@ def main() -> None:
             if route == "findings":
                 checks["findings_match_acquired"] = all(item["title"] in body for item in findings)
                 checks["finding_row_count"] = page.locator("#content table tbody tr").count() == max(len(findings), 1)
-            if route == "candidate":
-                checks["candidate_separate"] = "intentionally unavailable in LIVE LAB mode" in body
+            if route == "challenge":
+                checks["challenge_expected_hidden"] = "Hidden from Kestrel" in body or "No challenge selected" in body
+                page.screenshot(path=str(folder / f"ui-challenge-{revision}.png"), full_page=True)
             if route == "overview":
                 page.screenshot(path=str(folder / f"ui-command-center-{revision}.png"), full_page=True)
         if findings:
@@ -102,19 +126,36 @@ def main() -> None:
             page.locator("#content h1").wait_for(timeout=15000)
             checks["finding_detail"] = page.locator("#content h1").inner_text() == findings[0]["title"]
         page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.get_by_role("heading", name="Command Center", exact=True).wait_for(timeout=15000)
         page.get_by_role("navigation", name="Pages").get_by_role("link", name="API Inventory").click()
         page.get_by_role("heading", name="API Inventory").wait_for(timeout=15000)
         checks["sidebar_link_navigation"] = page.url.endswith("#/inventory")
+        if len(runs) > 1:
+            selected = runs[1]
+            page.locator("#runInput").fill(selected["run_id"])
+            page.get_by_role("button", name="Open run").click()
+            page.get_by_role("navigation", name="Pages").get_by_role("link", name="Deployment Intelligence").click()
+            page.get_by_role("heading", name="Deployment Intelligence").wait_for(timeout=15000)
+            checks["selected_run_persists"] = (
+                f"run={selected['run_id']}" in page.url
+                and selected["run_id"] in page.locator("#content").inner_text()
+            )
         page.set_viewport_size({"width": 390, "height": 844})
         page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
         page.locator("#content h1").wait_for(timeout=15000)
         checks["mobile_command_center"] = page.locator("#content h1").inner_text() == "Command Center"
         page.screenshot(path=str(folder / f"ui-mobile-{revision}.png"), full_page=True)
-        for static_page in ("landing.html", "demo.html", "presentation.html"):
+        page.goto("http://127.0.0.1:8116/#/challenge", wait_until="domcontentloaded")
+        page.get_by_role("heading", name="Blind Challenge", exact=True).wait_for(timeout=15000)
+        checks["mobile_challenge"] = page.locator("#content h1").inner_text() == "Blind Challenge"
+        checks["mobile_challenge_no_page_overflow"] = page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth")
+        page.screenshot(path=str(folder / f"ui-challenge-mobile-{revision}.png"), full_page=True)
+        for static_page in ("landing.html", "demo.html"):
             response = page.goto(f"http://127.0.0.1:8116/{static_page}", wait_until="domcontentloaded")
             checks[f"static_{static_page}"] = response is not None and response.status == 200 and page.locator("h1").count() > 0
-            if static_page == "presentation.html":
-                checks["presentation_replay_label"] = "SYNTHETIC PRESENTATION" in page.locator("body").inner_text()
+        response = page.request.get("http://127.0.0.1:8116/presentation.html")
+        checks["presentation_route_removed"] = response is not None and response.status == 404
         page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
         page.get_by_role("button", name="Sign out").click()
         page.locator("#tokenInput").wait_for(state="visible", timeout=10000)
@@ -123,6 +164,7 @@ def main() -> None:
         browser.close()
     report = {"kind": "developer_performed_product_route_probe", "recorded_at": datetime.now(UTC).isoformat(),
               "revision": runs[0]["revision"] if runs else None, "checks": checks, "headings": headings,
+              "sidebar_entries": nav_labels,
               "browser_errors": errors}
     path = folder / f"ui-probe-{revision}.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")

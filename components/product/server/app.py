@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from server import reports
+from server.challenge_public import read_public_challenge
 from server.config import Settings, load_settings
 from server.controller_client import ControllerClient, UpstreamError
 from server.google_auth import (
@@ -322,7 +323,10 @@ def create_app(
         # clear the query here to prevent those values appearing in access logs.
         if request.url.path == "/auth/google/callback":
             request.scope["query_string"] = b""
-        if request.url.path.startswith(("/api/", "/v1/")):
+        if request.url.path.startswith(("/api/", "/v1/")) or request.url.path in {
+            "/", "/index.html", "/js/boot.js", "/js/app.js", "/js/pages.js", "/js/lab_pages.js",
+            "/js/challenge_page.js",
+        }:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
         return response
@@ -430,7 +434,9 @@ def create_app(
             response.raise_for_status()
             return envelope(request, response.json())
         except httpx.HTTPError as exc:
-            raise ProductError(503, "dependency_unavailable", "Live lab Controller unavailable", True) from exc
+            raise ProductError(
+                503, "dependency_unavailable", "Live lab Controller unavailable", True
+            ) from exc
 
     @app.get("/api/lab/runs")
     async def lab_runs(request: Request):
@@ -447,6 +453,21 @@ def create_app(
     @app.get("/api/lab/health")
     async def lab_health(request: Request):
         return await lab_read(request, "/health")
+
+    @app.get("/api/challenge")
+    async def challenge(request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Blind Challenge is unavailable")
+        session_for(request)
+        if settings.challenge_public_path is None:
+            return envelope(request, {"status": "unavailable"})
+        try:
+            public = read_public_challenge(settings.challenge_public_path)
+        except (OSError, ValueError) as exc:
+            raise ProductError(
+                503, "challenge_unavailable", "Challenge public results are unavailable", True
+            ) from exc
+        return envelope(request, public if public is not None else {"status": "unavailable"})
 
     @app.post("/api/lab/runs/{run_id}/halt")
     async def lab_halt(run_id: Id, request: Request):

@@ -5,6 +5,7 @@ import { handleAuthError, isCurrent, link } from './app.js';
 import { alertBox, badge, h, kv, mount, table } from './dom.js';
 import { formatTime, severityClass, statusClass } from './logic.js';
 import { graphSvg } from './pages.js';
+import { challengePage } from './challenge_page.js';
 
 const BOUNDARIES = {
   T0: 'Deployment event received', T1: 'Discovery started', T2: 'Discovery completed',
@@ -68,6 +69,9 @@ function summary(data, ctx, dedicated = false) {
     card('Recent deployment runs', table(['Revision', 'Run', 'State', 'Received', 'Verification'],
       data.runs.map(r => [r.revision, runLink('scan', r), runState(r), timed(r.detail?.timestamps?.T0),
         cell(r.detail?.verification?.outcome)]), 'Acquired deployment runs')),
+    d ? card('Recent recorded events', table(['Time', 'Event', 'Reference'],
+      timeline(d).slice(-5).reverse().map(e => [timed(e.at), e.label, e.ref]),
+      'Latest persisted events for selected run')) : null,
     d ? card('Selected run', kv([
       ['Target', cell(d.target_ref)], ['Affected resources', resources(d.affected_resources)],
       ['Impact completeness', cell(d.impact_completeness)],
@@ -103,7 +107,7 @@ function haltControl(runId) {
 
 function targets(data) {
   const targets = [...new Set(data.runs.map(r => r.detail?.target_ref).filter(Boolean))];
-  return [...title('Targets & runs', 'Approved laboratory targets and their actual deployment runs.'),
+  return [...title('Targets & Runs', 'Approved laboratory targets and their actual deployment runs.'),
     card('Observed target identities', table(['Target', 'Runs'], targets.map(target => [target,
       String(data.runs.filter(r => r.detail?.target_ref === target).length)]), 'Lab target identities')),
     card('Runs', table(['Run', 'Revision', 'State', 'Received', 'Requests'], data.runs.map(r => [
@@ -138,7 +142,7 @@ function scan(data, ctx) {
 
 function deployments(data, ctx) {
   const d = selectedRun(data, ctx)?.detail;
-  return [...title('Deployment intelligence', 'Revision-linked changes actually recorded by the local lab.'),
+  return [...title('Deployment Intelligence', 'Revision-linked changes actually recorded by the local lab.'),
     card('Recorded deployments', table(['Revision', 'Run', 'Received', 'State', 'Affected resources'], data.runs.map(r => [
       r.revision, runLink('deployments', r), timed(r.detail?.timestamps?.T0), runState(r),
       resources(r.detail?.affected_resources)]), 'Lab deployment revisions')),
@@ -245,6 +249,7 @@ function finding(data, ctx) {
       ['Severity', badge(f.severity, severityClass(f.severity))], ['Status', badge(f.status, statusClass(f.status))],
       ['First revision', cell(f.revision)], ['Latest revision', cell(f.retest_revision || f.revision)],
       ['Run', cell(f.run_id)], ['Evidence references', refs(f.evidence_refs)],
+      ['Business impact', cell(f.business_impact)],
       ['Remediation', cell(f.remediation)]])),
     card('Recorded revision outcomes', table(['Revision', 'Run', 'Status', 'Evidence'], related.map(r => {
       const x = r.detail.findings.find(item => item.finding_id === id);
@@ -255,7 +260,7 @@ function finding(data, ctx) {
 function retest(data) {
   const rows = data.runs.flatMap(r => (r.detail?.findings || []).filter(f => f.status === 'resolved')
     .map(f => [f.title, r.revision, runLink('scan', r), refs(f.evidence_refs), 'Resolved by verified secure outcome']));
-  return [...title('Retest history', 'Resolution requires a subsequent secure verification outcome.'),
+  return [...title('Retest History', 'Resolution requires a subsequent secure verification outcome.'),
     card('Evidence-backed resolutions', table(['Finding', 'Fixed revision', 'Retest run', 'Evidence', 'Result'],
       rows, 'Resolved findings from actual retests')),
     card('All revision checks', table(['Revision', 'Run', 'Verification outcome', 'Retest latency'], data.runs.map(r => [
@@ -317,7 +322,7 @@ function cost(data, ctx) {
         label, metricValue(key, d.metrics?.[key])]), 'Actual lab run measurements')),
       card('Recorded timestamps', table(['Boundary', 'Time'], Object.entries(BOUNDARIES).map(([key, label]) => [
         label, timed(d.timestamps?.[key])]), 'Recorded execution boundaries')),
-      unavailable('The lab does not expose remaining Warden budget balances or a provider invoice. Missing measurements are not shown as zero.'),
+      unavailable('The lab does not expose remaining Warden budget balances or total operating cost. External model expenditure is measured separately; missing measurements are not shown as zero.'),
     ]];
 }
 
@@ -395,3 +400,4 @@ export const LAB_PAGES = Object.fromEntries([
   'lab', 'overview', 'onboarding', 'scan', 'deployments', 'inventory', 'graph', 'findings',
   'finding', 'retest', 'replay', 'warden', 'cost', 'reports', 'candidate',
 ].map(name => [name, (root, ctx) => page(root, ctx, name)]));
+LAB_PAGES.challenge = challengePage;

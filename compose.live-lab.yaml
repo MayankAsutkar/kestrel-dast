@@ -83,6 +83,10 @@ services:
     <<: *common
     command: ["python", "-m", "server.app"]
     secrets: [{source: product_runtime, target: runtime}]
+    environment:
+      KESTREL_CHALLENGE_PUBLIC_PATH: /run/kestrel-challenge/public.json
+    volumes:
+      - ./.live-lab-local/challenges/public:/run/kestrel-challenge:ro
     networks: [product_api, host_ports]
     ports: ["127.0.0.1:8116:8115"]
     depends_on: [controller]

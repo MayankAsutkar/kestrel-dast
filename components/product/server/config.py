@@ -19,6 +19,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from urllib.parse import urlsplit
 
 CONTRACT_VERSION = "1.0"
@@ -47,6 +48,7 @@ class Settings:
     google_client_secret: str | None
     google_redirect_uri: str | None
     google_subject_tokens: dict[str, str]
+    challenge_public_path: Path | None
 
     @property
     def data_origin_label(self) -> str:
@@ -229,6 +231,17 @@ def load_settings(env: dict | None = None) -> Settings:
     google = _google_settings(
         env, mode=mode, port=port, bind_host=bind_host, cookie_secure=cookie_secure
     )
+    challenge_path_raw = env.get("KESTREL_CHALLENGE_PUBLIC_PATH", "")
+    challenge_path = None
+    if challenge_path_raw:
+        challenge_path = Path(challenge_path_raw)
+        if mode != "lab" or not challenge_path.is_absolute() or challenge_path.name != "public.json":
+            raise ConfigError(
+                "KESTREL_CHALLENGE_PUBLIC_PATH requires lab mode and an absolute public.json path"
+            )
+        if (env.get("KESTREL_LAB_CONTAINER") == "1" and
+            challenge_path_raw != "/run/kestrel-challenge/public.json"):
+            raise ConfigError("container lab requires its fixed public challenge path")
     return Settings(
         mode=mode,
         port=port,
@@ -245,4 +258,5 @@ def load_settings(env: dict | None = None) -> Settings:
         google_client_secret=google[2],
         google_redirect_uri=google[3],
         google_subject_tokens=google[4],
+        challenge_public_path=challenge_path,
     )

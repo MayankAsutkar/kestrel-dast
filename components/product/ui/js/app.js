@@ -28,17 +28,20 @@ if (authError && Object.hasOwn(AUTH_ERROR_MESSAGES, authError)) {
 }
 
 const NAV = [
-  ['Live laboratory', [['lab', 'Live lab']]],
-  ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
-  ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
-  ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['replay', 'Mission replay'], ['candidate', 'Synthetic candidate']]],
-  ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports']]],
+  ['Overview', [['overview', 'Command Center']]],
+  ['Application intelligence', [['onboarding', 'Targets & Runs'], ['inventory', 'API Inventory'], ['graph', 'Knowledge Graph'], ['deployments', 'Deployment Intelligence']]],
+  ['Security operations', [['scan', 'Activity Timeline'], ['replay', 'Mission Replay'], ['findings', 'Findings']]],
+  ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports'], ['retest', 'Retest History']]],
+  ['Live laboratory', [['lab', 'Live Lab'], ['challenge', 'Blind Challenge']]],
 ];
+
+function navigationGroups() { return state.meta?.product_mode === 'lab' ? NAV : NAV.slice(0, -1); }
 
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query] = raw.split('?');
-  const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : state.meta?.product_mode === 'lab' ? 'lab' : 'overview');
+  const available = state.meta?.product_mode === 'lab' ? LAB_PAGES : PAGES;
+  const page = available[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
   return { page, params: new URLSearchParams(query || '') };
 }
 
@@ -80,6 +83,14 @@ function renderBanner() {
   renderPill();
   const el = document.getElementById('originBanner');
   const meta = state.meta;
+  const footer = document.getElementById('legalFooter');
+  if (footer) footer.textContent = meta?.product_mode === 'lab'
+    ? 'Kestrel Product · Contract V1.0 · Acquired local laboratory records and public challenge state; production dispatch disabled.'
+    : meta?.product_mode === 'standalone'
+      ? 'Kestrel Product · Contract V1.0 · Standalone fixture data is synthetic and never evidence of a live assessment.'
+      : meta
+        ? 'Kestrel Product · Contract V1.0 · Authenticated Controller records subject to scope and Warden policy.'
+        : 'Kestrel Product · Checking data origin.';
   if (!meta) {
     el.className = 'originBanner error';
     el.textContent = 'Product server unreachable — no data shown.';
@@ -110,7 +121,7 @@ function renderBanner() {
 function renderNav() {
   const nav = document.getElementById('nav');
   let n = 0;
-  mount(nav, (state.meta?.product_mode === 'lab' ? NAV : NAV.slice(1)).map(([group, items]) => [
+  mount(nav, navigationGroups().map(([group, items]) => [
     h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
     items.map(([key, label]) => {
       n += 1;
@@ -303,7 +314,7 @@ function openPalette() {
   const onKey = (event) => { if (event.key === 'Escape') close(); };
   const renderResults = () => {
     const query = input.value.trim().toLowerCase();
-    const pages = NAV.flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
+    const pages = navigationGroups().flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
     const runs = state.session.authenticated
       ? state.session.run_ids.filter(id => id.toLowerCase().includes(query)).slice(0, 8) : [];
     mount(results,

@@ -147,6 +147,7 @@ def event(session: str, revision: str) -> dict:
 def start() -> None:
     if ACTIVE.exists():
         raise RuntimeError("Docker lab already has an active session; stop it first")
+    (STATE / "challenges" / "public").mkdir(parents=True, exist_ok=True)
     subprocess.run(["docker", "info", "--format", "{{.ServerVersion}}"], check=True,
                    stdout=subprocess.DEVNULL)
     config = private()
