@@ -25,3 +25,7 @@ benchmarks/evaluator_private/*
 *.cer
 .env.*
 !.env.example
+
+# Public Vercel package
+/dist/
+/.vercel/

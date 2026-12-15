@@ -302,5 +302,9 @@ async function updateEnvironment() {
     status.className = 'systemTag bad';
   }
 }
-updateEnvironment();
-setInterval(updateEnvironment, 30000);
+if (document.documentElement.hasAttribute('data-public-demo')) {
+  $('#siteStatus').className = 'systemTag warning';
+} else {
+  updateEnvironment();
+  setInterval(updateEnvironment, 30000);
+}
