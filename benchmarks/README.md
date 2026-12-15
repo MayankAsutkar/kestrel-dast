@@ -73,19 +73,37 @@ python -m benchmarks.challenge_v5 select --auto-seed --configurations 2
 python -m benchmarks.challenge_v5 select --seed jury-2026-12-15 --configurations 2
 ```
 
-The selection prints its opaque `challenge_id` and seed. Two configurations select 14 of the approved 28 cases and guarantee both expected classes. The selected configuration ordinals and synthetic fault names are in `.live-lab-local/challenges/private/<challenge-id>/selection.private.json`; the answers are in a different file and must stay evaluator-private. An operator uses the existing documented laboratory workflow to run each selected configuration, then binds each completed run ID to its ordinal. Scoring rejects historical source revisions and does not publish a score before prediction import.
+The selection prints its opaque `challenge_id` and seed. Two configurations select 14 of the approved 28 cases and guarantee both expected classes. The selected configuration ordinals and synthetic fault names are in `.live-lab-local/challenges/private/<challenge-id>/selection.private.json`; the answers are in a different file and must stay evaluator-private. Scoring rejects historical source revisions and does not publish a score before prediction import.
+
+### Manual operator handoff for an existing selection
+
+Use the already running, authorized Docker laboratory; do not call `start` again or reselect the challenge. From the repository root, check `.\integration\live_lab\docker-demo.ps1 status` and inspect only the private **selection** plan on the host:
+
+```powershell
+$challengeId = '<challenge-id>'
+$plan = Get-Content ".live-lab-local/challenges/private/$challengeId/selection.private.json" | ConvertFrom-Json
+$plan.configurations | Select-Object ordinal, configuration_id, faults
+```
+
+For each configuration in ordinal order, the authorized operator manually applies **that configuration's listed `faults`** to the existing synthetic target through the approved benchmark fixture path shown in `benchmarks/live_v5_eval.py` (`PATCH` and its target-container call). Retain the fixture response's new `lab-bench-*` revision and the ordinal/configuration ID. Submit that exact revision as an authenticated deployment event to the existing Controller, with `target_ref` fixed to `tgt-synthetic-lab`, using the same operator procedure shown in `live_v5_eval.py` and `integration/live_lab/docker_cli.py`. Retain the returned `run_id`. Wait for the Controller record to report `completed` **before** applying the next configuration. Its `detail` must include matching `run_id` and revision, target reference, verification outcomes, Warden receipts, and metrics. Do not treat `lab-rev-*` V1/V2/V3 runs or the historical trial's `lab-bench-*` revisions as challenge runs. The V2/V3 shortcuts and a complete invocation of `live_v5_eval.py` do not run this selected challenge: the latter chooses its own four configurations.
+
+Keep a private two-row operator note: `ordinal`, `configuration_id`, fixture revision, Controller `run_id`, and completion status. This is the association evidence: the evaluator checks the saved Controller record against each bound run ID and rejects historical revisions, but it cannot independently prove which fixture faults were active when the run started. If either run is absent or incomplete, leave the challenge in its pending state; do not bind a substitute or report a score.
+
+Once both new runs are complete, save the Controller export below. It must be the **JSON array returned by `GET /runs`**, including each run's full `detail`, not a screenshot or a summarized UI view. Keep this ignored file on the host and do not copy `operator.json`, the selection plan, or `answers.private.json` into Product. This read-only export command keeps the operator token out of the saved result file:
+
+```powershell
+python -c "import json,httpx; from pathlib import Path; from integration.live_lab.docker_cli import SESSION_ROOT,active_session; token=json.loads((SESSION_ROOT/active_session()/'operator.json').read_text())['operator']; response=httpx.get('http://127.0.0.1:8112/runs',headers={'Authorization':f'Bearer {token}'},trust_env=False); response.raise_for_status(); Path('.live-lab-local/challenges/private/controller-runs.json').write_text(json.dumps(response.json()),encoding='utf-8')"
+```
+
+Compare the two rows in the operator note with the exported run IDs and revisions. Only then bind the genuine completed runs, record their outcomes, and finalize:
 
 ```powershell
 python -m benchmarks.challenge_v5 bind --challenge-id <challenge-id> --ordinal 1 --run-id <new-completed-run-id-1>
 python -m benchmarks.challenge_v5 bind --challenge-id <challenge-id> --ordinal 2 --run-id <new-completed-run-id-2>
-```
-
-Save the authenticated Controller `GET /runs` JSON array locally, including each bound completed run's `detail` with verification, Warden receipts, and metrics. This read-only export command keeps the operator token out of the saved result file:
-
-```powershell
-python -c "import json,httpx; from pathlib import Path; from integration.live_lab.docker_cli import SESSION_ROOT,active_session; token=json.loads((SESSION_ROOT/active_session()/'operator.json').read_text())['operator']; response=httpx.get('http://127.0.0.1:8112/runs',headers={'Authorization':f'Bearer {token}'},trust_env=False); response.raise_for_status(); Path('.live-lab-local/challenges/private/controller-runs.json').write_text(json.dumps(response.json()),encoding='utf-8')"
 python -m benchmarks.challenge_v5 record --challenge-id <challenge-id> --runs .live-lab-local/challenges/private/controller-runs.json
 python -m benchmarks.challenge_v5 finalize --challenge-id <challenge-id>
 ```
+
+Run `bind` only for the two genuinely completed IDs in the operator note. `record` freezes the observed outcomes from the saved Controller export; `finalize` then reads the separate private answer file. Finally, open `http://127.0.0.1:8116/#/challenge` in a fresh signed-in browser session and compare its challenge ID, two run references, 14 outcomes, measurements, and aggregate scorecard with `.live-lab-local/challenges/public/public.json`. If either result is missing, stop before `finalize` and leave the scorecard pending.
 
 `record` freezes the actual imported outcomes before `finalize` reads the separate answer file. The public manifest is `.live-lab-local/challenges/public/public.json`; Product serves its validated projection at `/api/challenge`. It contains opaque case IDs, recorded outcomes, run references, measured run/finding latency where present, and aggregate TP/FP/TN/FN, precision, recall, and F1. Missing, unsupported, and inconclusive counts remain explicit; precision, recall, and F1 remain unavailable until every selected case has a binary outcome. The local export and ordinal-to-run binding are operator assertions; the evaluator validates completed Controller records and receipts but cannot independently prove which synthetic faults were active at run time. This is a developer-run known-application challenge, not independent blind certification.
