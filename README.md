@@ -31,6 +31,16 @@ The intended workflow is **Detect → Discover → Understand → Plan → Autho
 
 The implementation uses Python services and SQLite-backed local persistence, a vanilla JavaScript Product UI, Nginx for localhost HTTPS ingress, and Docker Compose for the five services plus ingress. Product uses HttpOnly SameSite cookies and CSRF protection; it never contacts Warden or a target directly. Root `app.py` and flat HTML files are a **historical prototype**, not the V4 deployment.
 
+## Cloud demonstration on Vercel and Render
+
+The [deployment guide](docs/deployment/VERCEL_RENDER.md) covers the public
+read-only tour and the separate single-operator synthetic console. Build the
+static site with `node deployment/static.mjs` from the repository root.
+Leave `KESTREL_CONSOLE_ORIGIN` unset for a standalone public preview.
+The dedicated Render image runs only Product and its loopback fixture.
+Sessions and synthetic runs reset on restart. **RELEASE_BLOCKED** still
+applies to the integrated system. Never publish the Compose stack as the demo.
+
 ## Integrated installation and startup (deny-all)
 
 Prerequisites: Python, Docker Desktop/Compose, and a reviewed localhost certificate trusted by the local browser. Follow the [integration runbook](docs/integration/RUNBOOK.md). On a fresh workspace only, provision ignored local credentials and certificate:
