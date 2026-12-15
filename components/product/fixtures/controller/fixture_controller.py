@@ -118,6 +118,8 @@ def create_fixture_app(
     tokens: dict | None = None,
     step_seconds: float = 1.5,
     delay: float = 2.0,
+    *,
+    simulate_revision: bool = False,
 ) -> FastAPI:
     state = FixtureState(scenario, tokens or {}, step_seconds, delay)
     app = FastAPI(title="Kestrel fixture controller (NOT LIVE)", docs_url=None, redoc_url=None)
@@ -523,6 +525,27 @@ def create_fixture_app(
         if run.step >= len(STAGES):
             run.status = "completed"
             run.ended_at = run.events[-1]["occurred_at"]
+            # The hosted fixture has no CI publisher. Simulate one transition
+            # without granting the browser a deployer role or changing retest checks.
+            if simulate_revision and run.kind == "scan" and run.revision == "r1":
+                target = state.targets[run.target_ref]
+                if target["revision"] == "r1":
+                    event_id = f"fx-deploy-{run.run_id}"
+                    state.deployments[event_id] = {
+                        "event_id": event_id,
+                        "source": "deploy",
+                        "target_ref": run.target_ref,
+                        "previous_revision": "r1",
+                        "revision": "r2",
+                    }
+                    target["revision"] = "r2"
+                    emit(
+                        run,
+                        "REPORT",
+                        "completed",
+                        "synthetic_deploy",
+                        "Synthetic deployment advanced this lab to r2. Request a retest against r2.",
+                    )
 
     def malformed(kind: str):
         return {

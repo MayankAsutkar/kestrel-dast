@@ -231,6 +231,10 @@ async function onboarding(root) {
     authorized: h('input', { type: 'checkbox', id: 'authz' }),
   };
   const targetStatus = h('div', { 'aria-live': 'polite' });
+  if (state.meta?.synthetic_demo) {
+    for (const input of [t.policy, t.revision, t.identities, t.env]) input.disabled = true;
+    t.target.pattern = 'lab-[1-9]';
+  }
   const targetBtn = h('button', { type: 'submit', class: 'primary' }, 'Register target metadata');
   const targetForm = h('form', {
     class: 'form',
@@ -270,6 +274,11 @@ async function onboarding(root) {
     event: h('input', { placeholder: 'optional deploy event_id', maxlength: 256 }),
   };
   const runStatus = h('div', { 'aria-live': 'polite' });
+  if (state.meta?.synthetic_demo) {
+    t.target.addEventListener('input', () => { r.target.value = t.target.value; });
+    r.event.disabled = true;
+    r.target.pattern = 'lab-[1-9]';
+  }
   const runBtn = h('button', { type: 'submit', class: 'primary' }, 'Start run');
   const runForm = h('form', {
     class: 'form',
@@ -284,7 +293,7 @@ async function onboarding(root) {
           const res = await post('/api/v1/runs', body);
           await refreshSession();
           mount(runStatus, alertBox('ok', `Controller accepted run ${res.data.run_id} (status ${res.data.status}).`),
-            h('a', { class: 'btn', href: link('scan', { run: res.data.run_id }) }, 'Open live scan'));
+            h('a', { class: 'btn', href: link('scan', { run: res.data.run_id }) }, state.meta?.synthetic_demo ? 'Watch synthetic run' : 'Open live scan'));
         } catch (err) {
           if (handleAuthError(err)) return;
           mount(runStatus, errorPanel(err, 'Run start'));
@@ -298,6 +307,8 @@ async function onboarding(root) {
   runBtn, runStatus);
 
   mount(root, ...header('Onboarding', 'Controller checks role and target scope for every change. Sign-in alone does not grant permission; reading a page never starts work.'),
+    state.meta?.synthetic_demo ? alertBox('info', 'Synthetic labs only',
+      'Choose an unused lab-1 through lab-9. Register r1, start the run and review its simulated approval in Warden. Completion simulates an r2 deployment for retesting.') : null,
     h('div', { class: 'grid2' },
       h('section', { class: 'card' }, h('h2', {}, '1. Register approved target metadata'), targetForm),
       h('section', { class: 'card' }, h('h2', {}, '2. Start a bounded run'), runForm)));
@@ -717,6 +728,7 @@ async function finding(root, ctx) {
 async function retest(root, ctx) {
   const fidInput = h('input', { value: ctx.params.get('finding') || '', required: true, maxlength: 256, spellcheck: 'false' });
   const revision = h('input', { required: true, maxlength: 256, placeholder: 'new revision after the fix deploy' });
+  if (state.meta?.synthetic_demo) revision.value = 'r2';
   const limits = h('input', { value: 'lab-limits', required: true, maxlength: 256 });
   const status = h('div', { 'aria-live': 'polite' });
   const btn = h('button', { type: 'submit', class: 'primary' }, 'Request retest');

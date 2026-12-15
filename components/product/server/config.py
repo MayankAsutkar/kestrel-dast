@@ -47,6 +47,8 @@ class Settings:
     google_client_secret: str | None
     google_redirect_uri: str | None
     google_subject_tokens: dict[str, str]
+    # Only the isolated demo entrypoint supplies this, never general Product env.
+    demo_origin: str | None = None
 
     @property
     def data_origin_label(self) -> str:

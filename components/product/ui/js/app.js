@@ -210,7 +210,9 @@ function loginView(root) {
       h('p', { class: 'small muted' }, 'The Warden and Controller continue to enforce independent scope, approval and execution policy.')),
      h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'SECURE WORKSPACE'),
        h('h2', {}, 'Welcome to Kestrel.'),
-      h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
+        h('p', { class: 'lead' }, state.meta?.synthetic_demo
+          ? 'Synthetic demo · Private operator access. Use only your demo token. Sessions and runs reset on restart.'
+          : 'Access your security intelligence workspace.'),
       state.authNotice ? alertBox('error', 'Sign-in not completed', state.authNotice) : null,
       state.meta?.google_auth_enabled === true
         ? h('button', {
