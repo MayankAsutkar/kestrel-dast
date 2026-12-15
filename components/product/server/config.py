@@ -160,18 +160,30 @@ def _google_settings(env: dict, *, mode: str, port: int, bind_host: str, cookie_
             and not parts.query
             and not parts.fragment
         )
+        # This one Docker lab publishes Product's 8115 listener only on the
+        # host's 127.0.0.1:8116. Its browser callback therefore uses the
+        # published port, while the container still binds its service network.
+        # Keep the exception pinned to this lab topology; other containers
+        # must not opt into HTTP OAuth by setting a generic public-port flag.
+        lab_loopback_publish = (
+            mode == "lab"
+            and env.get("KESTREL_LAB_CONTAINER") == "1"
+            and env.get("KESTREL_CONTROLLER_URL") == "http://controller:8111"
+            and bind_host == "0.0.0.0"  # noqa: S104 - exact check for container lab listen address
+            and port == 8115
+            and callback_port == 8116
+        )
         local_http = (
             env.get("KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP") == "1"
-            # Explicitly isolated local authentication may use HTTP only when
-            # both Product and Controller are loopback-bound. Standalone mode
-            # is the synthetic fixture path; integrated mode remains HTTPS
-            # only for deployed environments.
+            # HTTP is limited to a loopback Product listener or the fixed
+            # host-loopback Docker lab publish above. Integrated mode still
+            # requires its normal TLS, cookie and Controller guards.
             and mode in {"integrated", "standalone", "lab"}
             and cookie_secure
-            and _is_loopback(bind_host)
+            and (_is_loopback(bind_host) or lab_loopback_publish)
             and parts.scheme == "http"
-            and parts.hostname == "localhost"
-            and callback_port == port
+            and parts.hostname == ("127.0.0.1" if lab_loopback_publish else "localhost")
+            and (callback_port == port or lab_loopback_publish)
             and parts.path == "/auth/google/callback"
             and not parts.username
             and not parts.password
