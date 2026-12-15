@@ -23,8 +23,12 @@
 !ui/css/landing-extras.css
 !ui/css/landing.css
 !ui/css/presentation.css
-!ui/fonts/*.woff2
-!ui/fonts/*-LICENSE.txt
+!ui/fonts/jetbrains-mono-400.woff2
+!ui/fonts/jetbrains-mono-700.woff2
+!ui/fonts/space-grotesk-400.woff2
+!ui/fonts/space-grotesk-700.woff2
+!ui/fonts/JETBRAINS-MONO-LICENSE.txt
+!ui/fonts/SPACE-GROTESK-LICENSE.txt
 !ui/js/THREE-LICENSE.txt
 !ui/js/api.js
 !ui/js/app.js

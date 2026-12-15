@@ -210,6 +210,8 @@ def create_app(
             mode = health["mode"]
             if settings.mode == "integrated":
                 compatible = mode == "integrated"
+            elif settings.demo_origin:
+                compatible = mode == "standalone_fixture"
             else:
                 compatible = mode in STANDALONE_UPSTREAM_MODES
             # Product readiness requires the Controller's own V1 `ready` flag (D06):
@@ -299,7 +301,9 @@ def create_app(
     @app.middleware("http")
     async def boundary(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
-        if settings.demo_origin and request.headers.getlist("host") != [settings.demo_origin[8:]]:
+        if settings.demo_origin and request.headers.getlist("host") != [
+            settings.demo_origin.removeprefix("https://")
+        ]:
             response = error(request, 400, "invalid_request", "Unexpected host")
         elif request.method not in {"GET", "HEAD", "POST", "DELETE"}:
             response = error(request, 405, "invalid_request", "Method not allowed")
@@ -459,6 +463,8 @@ def create_app(
         ):
             raise ProductError(502, "invalid_upstream", "Invalid sign-in response")
         modes = {"integrated"} if settings.mode == "integrated" else STANDALONE_UPSTREAM_MODES
+        if settings.demo_origin:
+            modes = {"standalone_fixture"}
         if admission["mode"] not in modes:
             raise ProductError(503, "controller_mode_mismatch", "Sign-in temporarily unavailable")
 

@@ -27,13 +27,15 @@ for (const file of ['landing.html', 'demo.html']) {
   const html = files.get(file).toString()
     .replaceAll('href="/"', 'href="' + (origin ? origin + '/' : '/unavailable.html') + '"')
     .replace('CHECKING ENVIRONMENT', 'PUBLIC SYNTHETIC DEMO')
+    .replace('Agentic Real-Time DAST', 'Synthetic demonstration')
+    .replaceAll('Launch Console', origin ? 'Launch Console' : 'Console unavailable')
     .replace('<html lang="en">', '<html lang="en" data-public-demo>')
     .replace('[ AGENTIC REAL-TIME DAST ]', '[ PUBLIC SYNTHETIC DEMO ]')
     .replace('The live console uses authenticated Controller responses.', 'The operator console uses a synthetic Controller.')
     .replace('Explore KESTREL <span>', 'Guided presentation <span>')
     .replace('class="limeButton" href="#capabilities"', 'class="limeButton" href="/presentation.html"')
-    .replace('<p class="heroFoot">', '<p class="heroFoot">' +
-      (origin ? 'Operator console may take a minute to wake. Retry if needed.' : 'Demo backend unavailable · Read-only tour available.') + '</p><p class="heroFoot">');
+    .replace(/<p class="heroFoot">.*?<\/p>/, '<p class="heroFoot">' +
+      (origin ? 'Operator console may take a minute to wake. Retry if needed.' : 'Demo backend unavailable · Read-only tour available.') + '</p>');
   files.set(file, html);
 }
 files.set('index.html', files.get('landing.html'));
