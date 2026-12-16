@@ -92,7 +92,7 @@ def peer(name, root):
                 replace(
                     Settings.from_env(),
                     anchor_dir=str(root / "anchor"),
-                    policy_file=str(root / "no-policy"),
+                    policy_file="/app/no-policy",
                     principals_file=handle.name,
                 )
             )

@@ -703,6 +703,8 @@ def create_app(
     @app.get("/api/session")
     async def session_info(request: Request):
         session = current(request)
+        if accounts and session:
+            await check_binding(session.subject, session.token)
         if session is None:
             return envelope(
                 request,
@@ -743,9 +745,17 @@ def create_app(
         @app.get("/livez")
         async def live():
             connected = (await controller_status(force=True))["compatible"]
-            healthy = connected and bool(accounts.active(accounts.admin))
+            healthy = False
+            if connected and accounts.active(accounts.admin):
+                try:
+                    await check_binding(accounts.admin, settings.google_subject_tokens[accounts.admin])
+                    healthy = True
+                except (ProductError, UpstreamError):
+                    pass
             return JSONResponse(
-                {"connected": healthy, "execution_ready": False}, status_code=200 if healthy else 503
+                {"connected": healthy, "execution_ready": False},
+                status_code=200 if healthy else 503,
+                headers={"Cache-Control": "no-store"},
             )
 
         @app.get("/api/workspace")
@@ -763,6 +773,7 @@ def create_app(
         @app.get("/api/admin/accounts")
         async def directory(request: Request):
             session = session_for(request)
+            await check_binding(session.subject, session.token)
             try:
                 return envelope(request, accounts.admin_view(session.subject))
             except PermissionError as exc:
@@ -772,6 +783,8 @@ def create_app(
         async def change_account(request: Request):
             session, _ = mutation_guard(request)
             grant = Grant.model_validate(await body(request, Grant))
+            await check_binding(session.subject, session.token)
+            session_for(request)
             try:
                 accounts.change(session.subject, grant)
             except PermissionError as exc:
