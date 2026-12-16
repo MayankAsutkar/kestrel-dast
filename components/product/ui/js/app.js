@@ -33,11 +33,21 @@ const NAV = [
   ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports']]],
 ];
 
+function navigation() {
+  if (!state.meta?.integrated_staging) return NAV;
+  const hidden = new Set(['onboarding', 'candidate', 'retest']);
+  return [['Account', [['workspace', 'My workspace']]],
+    ...NAV.map(([title, items]) => [title, items.filter(([page]) => !hidden.has(page))])];
+}
+
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query] = raw.split('?');
   const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
-  return { page, params: new URLSearchParams(query || '') };
+  const params = new URLSearchParams(query || '');
+  if (state.meta?.integrated_staging && (['onboarding', 'candidate', 'retest'].includes(page)
+    || (page === 'overview' && !params.get('run')))) return { page: 'workspace', params };
+  return { page, params };
 }
 
 export function runId() {
@@ -90,6 +100,9 @@ function renderBanner() {
   } else if (!c.compatible) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER MODE MISMATCH (controller reports "${c.health.mode}") — data refused`;
+  } else if (meta.integrated_staging && meta.execution_blocked) {
+    el.className = 'originBanner fixture';
+    el.textContent = 'INTEGRATED STAGING | Controller connected | Execution blocked | Independent acceptance pending';
   } else if (c.ready === false) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER NOT READY (controller reports ready=false) — results may be unavailable`;
@@ -105,7 +118,7 @@ function renderBanner() {
 function renderNav() {
   const nav = document.getElementById('nav');
   let n = 0;
-  mount(nav, NAV.map(([group, items]) => [
+  mount(nav, navigation().map(([group, items]) => [
     h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
     items.map(([key, label]) => {
       n += 1;
@@ -225,8 +238,8 @@ function loginView(root) {
       h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
         ? 'Authorized identities only · Kestrel permissions remain server-controlled.'
         : 'Configuration required · Google sign-in is not enabled for this deployment.'),
-      h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
-      form,
+      state.meta?.integrated_staging ? null : h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
+      state.meta?.integrated_staging ? null : form,
       h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
        h('div', { class: 'loginLinks' }, h('a', { href: '/demo.html' }, 'Explore read-only synthetic demo'), h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
 }
@@ -289,7 +302,7 @@ function openPalette() {
   const onKey = (event) => { if (event.key === 'Escape') close(); };
   const renderResults = () => {
     const query = input.value.trim().toLowerCase();
-    const pages = NAV.flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
+    const pages = navigation().flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
     const runs = state.session.authenticated
       ? state.session.run_ids.filter(id => id.toLowerCase().includes(query)).slice(0, 8) : [];
     mount(results,

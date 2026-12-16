@@ -36,6 +36,11 @@ function header(title, lead) {
 
 function needRun(root, ctx, title) {
   if (ctx.runId) return true;
+  if (state.meta?.integrated_staging) {
+    mount(root, ...header(title), alertBox('info', 'No run selected', 'Select an authorized historical run in your workspace.'),
+      h('a', { class: 'btn', href: link('workspace') }, 'My workspace'));
+    return false;
+  }
   mount(root, ...header(title),
     alertBox('info', 'No run selected', 'Enter a run ID in the top bar, or register a target and start a run on the Onboarding page.'),
     h('a', { class: 'btn', href: link('onboarding') }, 'Go to Onboarding'));
@@ -718,8 +723,8 @@ async function finding(root, ctx) {
       ])),
     meta ? alertBox('info', 'Evidence body unavailable. Reference recorded.', meta.unsupported.evidence_content) : null,
     h('div', { class: 'row' },
-      h('a', { class: 'btn', href: `/api/v1/findings/${enc(f.finding_id)}/ticket.md`, download: `kestrel-ticket-${f.finding_id}.md` }, 'Download ticket (Markdown)'),
-      h('a', { class: 'btn', href: link('retest', { finding: f.finding_id }) }, 'Request retest'),
+      state.meta?.integrated_staging && state.session.role !== 'exporter' ? null : h('a', { class: 'btn', href: `/api/v1/findings/${enc(f.finding_id)}/ticket.md`, download: `kestrel-ticket-${f.finding_id}.md` }, 'Download ticket (Markdown)'),
+      state.meta?.integrated_staging ? null : h('a', { class: 'btn', href: link('retest', { finding: f.finding_id }) }, 'Request retest'),
       h('a', { class: 'btn', href: link('findings') }, 'Back to findings')));
 }
 
@@ -783,7 +788,7 @@ async function warden(root, ctx) {
       kv([['Controller mode', show(health?.mode)], ['Controller revision', show(health?.revision)],
         ['Warden acceptance', 'Not exposed by Controller V1'], ['Target scope and policy', 'Evaluated server-side for each operation']])));
   mount(root, ...header('Warden Decision Explorer', 'Recorded approvals, audit integrity, readiness context and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
-    readiness, haltBox, approvalsBox, auditBox);
+    readiness, state.meta?.integrated_staging ? null : haltBox, approvalsBox, auditBox);
 
   // ---- halt
   const reason = h('input', { id: 'haltReason', value: 'operator_emergency_stop', maxlength: 128, required: true });
@@ -849,7 +854,7 @@ async function warden(root, ctx) {
         ['Exact plan digest', h('span', { class: 'mono' }, a.plan_digest)], ['Target / policy', `${a.target_ref} · ${a.policy_ref}`],
         ['Expires', formatTime(a.expires_at)],
       ]),
-      h('div', { class: 'row' }, reasonInput,
+      state.meta?.integrated_staging ? null : h('div', { class: 'row' }, reasonInput,
         h('button', { type: 'button', class: 'primary', disabled: !st.actionable, on: { click: decide('approve') } }, 'Approve this digest'),
         h('button', { type: 'button', disabled: !st.actionable, on: { click: decide('deny') } }, 'Deny')),
       st.actionable ? null : h('div', { class: 'disabledReason' }, st.reason), result);
@@ -932,6 +937,10 @@ async function cost(root, ctx) {
 // -------------------------------------------------------------- reports
 
 async function reportsPage(root, ctx) {
+  if (state.meta?.integrated_staging && state.session.role !== 'exporter') {
+    mount(root, ...header('Reports'), alertBox('info', 'Export restricted', 'A separate exporter grant is required.'));
+    return;
+  }
   if (!needRun(root, ctx, 'Reports')) return;
   const id = enc(ctx.runId);
   const preview = h('pre', { class: 'mono', tabindex: '0', 'aria-label': 'Report preview' });
@@ -955,6 +964,7 @@ async function reportsPage(root, ctx) {
   });
   mount(root, ...header('Reports', 'Sanitized exports (schema kestrel.product.report v1.0). Each section is marked available, unavailable (with reason) or unsupported by Contract V1. Secrets are redacted; no replay commands are included.'),
     h('section', { class: 'card' }, h('div', { class: 'row' },
+      state.meta?.integrated_staging ? h('a', { class: 'btn', href: `/api/v1/runs/${id}/archive.json`, download: 'archived-report.json' }, 'Last saved JSON') : null,
       h('a', { class: 'btn', href: `/api/v1/runs/${id}/report.json`, download: `kestrel-report-${ctx.runId}.json` }, 'Download JSON'),
       h('a', { class: 'btn', href: `/api/v1/runs/${id}/report.md`, download: `kestrel-report-${ctx.runId}.md` }, 'Download Markdown'),
       btn),
@@ -1053,7 +1063,62 @@ async function candidate(root, ctx) {
     page.receipts.next_cursor ? h('a', { href: link('candidate', { run: ctx.runId, after: page.receipts.next_cursor }) }, 'Next receipts page (more records remain)') : h('p', {}, 'End of receipt page.'));
 }
 
+async function workspace(root, ctx) {
+  if (!state.meta?.integrated_staging) return overview(root, ctx);
+  const { data } = await get('/api/workspace');
+  if (!isCurrent(ctx.token)) return;
+  const requested = ctx.params.get('workspace');
+  const active = data.targets.includes(requested) ? requested : data.targets[0];
+  const scoped = row => row.workspace === active;
+  const picker = h('select', { id: 'workspacePicker', on: { change: e => {
+    location.hash = link('workspace', { workspace: e.target.value, run: null });
+  } } }, data.targets.map(name => h('option', { value: name, selected: name === active }, name)));
+  const admin = h('div', {});
+  mount(root, ...header('My workspace', 'Only assigned applications and recorded history appear here.'),
+    h('section', { class: 'card' }, h('h2', {}, 'Account'),
+      kv([['Google account', state.session.identity?.email || 'Enrolled'], ['Access', data.role]]),
+      active ? h('label', { for: 'workspacePicker' }, 'Application', picker)
+        : h('p', { class: 'muted' }, 'No application scopes assigned.')),
+    admin,
+    h('section', { class: 'card' }, h('h2', {}, 'Service status'),
+      table(['Service', 'Readiness'], Object.entries(data.services), 'Private services'),
+      h('p', { class: 'small muted' }, 'Unavailable includes refused health checks. Unexpected responses require review. Execution remains blocked.')),
+    active ? h('section', { class: 'card' }, h('h2', {}, 'Revision history'),
+      h('p', { class: 'small muted' }, 'Synthetic manifest entries only. Endpoint labels were supplied by the operator.'),
+      table(['Revision', 'Endpoint labels'], data.revisions.filter(scoped).map(r => [r.revision, r.endpoints.join(', ')]), 'Synthetic revisions'),
+      h('h2', {}, 'Run history'),
+      table(['Run', 'Revision', 'Type', 'State'], data.runs.filter(scoped).map(r => [
+        h('a', { href: link('overview', { run: r.run_id }) }, r.run_id), r.revision, r.retest ? 'Retest' : 'Initial', r.status]), 'Recorded runs')) : null);
+  if (data.role !== 'administrator') return;
+  const directory = (await get('/api/admin/accounts')).data;
+  if (!isCurrent(ctx.token)) return;
+  const feedback = h('div', { role: 'status' });
+  function controls(user) {
+    if (user.role === 'administrator') return 'Protected';
+    const select = h('select', { 'aria-label': 'Role for ' + user.subject },
+      ['viewer', 'exporter', 'revoked'].map(role => h('option', { value: role, selected: user.role === role }, role)));
+    const save = h('button', { type: 'button', on: { click: async () => {
+      save.disabled = true;
+      try {
+        await post('/api/admin/accounts', { subject: user.subject, role: select.value, generation: user.generation });
+        if (isCurrent(ctx.token)) await workspace(root, ctx);
+      } catch (err) {
+        if (!handleAuthError(err)) mount(feedback, errorPanel(err, 'Account change'));
+        save.disabled = false;
+      }
+    } } }, 'Apply');
+    return h('div', { class: 'row' }, select, save);
+  }
+  mount(admin, h('section', { class: 'card' }, h('h2', {}, 'Account administration'),
+    h('p', {}, 'Confirm the Google subject before applying a role. Each change ends existing sessions.'),
+    feedback, table(['Google subject', 'Current role', 'Change access'],
+      directory.users.map(u => [u.subject, u.role, controls(u)]), 'Enrollment'),
+    h('details', {}, h('summary', {}, 'Recent access changes'),
+      table(['UTC', 'Actor', 'Subject', 'Role'], directory.changes.map(c => [c.at, c.actor, c.subject, c.role]), 'Access audit'))));
+}
+
 export const PAGES = {
+  workspace,
   candidate,
   overview, onboarding, deployments, replay, scan, graph, inventory, findings, finding, retest, warden, cost, reports: reportsPage,
 };

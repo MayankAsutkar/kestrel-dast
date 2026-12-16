@@ -9,6 +9,8 @@ if (origin && (!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,6
   || new URL(origin).origin !== origin)) {
   throw Error('Use a bare HTTPS console origin without path, credentials or trailing slash.');
 }
+const staging = process.env.KESTREL_PUBLIC_STAGING === '1';
+if (staging && !origin) throw Error('Staging requires an approved console origin.');
 const assets = [
   'favicon.svg', 'bird-blueprint.svg',
   'css/landing.css', 'css/landing-extras.css', 'css/demo.css', 'css/presentation.css',
@@ -31,11 +33,11 @@ for (const file of ['landing.html', 'demo.html']) {
     .replaceAll('Launch Console', origin ? 'Launch Console' : 'Console unavailable')
     .replace('<html lang="en">', '<html lang="en" data-public-demo>')
     .replace('[ AGENTIC REAL-TIME DAST ]', '[ PUBLIC SYNTHETIC DEMO ]')
-    .replace('The live console uses authenticated Controller responses.', 'The operator console uses a synthetic Controller.')
+    .replace('The live console uses authenticated Controller responses.', staging ? 'Mission Control requires enrollment. Execution remains blocked.' : 'The operator console uses a synthetic Controller.')
     .replace('Explore KESTREL <span>', 'Guided presentation <span>')
     .replace('class="limeButton" href="#capabilities"', 'class="limeButton" href="/presentation.html"')
     .replace(/<p class="heroFoot">.*?<\/p>/, '<p class="heroFoot">' +
-      (origin ? 'Operator console may take a minute to wake. Retry if needed.' : 'Demo backend unavailable · Read-only tour available.') + '</p>');
+      (staging ? 'Mission Control requires Google enrollment. Execution is blocked.' : origin ? 'Operator console may take a minute to wake. Retry if needed.' : 'Demo backend unavailable · Read-only tour available.') + '</p>');
   files.set(file, html);
 }
 files.set('index.html', files.get('landing.html'));
