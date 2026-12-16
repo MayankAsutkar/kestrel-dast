@@ -42,11 +42,17 @@ def internal(name):
 class HealthOnly:
     """Keep the native peer readiness response, including 503 and error bodies."""
 
-    def __init__(self, app, token):
+    def __init__(self, app, token, shutdown=None):
         self.app = app
         self.header = b"Bearer " + token.encode()
+        self.shutdown = shutdown
 
     async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan" and self.shutdown is not None:
+            try:
+                return await self.app(scope, receive, send)
+            finally:
+                self.shutdown()
         if scope["type"] == "http":
             headers = [v for k, v in scope["headers"] if k.lower() == b"authorization"]
             if (
@@ -98,6 +104,7 @@ def peer(name, root):
             )
         finally:
             Path(handle.name).unlink()
+        return HealthOnly(app, token, app.state.svc.store.close)
     else:
         raise ValueError("Unknown service")
     return HealthOnly(app, token)

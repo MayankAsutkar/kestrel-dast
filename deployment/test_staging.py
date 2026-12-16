@@ -287,9 +287,17 @@ def test_admission(tmp_path):
             ).status_code
             == 401
         )
-    for service in services.values():
+    for name, service in services.items():
         with TestClient(service) as private:
             assert private.get("/v1/health").status_code == 403
+            native = private.get(
+                "/v1/health", headers={"Authorization": service.header.decode()}
+            )
+            assert native.status_code == (200 if name == "verification" else 503)
+            if name == "discovery":
+                assert native.json()["error"]["code"] == "dependency_unavailable"
+            else:
+                assert native.json()["data"]["readiness"] is False
             assert (
                 private.get(
                     "/v1/capabilities",
