@@ -1,0 +1,46 @@
+name: Full-stack read-only staging
+on:
+  push:
+    branches: [deployment/full-stack]
+  pull_request:
+    paths:
+      - components/**
+      - deployment/**
+      - render.full-stack.yaml
+      - .github/workflows/full-stack-staging.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Install test dependencies without deployment secrets
+        run: |
+          python -m pip install -r components/product/requirements-dev.lock PyYAML==6.0.3 playwright==1.55.0
+          python -m pip check
+      - name: Check private topology, secret exclusions and static site
+        run: |
+          python deployment/check_stage.py
+          python deployment/check.py
+          ruff check deployment/*stag*.py
+          ruff format --check deployment/*stag*.py
+      - name: Test signed OIDC tokens, PKCE and admission
+        working-directory: components/product
+        run: python -m pytest -q tests/contract/test_google_auth.py
+      - name: Test service contracts, storage, identity and browser isolation
+        run: |
+          python -m playwright install --with-deps chromium
+          python -m pytest -q deployment/test_staging.py deployment/test_stage_browser.py
+      - name: Build images and test authenticated internal HTTP and disk restarts
+        run: python -m deployment.stage_images
