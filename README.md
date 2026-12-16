@@ -2,6 +2,10 @@
 
 Kestrel is a five-component TBO VoyageHack prototype for discovering application changes, planning bounded security checks, enforcing scope and approvals, and presenting evidence with its provenance. The integrated V4 deployment is deliberately **deny-all and unready**: active dispatch and integrated approvals await owner decisions and independent safety acceptance. The complete operator walkthrough currently uses an explicitly labelled **standalone synthetic fixture**, not acquired vulnerability evidence.
 
+## Integrated cloud staging
+
+[Full-stack deployment and Google enrollment](docs/deployment/FULL_STACK_DEPLOYMENT.md) covers the separate paid Render Blueprint, persistent accounts, private service health, scoped read-only history and static Vercel packaging. The current synthetic demo stays separate. **RELEASE_BLOCKED** remains in force. No real-target enrollment, operational approvals or dispatch are enabled.
+
 ## Problem and solution
 
 Applications change faster than a manual security review cycle. A useful DAST system must identify what changed, select relevant checks, constrain requests by approved scope and budget, and show exactly what supports a result. Kestrel separates those jobs. Unknown change impact or uncertain evidence causes abstention or denial rather than a confident finding.
