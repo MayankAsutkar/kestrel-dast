@@ -1,0 +1,138 @@
+# Paid staging only. Do not sync without spending and data approval.
+services:
+  - type: pserv
+    name: kestrel-stage-discovery
+    runtime: docker
+    region: singapore
+    branch: deployment/full-stack
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./deployment/discovery.Dockerfile
+    disk:
+      name: stage-discovery-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: KESTREL_SERVICE_TOKEN
+        sync: false
+  - type: pserv
+    name: kestrel-stage-verification
+    runtime: docker
+    region: singapore
+    branch: deployment/full-stack
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./deployment/verification.Dockerfile
+    disk:
+      name: stage-verification-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: KESTREL_SERVICE_TOKEN
+        sync: false
+  - type: pserv
+    name: kestrel-stage-warden
+    runtime: docker
+    region: singapore
+    branch: deployment/full-stack
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./deployment/warden.Dockerfile
+    disk:
+      name: stage-warden-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: KESTREL_SERVICE_TOKEN
+        sync: false
+      - key: KESTREL_WARDEN_ANCHOR_KEY
+        sync: false
+  - type: pserv
+    name: kestrel-stage-controller
+    runtime: docker
+    region: singapore
+    branch: deployment/full-stack
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./deployment/controller.Dockerfile
+    disk:
+      name: stage-controller-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: KESTREL_IDENTITIES
+        sync: false
+      - key: KESTREL_STAGING_CATALOG
+        sync: false
+      - key: KESTREL_DISCOVERY_TOKEN
+        sync: false
+      - key: KESTREL_VERIFICATION_TOKEN
+        sync: false
+      - key: KESTREL_WARDEN_TOKEN
+        sync: false
+      - key: KESTREL_DISCOVERY_HOST
+        fromService:
+          type: pserv
+          name: kestrel-stage-discovery
+          property: host
+      - key: KESTREL_VERIFICATION_HOST
+        fromService:
+          type: pserv
+          name: kestrel-stage-verification
+          property: host
+      - key: KESTREL_WARDEN_HOST
+        fromService:
+          type: pserv
+          name: kestrel-stage-warden
+          property: host
+  - type: web
+    name: kestrel-stage-product
+    runtime: docker
+    region: singapore
+    branch: deployment/full-stack
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./deployment/product.Dockerfile
+    disk:
+      name: stage-product-data
+      mountPath: /var/data
+      sizeGB: 1
+    healthCheckPath: /livez
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: GOOGLE_OAUTH_ENABLED
+        value: "true"
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: GOOGLE_SUBJECT_TOKENS
+        sync: false
+      - key: KESTREL_ADMIN_SUB
+        sync: false
+      - key: KESTREL_CONTROLLER_HOST
+        fromService:
+          type: pserv
+          name: kestrel-stage-controller
+          property: host

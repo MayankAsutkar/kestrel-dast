@@ -1,0 +1,16 @@
+**
+!deployment/staging.py
+!components/verification/policies/catalogue.json
+!components/verification/requirements.lock
+!components/verification/verification/__init__.py
+!components/verification/verification/api.py
+!components/verification/verification/contracts.py
+!components/verification/verification/core.py
+!components/verification/verification/invariants_p1.py
+!components/verification/verification/planning.py
+!components/verification/verification/policy.py
+!components/verification/verification/repository.py
+!components/verification/verification/retest.py
+!components/verification/verification/review_v11.py
+!components/verification/verification/triage.py
+!components/verification/verification/warden_client.py

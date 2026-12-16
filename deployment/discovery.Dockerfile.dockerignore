@@ -1,0 +1,10 @@
+**
+!deployment/staging.py
+!components/discovery/discovery/__init__.py
+!components/discovery/discovery/api.py
+!components/discovery/discovery/catalog.py
+!components/discovery/discovery/contracts.py
+!components/discovery/discovery/inventory.py
+!components/discovery/discovery/normalize.py
+!components/discovery/discovery/review_v11.py
+!components/discovery/requirements.lock
