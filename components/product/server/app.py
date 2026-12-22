@@ -46,6 +46,7 @@ from server.schemas import (
     CandidateReceipt,
     Capabilities,
     Finding,
+    FixtureRetests,
     GraphSnapshot,
     HaltRequest,
     HaltResult,
@@ -926,6 +927,8 @@ def create_app(
 
     async def build_run_report(session: Session, run_id: str) -> dict:
         status = await controller_status(force=True)
+        # Run identity and permission are required. Only secondary sections can be partial.
+        run = await read_run(session, run_id)
         controller = (
             reports.available(status["health"])
             if status["reachable"]
@@ -938,12 +941,41 @@ def create_app(
         async def usage():
             return validated(UsageRecord, await upstream(session, "GET", f"/v1/runs/{run_id}/usage"))
 
+        async def fixture_retests():
+            results = validated(
+                FixtureRetests, await upstream(session, "GET", f"/v1/fixture/runs/{run_id}/retest")
+            )
+            if results["run_id"] != run_id:
+                raise UpstreamError(502, "invalid_upstream", "Retest belongs to another run")
+            for item in results["items"]:
+                if item["target_ref"] != run["target_ref"] or item["revision"] != run["revision"]:
+                    raise UpstreamError(502, "invalid_upstream", "Retest target or revision mismatch")
+                if run["status"] != "completed" and item["outcome"] != "unavailable":
+                    raise UpstreamError(502, "incomplete_run", "Refresh after the retest completes")
+                original = validated(
+                    Finding, await upstream(session, "GET", f"/v1/findings/{item['finding_id']}")
+                )
+                if original["revision"] != item["previous_revision"] or any(
+                    original[key] != item[key] for key in ("finding_id", "target_ref", "invariant_ref")
+                ):
+                    raise UpstreamError(502, "invalid_upstream", "Retest does not match original finding")
+            return results
+
+        retests = None
+        if (
+            settings.mode == "standalone"
+            and status["reachable"]
+            and status["health"]["mode"] == "standalone_fixture"
+        ):
+            retests = await section(fixture_retests)
+
         return reports.build_report(
             settings_mode=settings.mode,
             data_origin=settings.data_origin_label,
             product_revision=settings.revision,
             controller=controller,
-            run=await section(lambda: read_run(session, run_id)),
+            run=reports.available(run),
+            retest_results=retests,
             events=await section(lambda: all_events(session, run_id)),
             findings=await section(lambda: all_findings(session, run_id)),
             inventory=await section(inventory),

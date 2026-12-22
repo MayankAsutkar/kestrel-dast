@@ -1,8 +1,9 @@
 # Demo runbook — six minutes, flexible
 
-Two variants. **Use A (integrated) only when the real Controller, Warden and
-peers are running.** Use B (standalone fixture) to rehearse or as a clearly
-labelled fallback. Never present B as a live assessment.
+Use **B, the standalone fixture**, for the competition. See the
+[Windows rehearsal guide](synthetic-demo.md) for PowerShell setup and an
+optional scripted retest. Integrated execution remains disabled. Variant C
+uses synthetic peers and has no fixture retest result extension.
 
 Rules for the presenter:
 - Say what you see. Read numbers off the screen; do not quote numbers from
@@ -46,19 +47,19 @@ product deliberately shows no data, and fixture data must not be substituted.
 | Time | Page | What to show (from actual screen) | Talking point |
 |---|---|---|---|
 | 0:00–0:30 | Banner + Overview | Data-origin banner; each panel loads independently; unknown ≠ 0 | "Everything here comes from the Controller API. If a peer is down you see 'unavailable', not a fake number." |
-| 0:30–1:15 | Onboarding | Register target metadata (checkbox required), then Start run | "Registration does not authorize testing; Warden decides scope. A run starts only from this explicit, authenticated action." |
-| 1:15–2:00 | Live scan | Ordered RunEvents with source badges; polling stops at the approval gate | "These are persisted events, polled with backoff, not an animation." |
+| 0:30–1:15 | Targets & runs | Register a new target or choose Use existing target, then Start run | "Reusing a registration keeps its policy, identities and expiry unchanged." |
+| 1:15–2:00 | Live scan | Ordered events with source badges. Wait for awaiting_approval. | "The run pauses for review. Findings appear after approval." |
 | 2:00–2:45 | Warden console | Pending approval with the exact plan digest and expiry; approve; audit integrity and completeness | "A human approves this exact digest. Integrity is Warden's check; completeness 'unknown' is shown, not hidden." Optionally show halt: requested vs confirmed vs uncertain. |
 | 2:45–3:45 | Findings → detail | Confirmed vs candidate / inconclusive / review_required; the synthetic `<img onerror>` title shows as plain text | "Only confirmed is a vulnerability. Hostile text from the target can't run in our UI." |
 | 3:45–4:30 | API inventory + graph | Active / zombie / shadow / unknown; six PS fields; inferred edges labelled | "Unknown last-traffic stays unknown. Inferred OpenAPI is marked unsupported because Contract V1 doesn't expose it." |
 | 4:30–5:15 | Cost console | Actual / reserved / uncertain, measurement source badge | "Fixture or estimate values are never presented as billed spend." |
 | 5:15–6:00 | Reports | Download JSON + Markdown; open the Markdown preview; show `redactions_applied` | "Versioned report schema; secrets redacted; unavailable vs unsupported sections stated." |
 
-Optional extras (only if a live integrated run produced them): real deploy
-event → retest run → events showing the outcome; benchmark comparison
-(`python -m benchmarks.runner.cli score ... --require-live`). With fixture
-reports, `--require-live` refuses on purpose. You can show that refusal as a
-safety feature.
+For the optional fixture retest, have the separate deployer advance the
+revision. Request a retest from the original booking finding. Show the
+synthetic outcome in the timeline and both exports. A run completing on
+its own provides no evidence of a fix. The scorer rejects fixture reports
+when `--require-live` is set.
 
 ## Backup if network or peers fail
 

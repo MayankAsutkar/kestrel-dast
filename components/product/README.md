@@ -20,8 +20,7 @@ unavailable, on mobile, or when reduced motion is requested.
 The console keeps all operational reads and mutations on the existing
 authenticated Product API. Its command palette (Ctrl/Cmd+K) searches supported
 pages and run IDs from the current server-side session. Inventory and finding
-filters operate on already authorized Controller responses. No new backend
-endpoint or authentication path was added.
+filters operate on already authorized Controller responses.
 
 The fonts in `ui/fonts/` and the bundled Three.js scene in
 `ui/js/three-bird.bundle.js` are served locally under the existing
@@ -39,7 +38,7 @@ target or Warden directly.
 ```mermaid
 flowchart LR
   B[Browser UI<br/>ui/ — vanilla ES modules<br/>no innerHTML, CSP self] -- same-origin JSON<br/>HttpOnly session + CSRF --> P[Product BFF :8105<br/>server/app.py<br/>strict V1 DTOs, allowlisted routes]
-  P -- Bearer token held server-side<br/>Contract V1 HTTP only --> C{Controller}
+  P -- Bearer token held server-side<br/>Validated HTTP responses --> C{Controller}
   C -.standalone.-> F[Fixture controller :8195<br/>fixtures/controller<br/>STANDALONE FIXTURE — NOT LIVE]
   C -.integrated.-> R[Real Controller<br/>→ Warden / Discovery / Verification]
   P -- report.json --> S[benchmarks/ scorer<br/>offline, labels + exports]
@@ -53,6 +52,9 @@ flowchart LR
 | `integrated` | `KESTREL_CONTROLLER_URL` required; secure cookies forced | The upstream must report `mode: "integrated"`, otherwise all data is refused (`controller_mode_mismatch`). An unreachable controller means "unavailable", and fixture data is never substituted. |
 
 ## Fresh-clone install, run, test
+
+For a Windows walkthrough with separate operator and deployer roles, see
+[Rehearse the synthetic demo](docs/synthetic-demo.md).
 
 Prerequisites: Python ≥ 3.11 (tested 3.13.5), Node ≥ 20 (tested 22.20.0) for
 UI tests, and Microsoft Edge for E2E (or set `KESTREL_E2E_CHANNEL=chrome`).
@@ -85,8 +87,11 @@ Executable standalone example (with both servers running):
 KESTREL_DEMO_TOKEN=my-local-token python scripts/demo_flow.py --out-dir /tmp/kestrel-demo
 ```
 
-It registers a target, starts a run, approves the exact plan digest, then
-reads events, findings, usage and audit, and downloads both reports.
+The script requires a ready standalone fixture. It registers `lab-1` at `r1`,
+starts a run and approves the exact plan digest. Use `--reuse-target` if the
+target is already registered at that revision. The script exits nonzero on
+timeout, a failed or unfinished run, or a mismatched download. It checks
+both exports against the completed run at `REPORT` before saving either.
 
 Checks:
 
@@ -142,6 +147,10 @@ Fixture double: set `KESTREL_FIXTURE_TOKENS` (JSON mapping token to
 `empty`, `delayed`, `denied`, `malformed`, `unavailable` or `stale_version`.
 Also `KESTREL_FIXTURE_STEP_SECONDS` and `KESTREL_FIXTURE_PORT`.
 
+The synthetic booking example takes `KESTREL_FIXTURE_RETEST_OUTCOME` from
+the fixture process at startup. It accepts `fixed` (default), `still_present`
+or `inconclusive`. Other fixture findings always retest as inconclusive.
+
 ## API shapes
 
 Browser → product (all JSON, Contract V1 envelopes
@@ -158,6 +167,14 @@ Browser → product (all JSON, Contract V1 envelopes
 
 Deploy events are intentionally not exposed. They come from authenticated CI.
 
+Reports require an existing, readable run. A missing run returns HTTP 404.
+Secondary sections may be unavailable. Only a Controller identifying itself
+as `standalone_fixture` in standalone mode supplies the read-only extension
+`GET /v1/fixture/runs/{id}/retest`. The report includes this result in
+`retest_results.data.items` and the Markdown retest section. The finding ID,
+target, previous and tested revisions, synthetic source and evidence references
+stay separate from new findings. A pending or halted retest has no verdict.
+
 ## Supported vs unsupported
 
 Supported:
@@ -169,7 +186,7 @@ Supported:
 
 Unsupported through Contract V1, shown as such in the UI and reports:
 - inferred OpenAPI export;
-- RetestResult records (outcome is read from run events);
+- finding-level RetestResult records outside the scripted fixture extension;
 - evidence bodies;
 - halt in-flight count;
 - a list-runs endpoint (run IDs are kept per session or entered).

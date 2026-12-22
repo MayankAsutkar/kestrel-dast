@@ -184,13 +184,17 @@ export function approvalState(approval, nowMs = Date.now()) {
 }
 
 const HREF_ROUTE = /^#\/[A-Za-z0-9/_\-.:?=&%]*$/;
-const HREF_API = /^\/api\/v1\/[A-Za-z0-9/_\-.:]+$/;
-const HREF_AUTH_START = /^\/auth\/google$/;
+const HREF_API = /^\/api\/v1\/(?:runs\/([^/]+)\/report\.(?:json|md)|findings\/([^/]+)\/ticket\.md)$/;
+const FIXED_PATHS = new Set(['/auth/google', '/demo.html', '/landing.html']);
 
-/** Only in-app routes, API downloads and the fixed same-origin OAuth start are linkable. */
+/** Only in-app routes, named same-origin pages and report or ticket downloads are linkable. */
 export function safeHref(value) {
   const s = String(value);
-  return HREF_ROUTE.test(s) || HREF_API.test(s) || HREF_AUTH_START.test(s) ? s : '#/';
+  if (HREF_ROUTE.test(s) || FIXED_PATHS.has(s)) return s;
+  const download = HREF_API.exec(s);
+  if (!download) return '#/';
+  const id = (download[1] || download[2]).replace(/%3A/gi, ':');
+  return isSafeId(id) && id !== '.' && id !== '..' ? s : '#/';
 }
 
 const ID_RE = /^[A-Za-z0-9._:-]{1,256}$/;

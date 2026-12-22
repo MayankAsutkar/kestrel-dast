@@ -39,8 +39,8 @@ UNSUPPORTED = {
         "/v1/snapshots/{ref}/openapi is not reachable through the operator API."
     ),
     "retest_results": (
-        "Controller Contract V1 exposes retest runs (run status and events), "
-        "not RetestResult records; outcome must be read from run events."
+        "Contract V1 has no finding-level retest result. Completion alone cannot establish a fix. "
+        "The standalone fixture adds scripted outcomes to its reports."
     ),
     "evidence_content": (
         "Controller Contract V1 returns evidence references only; sanitized "
@@ -145,6 +145,7 @@ def build_report(
     inventory: dict,
     usage: dict,
     audit: dict,
+    retest_results: dict | None = None,
     generated_at: str | None = None,
 ) -> dict:
     """Assemble a report from already-validated section results."""
@@ -199,7 +200,7 @@ def build_report(
         "usage": usage,
         "audit": audit,
         "inferred_openapi": unsupported("inferred_openapi"),
-        "retest_results": unsupported("retest_results"),
+        "retest_results": retest_results if retest_results is not None else unsupported("retest_results"),
         "evidence_content": unsupported("evidence_content"),
         "limitations": limitations,
     }
@@ -303,11 +304,33 @@ def report_markdown(report: dict) -> str:
         ]
     out.append("")
 
+    retests = report["retest_results"]
+    if retests["status"] == "unavailable":
+        out += ["## Retest outcome", _section_status_line(retests), ""]
+    elif retests["status"] == "available":
+        for item in retests["data"]["items"]:
+            outcome = item["outcome"].replace("_", " ")
+            out += [
+                "## Synthetic retest outcome",
+                "",
+                f"- Original finding: {md(item['finding_id'])} ({md(item['invariant_ref'])})",
+                f"- Target: {md(item['target_ref'])}",
+                f"- Revision: {md(item['previous_revision'])} → {md(item['revision'])}",
+                f"- Outcome: **{md(outcome)}**",
+                f"- Synthetic evidence refs: {_ref_list(item['evidence_refs'])}",
+                "",
+                "This scripted result applies only to this fixture revision. "
+                "An inconclusive or unavailable result provides no proof of a fix.",
+                "",
+            ]
+
     out.append("## Findings")
     findings = report["findings"]
     line = _section_status_line(findings)
     if line:
         out.append(line)
+    elif retests.get("data", {}).get("items") and not any(findings["data"]["counts"].values()):
+        out.append("No new findings were recorded. The original finding's retest outcome appears above.")
     else:
         f = findings["data"]
         out.append(md(f["note"]))
@@ -407,7 +430,8 @@ def report_markdown(report: dict) -> str:
 
     out.append("## Not available through Contract V1")
     for key in ("inferred_openapi", "retest_results", "evidence_content"):
-        out.append(f"- {md(key)}: {md(report[key]['reason'])}")
+        if report[key]["status"] == "unsupported":
+            out.append(f"- {md(key)}: {md(report[key]['reason'])}")
     out.append("")
     out.append("## Limitations")
     for item in report["limitations"]:

@@ -114,11 +114,17 @@ test('approvals are actionable only while pending and unexpired', () => {
   assert.equal(approvalState({ status: 'pending', expires_at: 'nope' }, now).actionable, false);
 });
 
-test('safeHref only allows in-app routes and product API downloads', () => {
+test('safeHref allows exact public pages, in-app routes and downloads with encoded IDs', () => {
   assert.equal(safeHref('#/findings?run=fx-run-0001'), '#/findings?run=fx-run-0001');
-  assert.equal(safeHref('/api/v1/runs/r1/report.json'), '/api/v1/runs/r1/report.json');
-  assert.equal(safeHref('/auth/google'), '/auth/google');
-  for (const bad of ['javascript:alert(1)', 'https://evil.example', '//evil.example', '/api/v1/../x"', 'data:text/html,x', ' #/x']) {
+  for (const path of [
+    '/auth/google', '/landing.html', '/demo.html', '/api/v1/runs/r1/report.json',
+    '/api/v1/runs/lab%3A1/report.md', '/api/v1/findings/f%3A1/ticket.md',
+  ]) assert.equal(safeHref(path), path);
+  for (const bad of [
+    'javascript:alert(1)', 'https://evil.example', '//evil.example', '/api/v1/../x"', 'data:text/html,x', ' #/x',
+    '/demo.html?next=elsewhere', '//landing.html', '/other.html', '/api/v1/runs/../report.md',
+    '/api/v1/runs/x%2Fy/report.json', '/api/v1/runs/%253A/report.md', '/api/v1/runs/x/ticket.md',
+  ]) {
     assert.equal(safeHref(bad), '#/', bad);
   }
   assert.ok(isSafeId('fx-run-0001'));

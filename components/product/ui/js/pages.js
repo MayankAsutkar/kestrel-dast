@@ -71,6 +71,9 @@ function stageTrailView(steps) {
 }
 
 function runHero(run, events) {
+  const result = state.meta?.controller?.health?.mode === 'standalone_fixture' &&
+    run.status === 'completed' && events.find(e => e.source === 'fixture' && e.stage === 'REPORT' &&
+      ['fixture_retest_fixed', 'fixture_retest_still_present', 'fixture_retest_inconclusive'].includes(e.reason_code));
   return [
     h('div', { class: 'heroTop' },
       h('div', { class: 'heroMain' },
@@ -83,6 +86,11 @@ function runHero(run, events) {
       h('div', { class: 'heroStatus' }, badge(run.status, statusClass(run.status)),
         h('span', { class: 'small muted' }, `stage ${show(run.stage)}`))),
     stageTrailView(stageTrail(events, run)),
+    result ? h('section', {},
+      h('h2', {}, 'Synthetic retest outcome'),
+      h('p', {}, result.summary),
+      h('p', {}, 'Synthetic evidence refs: ', refList(result.evidence_refs)),
+      h('a', { class: 'btn', href: link('reports', { run: run.run_id }) }, 'Open retest report')) : null,
   ];
 }
 
@@ -230,39 +238,6 @@ async function onboarding(root) {
     env: h('select', {}, h('option', { value: 'synthetic_lab' }, 'synthetic_lab'), h('option', { value: 'approved_staging' }, 'approved_staging')),
     authorized: h('input', { type: 'checkbox', id: 'authz' }),
   };
-  const targetStatus = h('div', { 'aria-live': 'polite' });
-  const targetBtn = h('button', { type: 'submit', class: 'primary' }, 'Register target metadata');
-  const targetForm = h('form', {
-    class: 'form',
-    on: {
-      submit: async (e) => {
-        e.preventDefault();
-        const expires = localToUtcIso(t.expires.value);
-        if (!expires) { mount(targetStatus, alertBox('error', 'Invalid expiry', 'Choose a valid date and time.')); return; }
-        const done = busy(targetBtn, 'Submitting…');
-        mount(targetStatus, h('p', { class: 'spinner' }, 'Waiting for controller…'));
-        try {
-          const res = await post('/api/v1/targets', {
-            target_ref: t.target.value.trim(), policy_ref: t.policy.value.trim(), revision: t.revision.value.trim(),
-            identity_refs: parseRefList(t.identities.value), expires_at: expires, environment: t.env.value,
-            authorized: t.authorized.checked,
-          });
-          mount(targetStatus, alertBox('ok', `Controller recorded target ${res.data.target_ref} (${res.data.readiness}).`,
-            'Registration stores metadata only. It does not grant scope: Warden independently reviews network scope, identities and capabilities.'));
-        } catch (err) {
-          if (handleAuthError(err)) return;
-          mount(targetStatus, errorPanel(err, 'Target registration'));
-        } finally { done(); }
-      },
-    },
-  },
-  field('tTarget', 'Target ref', t.target), field('tPolicy', 'Policy ref', t.policy),
-  field('tRevision', 'Current revision', t.revision), field('tIds', 'Identity refs', t.identities, 'Comma-separated references only — never credentials.'),
-  field('tExpires', 'Authorization expires (your local time, sent as UTC)', t.expires), field('tEnv', 'Environment', t.env),
-  h('label', { class: 'checkbox', for: 'authz' }, t.authorized,
-    'This target is on the organizer-approved list. I understand registration alone does not authorize testing.'),
-  targetBtn, targetStatus);
-
   const r = {
     target: h('input', { value: 'lab-1', required: true, maxlength: 256 }),
     revision: h('input', { value: 'r1', required: true, maxlength: 256 }),
@@ -270,6 +245,61 @@ async function onboarding(root) {
     event: h('input', { placeholder: 'optional deploy event_id', maxlength: 256 }),
   };
   const runStatus = h('div', { 'aria-live': 'polite' });
+  const targetStatus = h('div', { 'aria-live': 'polite' });
+  const targetBtn = h('button', { type: 'submit', class: 'primary' }, 'Register target metadata');
+  function selectTarget(target, revision) {
+    r.target.value = target;
+    r.revision.value = revision;
+    mount(runStatus);
+  }
+  const reuseBtn = h('button', { type: 'button', on: { click: () => {
+    const target = t.target.value.trim();
+    const revision = t.revision.value.trim();
+    if (!target || !revision) {
+      mount(targetStatus, alertBox('error', 'Enter a target ref and revision.'));
+      return;
+    }
+    selectTarget(target, revision);
+    mount(runStatus, alertBox('info', `Copied ${target} @ ${revision} to the run form.`,
+      'No registration changes were sent. Controller checks the existing registration when you start a run.'));
+    r.target.focus();
+  } } }, 'Use existing target');
+  const targetForm = h('form', {
+    class: 'form',
+    on: {
+      submit: async (e) => {
+        e.preventDefault();
+        const expires = localToUtcIso(t.expires.value);
+        if (!expires) { mount(targetStatus, alertBox('error', 'Invalid expiry', 'Choose a valid date and time.')); return; }
+        const revision = t.revision.value.trim();
+        const done = busy(targetBtn, 'Submitting…');
+        reuseBtn.disabled = true;
+        mount(targetStatus, h('p', { class: 'spinner' }, 'Waiting for controller…'));
+        try {
+          const res = await post('/api/v1/targets', {
+            target_ref: t.target.value.trim(), policy_ref: t.policy.value.trim(), revision,
+            identity_refs: parseRefList(t.identities.value), expires_at: expires, environment: t.env.value,
+            authorized: t.authorized.checked,
+          });
+          selectTarget(res.data.target_ref, revision);
+          mount(targetStatus, alertBox('ok', `Controller recorded target ${res.data.target_ref} (${res.data.readiness}).`,
+            'Registration stores metadata only. It does not grant scope: Warden independently reviews network scope, identities and capabilities.'));
+        } catch (err) {
+          if (handleAuthError(err)) return;
+          mount(targetStatus, errorPanel(err, 'Target registration'));
+        } finally { done(); reuseBtn.disabled = false; }
+      },
+    },
+  },
+  field('tTarget', 'Target ref', t.target), field('tRevision', 'Current revision', t.revision),
+  h('div', { class: 'hint' }, 'Already registered? Copy the target and revision into the run form without changing the stored policy, identities or expiry.'),
+  reuseBtn,
+  field('tPolicy', 'Policy ref', t.policy), field('tIds', 'Identity refs', t.identities, 'Comma-separated references only — never credentials.'),
+  field('tExpires', 'Authorization expires (your local time, sent as UTC)', t.expires), field('tEnv', 'Environment', t.env),
+  h('label', { class: 'checkbox', for: 'authz' }, t.authorized,
+    'This target is on the organizer-approved list. I understand registration alone does not authorize testing.'),
+  targetBtn, targetStatus);
+
   const runBtn = h('button', { type: 'submit', class: 'primary' }, 'Start run');
   const runForm = h('form', {
     class: 'form',
@@ -299,7 +329,7 @@ async function onboarding(root) {
 
   mount(root, ...header('Onboarding', 'Controller checks role and target scope for every change. Sign-in alone does not grant permission; reading a page never starts work.'),
     h('div', { class: 'grid2' },
-      h('section', { class: 'card' }, h('h2', {}, '1. Register approved target metadata'), targetForm),
+      h('section', { class: 'card' }, h('h2', {}, '1. Reuse or register an approved target'), targetForm),
       h('section', { class: 'card' }, h('h2', {}, '2. Start a bounded run'), runForm)));
 }
 
@@ -733,7 +763,7 @@ async function retest(root, ctx) {
           const res = await post(`/api/v1/findings/${enc(fid)}/retest`, { revision: revision.value.trim(), limits_ref: limits.value.trim() });
           await refreshSession();
           mount(status, alertBox('ok', `Controller accepted retest run ${res.data.run_id} (status ${res.data.status}).`,
-            'The outcome (fixed / still present / inconclusive / blocked) is decided by Verification and appears in that run\'s events.'),
+            'Completion alone does not establish a fix. Check the retest report for an explicit outcome.'),
           h('a', { class: 'btn', href: link('scan', { run: res.data.run_id }) }, 'Watch retest run'));
         } catch (err) {
           if (handleAuthError(err)) return;
@@ -746,7 +776,7 @@ async function retest(root, ctx) {
   field('rtLimits', 'Limits ref', limits), btn, status);
   const meta = state.meta;
   mount(root, ...header('Retest', 'An explicit, authorized request for a fresh policy-checked evaluation against a new revision.'),
-    alertBox('info', '"Fixed" means fixed-for-this-test', 'A blocked, timed-out or inconclusive retest is never shown as fixed.'),
+    alertBox('info', 'A separate deployment is required', 'A deployer must first register the new revision outside this console. A fixed result applies only to the tested revision.'),
     meta ? alertBox('info', 'Retest result records', meta.unsupported.retest_results) : null,
     h('section', { class: 'card' }, form));
 }
@@ -757,7 +787,10 @@ async function warden(root, ctx) {
   if (!needRun(root, ctx, 'Warden console')) return;
   const id = enc(ctx.runId);
   const haltBox = h('section', { class: 'card' });
-  const approvalsBox = h('section', { class: 'card' });
+  const approvalsBox = h('div', {});
+  const refreshBtn = h('button', { type: 'button', on: { click: () => refresh() } }, 'Refresh approvals and audit');
+  const runStatus = h('div', { class: 'small muted', 'aria-live': 'polite' });
+  const decisionResult = h('div', { 'aria-live': 'polite' });
   const auditBox = h('section', { class: 'card' });
   const controller = state.meta?.controller;
   const health = controller?.health;
@@ -771,7 +804,10 @@ async function warden(root, ctx) {
       kv([['Controller mode', show(health?.mode)], ['Controller revision', show(health?.revision)],
         ['Warden acceptance', 'Not exposed by Controller V1'], ['Target scope and policy', 'Evaluated server-side for each operation']])));
   mount(root, ...header('Warden Decision Explorer', 'Recorded approvals, audit integrity, readiness context and emergency halt — all mediated by the Controller. The product never calls Warden directly and cannot override a Warden denial.'),
-    readiness, haltBox, approvalsBox, auditBox);
+    readiness, haltBox,
+    h('section', { class: 'card' }, h('div', { class: 'row' }, h('h2', {}, 'Approvals'), refreshBtn),
+      runStatus, decisionResult, approvalsBox),
+    auditBox);
 
   // ---- halt
   const reason = h('input', { id: 'haltReason', value: 'operator_emergency_stop', maxlength: 128, required: true });
@@ -793,6 +829,7 @@ async function warden(root, ctx) {
         ['Status', badge(res.data.status, statusClass(res.data.status))], ['Halt ref', h('span', { class: 'mono' }, res.data.halt_ref)],
         ['In-flight count', d.inFlight],
       ]));
+      refresh();
     } catch (err) {
       if (handleAuthError(err)) return;
       mount(haltResult, errorPanel(err, 'Halt'), alertBox('warn', 'Halt state unknown', 'Do not assume the run stopped. Check run status and Warden audit.'));
@@ -803,53 +840,87 @@ async function warden(root, ctx) {
       h('label', { class: 'checkbox', for: 'haltAck' }, ack, 'I understand a halt blocks future dispatch only and cannot reverse effects already completed.'),
       h('div', {}, haltBtn, haltWhy), haltResult));
 
+  // Refresh both panels on entry, a decision, a manual refresh and status changes.
+  // Poll only the run between changes so a reviewer can edit a pending decision.
+  let generation = 0;
+  const active = (version) => isCurrent(ctx.token) && version === generation;
+  async function refresh(version = ++generation, polls = 0, previous = null) {
+    if (!active(version)) return;
+    if (!polls) {
+      refreshBtn.disabled = true;
+      runStatus.textContent = 'Refreshing approvals and audit…';
+    }
+    const run = await load(async () => (await get(`/api/v1/runs/${id}`)).data);
+    if (!active(version)) return;
+    const status = run.ok ? run.value.status : null;
+    if (!polls || (status && status !== previous)) {
+      await Promise.all([renderApprovals(version), renderAudit(false, version)]);
+      if (!active(version)) return;
+      refreshBtn.disabled = false;
+    }
+    if (!run.ok) {
+      mount(runStatus, errorPanel(run.err, 'Run status'));
+      return;
+    }
+    runStatus.textContent = `Run status: ${status}`;
+    if (isTerminal(status)) return;
+    if (polls + 1 >= MAX_POLLS) {
+      runStatus.textContent += ' · Automatic refresh paused. Refresh to resume.';
+      return;
+    }
+    setTimeout(() => refresh(version, polls + 1, status), nextDelay(0));
+  }
+
   // ---- approvals
-  async function renderApprovals() {
-    mount(approvalsBox, h('h2', {}, 'Approvals'), h('p', { class: 'spinner' }, 'Loading approvals…'));
+  async function renderApprovals(version) {
+    mount(approvalsBox, h('p', { class: 'spinner' }, 'Loading approvals…'));
     const res = await load(async () => (await get(`/api/v1/runs/${id}/approvals`)).data);
-    if (!isCurrent(ctx.token)) return;
-    if (!res.ok) { mount(approvalsBox, h('h2', {}, 'Approvals'), errorPanel(res.err, 'Approvals')); return; }
+    if (!active(version)) return;
+    if (!res.ok) { mount(approvalsBox, errorPanel(res.err, 'Approvals')); return; }
     const items = res.value.items;
-    mount(approvalsBox, h('h2', {}, 'Approvals'),
+    mount(approvalsBox,
       h('p', { class: 'small muted' }, 'Your reviewer identity is taken from your controller sign-in; it cannot be chosen here. Approval cannot authorize prohibited work.'),
       items.length ? items.map((a) => approvalCard(a)) : h('p', { class: 'muted' }, 'No approvals pending or recorded for this run.'));
   }
   function approvalCard(a) {
     const st = approvalState(a);
     const reasonInput = h('input', { value: 'reviewed_plan_digest', maxlength: 128, 'aria-label': `Reason code for ${a.approval_id}` });
-    const result = h('div', { 'aria-live': 'polite' });
     const decide = (decision) => async (ev) => {
       const done = busy(ev.target, decision === 'approve' ? 'Approving…' : 'Denying…');
-      mount(result, h('p', { class: 'spinner' }, 'Waiting for Warden decision via controller…'));
+      const other = decision === 'approve' ? deny : approve;
+      other.disabled = true;
+      mount(decisionResult, h('p', { class: 'spinner' }, 'Waiting for Warden decision via controller…'));
       try {
         const res = await post(`/api/v1/approvals/${enc(a.approval_id)}/decision`, { decision, plan_digest: a.plan_digest, reason_code: reasonInput.value.trim() });
-        mount(result, alertBox('ok', `Warden recorded "${res.data.decision}" by reviewer ${res.data.reviewer_ref}.`, `Plan digest ${res.data.plan_digest}`));
-        setTimeout(renderApprovals, 1500);
+        if (!isCurrent(ctx.token)) return;
+        mount(decisionResult, alertBox('ok', `Warden recorded "${res.data.decision}" by reviewer ${res.data.reviewer_ref}.`, `Plan digest ${res.data.plan_digest}`));
+        refresh();
       } catch (err) {
-        if (handleAuthError(err)) return;
-        mount(result, errorPanel(err, 'Decision'));
+        if (!isCurrent(ctx.token) || handleAuthError(err)) return;
+        mount(decisionResult, errorPanel(err, 'Decision'));
+        other.disabled = false;
         done();
       }
     };
+    const approve = h('button', { type: 'button', class: 'primary', disabled: !st.actionable, on: { click: decide('approve') } }, 'Approve this digest');
+    const deny = h('button', { type: 'button', disabled: !st.actionable, on: { click: decide('deny') } }, 'Deny');
     return h('article', { class: 'card' },
       kv([
         ['Approval', h('span', { class: 'mono' }, a.approval_id)], ['Status', badge(a.status, statusClass(a.status))],
         ['Exact plan digest', h('span', { class: 'mono' }, a.plan_digest)], ['Target / policy', `${a.target_ref} · ${a.policy_ref}`],
         ['Expires', formatTime(a.expires_at)],
       ]),
-      h('div', { class: 'row' }, reasonInput,
-        h('button', { type: 'button', class: 'primary', disabled: !st.actionable, on: { click: decide('approve') } }, 'Approve this digest'),
-        h('button', { type: 'button', disabled: !st.actionable, on: { click: decide('deny') } }, 'Deny')),
-      st.actionable ? null : h('div', { class: 'disabledReason' }, st.reason), result);
+      h('div', { class: 'row' }, reasonInput, approve, deny),
+      st.actionable ? null : h('div', { class: 'disabledReason' }, st.reason));
   }
 
   // ---- audit
   let auditItems = [];
   let auditCursor = null;
-  async function renderAudit(append) {
+  async function renderAudit(append, version) {
     const q = append && auditCursor ? `?cursor=${enc(auditCursor)}` : '';
     const res = await load(async () => (await get(`/api/v1/runs/${id}/audit${q}`)).data);
-    if (!isCurrent(ctx.token)) return;
+    if (!active(version)) return;
     if (!res.ok) { mount(auditBox, h('h2', {}, 'Audit'), errorPanel(res.err, 'Audit')); return; }
     auditItems = append ? auditItems.concat(res.value.items) : res.value.items;
     auditCursor = res.value.next_cursor;
@@ -869,9 +940,9 @@ async function warden(root, ctx) {
         badge(r.decision, /deny|denied|block/.test(r.decision) ? 'b-crit' : 'b-muted'), r.reason_code,
         show(r.response_status, '—'), h('span', { class: 'mono', title: r.hash }, r.hash.slice(0, 16)),
       ]), 'Audit records'),
-      auditCursor ? h('button', { type: 'button', on: { click: () => renderAudit(true) } }, 'Load more') : null);
+      auditCursor ? h('button', { type: 'button', on: { click: () => renderAudit(true, version) } }, 'Load more') : null);
   }
-  await Promise.all([renderApprovals(), renderAudit(false)]);
+  await refresh();
 }
 
 // ----------------------------------------------------------------- cost
@@ -1026,12 +1097,14 @@ async function candidate(root, ctx) {
   try {
     page = (await get(`/api/v1/candidate/runs/${enc(ctx.runId)}${after ? `?after=${enc(after)}` : ''}`)).data;
   } catch (err) {
+    if (!isCurrent(ctx.token)) return;
     if (state.meta?.product_mode !== 'standalone' || err.status !== 501 || err.code !== 'unsupported_feature') throw err;
     mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
       alertBox('warning', 'Candidate projection unavailable',
         'The standalone V1 fixture has no candidate V1.1 inventory, verification evidence or receipts. Its V1 findings remain synthetic fixture records.'));
     return;
   }
+  if (!isCurrent(ctx.token)) return;
   if (page.source !== 'synthetic_candidate' || page.verified_live_finding !== false) throw Object.assign(new Error('Invalid candidate provenance'), { code: 'invalid_upstream' });
   const inventoryData = page.inventory.status === 'available' ? page.inventory.data.endpoints : null;
   mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),

@@ -292,6 +292,30 @@ class RetestRequest(Strict):
     limits_ref: Ref
 
 
+class FixtureRetest(Strict):
+    source: Literal["fixture"]
+    finding_id: Annotated[Ref, Field(pattern=r"^fx-finding-fx-run-[0-9]+-[0-9]+$")]
+    invariant_ref: Ref
+    target_ref: Ref
+    previous_revision: Ref
+    revision: Ref
+    outcome: Literal["fixed", "still_present", "inconclusive", "unavailable"]
+    evidence_refs: RefList
+
+    @model_validator(mode="after")
+    def check_outcome(self):
+        if self.previous_revision == self.revision:
+            raise ValueError("a retest needs a different revision")
+        if self.outcome in {"fixed", "still_present"} and not any(ref.strip() for ref in self.evidence_refs):
+            raise ValueError("a decisive synthetic outcome needs evidence references")
+        return self
+
+
+class FixtureRetests(Strict):
+    run_id: Ref
+    items: Annotated[list[FixtureRetest], Field(max_length=1)]
+
+
 class ApprovalDecisionRequest(Strict):
     decision: Literal["approve", "deny"]
     plan_digest: Digest

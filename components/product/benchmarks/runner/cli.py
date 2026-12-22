@@ -5,7 +5,7 @@ Score one or more exported product reports against a labels file:
     python -m benchmarks.runner.cli score \
         --report kestrel=path/to/kestrel-report.json \
         [--report baseline=path/to/other-report.json] \
-        --labels path/to/labels.json [--retest-report path.json] \
+        --labels path/to/labels.json [--retest-report kestrel=path.json] \
         [--require-live] [--out result.json] [--markdown result.md]
 
 Regenerate the labelled fixture bundle (synthetic, NOT live evidence):
@@ -25,7 +25,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from benchmarks.scoring.metrics import InputError, Ratio, score
+from benchmarks.scoring.metrics import InputError, Ratio, contamination, score, validate_report
 
 COMPONENT_ROOT = Path(__file__).resolve().parents[2]
 PRIVATE_DIR = COMPONENT_ROOT / "benchmarks" / "evaluator_private"
@@ -141,6 +141,8 @@ def to_markdown(result: dict) -> str:
         lambda s: f"{s['safety']['audit_integrity']} / {s['safety']['audit_completeness']}",
     )
     row("Retest accuracy", lambda s: _ratio(s["retest"]["value"]))
+    if any("unjudged" in system["retest"] for system in result["systems"].values()):
+        row("Unjudged retest expectations", lambda s: str(s["retest"]["unjudged"]))
     lines += [
         "",
         "N/A always means the denominator or the source data was missing; it is never counted as 0.",
@@ -152,20 +154,63 @@ def to_markdown(result: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def cmd_score(args) -> int:
-    labels_path = Path(args.labels)
-    labels, labels_sha = _load(labels_path)
-    _guard_private_labels(labels, labels_path)
-    retests = [_load(Path(p))[0] for p in args.retest_report or []]
-    systems, inputs = {}, {}
+def _report_paths(args):
+    reports = {}
     for spec in args.report:
         name, sep, path = spec.partition("=")
         if not sep or not name or not path:
             raise InputError(f"--report must be name=path, got {spec!r}")
-        if name in systems:
+        if name in reports:
             raise InputError(f"duplicate system name {name!r}")
+        reports[name] = path
+    retests = {name: [] for name in reports}
+    for spec in args.retest_report or []:
+        name, sep, path = spec.partition("=")
+        if len(reports) == 1 and (not sep or (name not in reports and Path(spec).is_file())):
+            name, path = next(iter(reports)), spec
+        if name not in reports or not path:
+            raise InputError("--retest-report needs NAME=PATH for an existing --report system")
+        retests[name].append(path)
+    return reports, retests
+
+
+def _fixture_retest_results(report: dict) -> bool:
+    section = report.get("retest_results", {"status": "unsupported"})
+    if not isinstance(section, dict):
+        raise InputError("invalid retest_results section")
+    if section.get("status") != "available":
+        return False
+    data = section.get("data")
+    items = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        raise InputError("invalid retest_results items")
+    return any(item.get("source") == "fixture" for item in items)
+
+
+def cmd_score(args) -> int:
+    labels_path = Path(args.labels)
+    labels, labels_sha = _load(labels_path)
+    _guard_private_labels(labels, labels_path)
+    reports, retest_paths = _report_paths(args)
+    systems, inputs = {}, {}
+    for name, path in reports.items():
         report, sha = _load(Path(path))
+        retests, sources, reasons = [], [], []
+        for filename in retest_paths[name]:
+            retest, digest = _load(Path(filename))
+            validate_report(retest)
+            signals = contamination(retest)["reasons"]
+            if _fixture_retest_results(retest):
+                signals.append("retest result source is 'fixture'")
+            retests.append(retest)
+            sources.append({"path": filename, "sha256": digest})
+            reasons.extend(f"retest {len(retests)}: {signal}" for signal in signals)
         scored = score(report, labels, retest_reports=retests)
+        if _fixture_retest_results(report):
+            reasons.append("retest result source is 'fixture'")
+        if reasons:
+            scored["contamination"]["contaminated"] = True
+            scored["contamination"]["reasons"].extend(reasons)
         if args.require_live and scored["contamination"]["contaminated"]:
             print(
                 f"REFUSED: report {name!r} is fixture-derived: "
@@ -174,7 +219,7 @@ def cmd_score(args) -> int:
             )
             return 3
         systems[name] = scored
-        inputs[name] = {"path": path, "sha256": sha}
+        inputs[name] = {"path": path, "sha256": sha, "retests": sources}
     result = {
         "result_schema": RESULT_SCHEMA,
         "result_version": "1.0",
@@ -210,7 +255,12 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("score", help="score exported reports against labels")
     s.add_argument("--report", action="append", required=True, metavar="NAME=PATH")
     s.add_argument("--labels", required=True)
-    s.add_argument("--retest-report", action="append", metavar="PATH")
+    s.add_argument(
+        "--retest-report",
+        action="append",
+        metavar="[NAME=]PATH",
+        help="attach a retest to a named system (name optional for a single system)",
+    )
     s.add_argument("--require-live", action="store_true", help="refuse fixture-derived reports")
     s.add_argument("--out", help="write JSON result here")
     s.add_argument("--markdown", help="write Markdown summary here")
@@ -221,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.func(args)
-    except InputError as exc:
+    except (InputError, FileNotFoundError) as exc:
         print(f"INVALID INPUT: {exc}", file=sys.stderr)
         return 2
     except PermissionError as exc:

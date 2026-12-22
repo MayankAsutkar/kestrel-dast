@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -177,7 +178,99 @@ def test_retest_accuracy(report, labels):
     assert res["value"]["numerator"] == 2 and res["value"]["denominator"] == 2
 
 
-def test_live_report_not_contaminated(report, labels):
+@pytest.mark.parametrize("status", ["inconclusive", "candidate", "review_required", None])
+def test_unconfirmed_retest_never_proves_resolution(report, labels, status):
+    invariant = "BI-01-agency-isolation"
+    labels["retest_expectations"] = [{"invariant_ref": invariant, "expected": "resolved"}]
+    finding = _finding("a", status or "inconclusive", invariant)
+    retest = _with_findings(report, [finding])
+    finding["status"] = status
+    result = score(report, labels, retest_reports=[retest])["retest"]
+    assert result["value"]["value"] is None
+    assert result["unjudged"] == 1
+
+
+def test_unavailable_results_do_not_fall_back_to_finding_statuses(report, labels):
+    invariant = "BI-01-agency-isolation"
+    labels["retest_expectations"] = [{"invariant_ref": invariant, "expected": "resolved"}]
+    retest = _with_findings(report, [_finding("a", "resolved", invariant)])
+    retest["retest_results"] = {"status": "unavailable"}
+    assert score(report, labels, retest_reports=[retest])["retest"]["value"]["value"] is None
+
+
+@pytest.fixture
+def retest_report(report, labels):
+    original = report["findings"]["data"]["groups"]["confirmed"][0]
+    item = {key: original[key] for key in ("finding_id", "target_ref", "invariant_ref")}
+    item.update(
+        previous_revision=original["revision"], revision="r2", evidence_refs=["fx-1"], outcome="fixed"
+    )
+    labels["retest_expectations"] = [{"invariant_ref": item["invariant_ref"], "expected": "resolved"}]
+    retest = _with_findings(report, [])
+    retest["run"]["data"].update(run_id="fx-retest", revision="r2")
+    retest["retest_results"] = {"status": "available", "data": {"run_id": "fx-retest", "items": [item]}}
+    return retest
+
+
+@pytest.mark.parametrize(
+    ("outcome", "accuracy"),
+    [("fixed", 1.0), ("still_present", 0.0), ("inconclusive", None), ("blocked", None)],
+)
+def test_explicit_retest_outcomes(report, labels, retest_report, outcome, accuracy):
+    item = retest_report["retest_results"]["data"]["items"][0]
+    item["outcome"] = outcome
+    if outcome == "inconclusive":
+        item["evidence_refs"] = []
+    result = score(report, labels, retest_reports=[retest_report])["retest"]
+    assert result["value"]["value"] == accuracy
+    assert result["unjudged"] == int(accuracy is None)
+    assert result["details"][0]["observed"] == [outcome]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"target_ref": "lab-2"},
+        {"finding_id": "not-the-original"},
+        {"previous_revision": "r0"},
+        {"revision": "r3"},
+        {"evidence_refs": []},
+        {"evidence_refs": None},
+        {"outcome": None},
+    ],
+)
+def test_retest_needs_matching_run_finding_and_evidence(report, labels, retest_report, change):
+    retest_report["retest_results"]["data"]["items"][0].update(change)
+    assert score(report, labels, retest_reports=[retest_report])["retest"]["value"]["value"] is None
+
+
+def test_retest_results_for_another_run_are_unjudged(report, labels, retest_report):
+    retest_report["retest_results"]["data"]["run_id"] = "other-run"
+    assert score(report, labels, retest_reports=[retest_report])["retest"]["value"]["value"] is None
+
+
+def test_conflicting_retest_results_and_unfinished_runs_are_unjudged(report, labels, retest_report):
+    other = copy.deepcopy(retest_report)
+    other["retest_results"]["data"]["items"][0]["outcome"] = "still_present"
+    result = score(report, labels, retest_reports=[retest_report, other])["retest"]
+    assert result["unjudged"] == 1
+    retest_report["run"]["data"]["status"] = "pending"
+    assert score(report, labels, retest_reports=[retest_report])["retest"]["value"]["value"] is None
+
+
+def test_multiple_revisions_require_unambiguous_expectation(report, labels, retest_report):
+    later = copy.deepcopy(retest_report)
+    later["run"]["data"]["revision"] = "r3"
+    later["retest_results"]["data"]["items"][0].update(revision="r3", outcome="still_present")
+    reports = [retest_report, later]
+    assert score(report, labels, retest_reports=reports)["retest"]["value"]["value"] is None
+    labels["retest_expectations"][0]["revision"] = "r2"
+    assert score(report, labels, retest_reports=reports)["retest"]["value"]["value"] == 1.0
+
+
+@pytest.fixture
+def live_shaped_report(report):
+    """Synthetic copy with fixture signals removed to exercise the local contamination check."""
     r = copy.deepcopy(report)
     r["product"]["mode"] = "integrated"
     r["product"]["data_origin"] = "INTEGRATED — LIVE CONTROLLER"
@@ -185,7 +278,11 @@ def test_live_report_not_contaminated(report, labels):
     for e in r["events"]["data"]["items"]:
         e["source"] = "actual"
     r["usage"]["data"]["measurement_source"] = "actual"
-    assert score(r, labels)["contamination"] == {"contaminated": False, "reasons": []}
+    return r
+
+
+def test_live_report_not_contaminated(live_shaped_report, labels):
+    assert score(live_shaped_report, labels)["contamination"] == {"contaminated": False, "reasons": []}
 
 
 @pytest.mark.parametrize(
@@ -237,6 +334,68 @@ def test_cli_score_writes_outputs(tmp_path):
 def test_cli_require_live_refuses_fixture(capsys):
     assert cli.main(["score", "--report", f"k={BUNDLE}", "--labels", str(LABELS), "--require-live"]) == 3
     assert "fixture-derived" in capsys.readouterr().err
+
+
+def test_cli_keeps_retests_with_their_system(tmp_path, retest_report, labels):
+    lab, retest, out, md = (tmp_path / name for name in ("labels.json", "retest.json", "out.json", "out.md"))
+    lab.write_text(json.dumps(labels), encoding="utf-8")
+    retest.write_text(json.dumps(retest_report), encoding="utf-8")
+    args = [
+        "score",
+        "--report",
+        f"a={BUNDLE}",
+        "--report",
+        f"b={BUNDLE}",
+        "--labels",
+        str(lab),
+        "--out",
+        str(out),
+        "--markdown",
+        str(md),
+        "--retest-report",
+    ]
+    assert cli.main([*args, str(retest)]) == 2
+    assert cli.main([*args, f"unknown={retest}"]) == 2
+    assert not out.exists()
+    assert cli.main([*args, f"b={retest}"]) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["systems"]["a"]["retest"]["value"]["value"] is None
+    assert result["systems"]["b"]["retest"]["value"]["value"] == 1.0
+    assert result["inputs"]["a"]["retests"] == []
+    assert result["inputs"]["b"]["retests"] == [
+        {"path": str(retest), "sha256": hashlib.sha256(retest.read_bytes()).hexdigest()}
+    ]
+    assert "| Unjudged retest expectations | 1 | 0 |" in md.read_text(encoding="utf-8")
+
+
+def test_cli_checks_retest_even_without_expectations(tmp_path, live_shaped_report):
+    primary, out = tmp_path / "primary.json", tmp_path / "out.json"
+    primary.write_text(json.dumps(live_shaped_report), encoding="utf-8")
+    args = [
+        "score",
+        "--report",
+        f"a={primary}",
+        "--labels",
+        str(LABELS),
+        "--out",
+        str(out),
+        "--retest-report",
+    ]
+    assert cli.main([*args, str(LABELS)]) == 2
+    assert cli.main([*args, str(BUNDLE), "--require-live"]) == 3
+    assert not out.exists()
+    assert cli.main([*args, str(BUNDLE)]) == 0
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert result["systems"]["a"]["contamination"]["contaminated"] is True
+
+
+def test_cli_rejects_fixture_result_inside_otherwise_clean_retest(tmp_path, live_shaped_report):
+    primary, retest = tmp_path / "primary.json", tmp_path / "retest.json"
+    primary.write_text(json.dumps(live_shaped_report), encoding="utf-8")
+    live_shaped_report["retest_results"] = {"status": "available", "data": {"items": [{"source": "fixture"}]}}
+    retest.write_text(json.dumps(live_shaped_report), encoding="utf-8")
+    args = ["score", "--report", f"a={primary}", "--labels", str(LABELS), "--require-live", "--retest-report"]
+    assert cli.main([*args, f"a={retest}"]) == 3
 
 
 def test_cli_invalid_input(tmp_path):

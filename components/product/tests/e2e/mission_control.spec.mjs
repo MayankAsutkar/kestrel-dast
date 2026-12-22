@@ -2,7 +2,7 @@
 // fixture controller. These are fixture-mode tests (STANDALONE FIXTURE — NOT LIVE).
 import { expect, test } from '@playwright/test';
 
-import { E2E_TOKEN, FIXTURE_PORT } from '../../playwright.config.mjs';
+import { E2E_DEPLOYER, E2E_TOKEN, FIXTURE_PORT } from '../../playwright.config.mjs';
 
 const fixtureAuth = { headers: { Authorization: `Bearer ${E2E_TOKEN}` } };
 const FIXTURE = `http://127.0.0.1:${FIXTURE_PORT}`;
@@ -22,6 +22,84 @@ async function signIn(page) {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('#authBox')).toContainText('Scoped token session');
 }
+
+test('login and dashboard links open the public pages', async ({ page }) => {
+  for (const [selector, destination] of [
+    ['.loginBrand', '/landing.html'],
+    ['.loginLinks a:has-text("Return to Kestrel overview")', '/landing.html'],
+    ['.loginLinks a:has-text("Explore read-only synthetic demo")', '/demo.html'],
+  ]) {
+    await page.goto('/');
+    await page.locator(selector).click();
+    await expect(page).toHaveURL(destination);
+  }
+  await signIn(page);
+  await page.getByRole('link', { name: 'Explore synthetic demo' }).click();
+  await expect(page).toHaveURL('/demo.html');
+});
+
+for (const status of [200, 501]) {
+  test(`a late Candidate ${status} cannot replace the next page`, async ({ page }) => {
+    await signIn(page);
+    const path = '**/api/v1/candidate/runs/slow-run';
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await page.route(path, async (route) => {
+      await gate;
+      const json = { schema_version: '1.0', request_id: 'slow-response' };
+      if (status === 501) json.error = { code: 'unsupported_feature' };
+      else json.data = {
+        source: 'synthetic_candidate', verified_live_finding: false,
+        inventory: { status: 'unavailable' }, receipts: { items: [], next_cursor: null },
+      };
+      await route.fulfill({ status, json });
+    });
+    const started = page.waitForRequest(path);
+    await page.goto('/#/candidate?run=slow-run');
+    await started;
+    await page.locator('#nav').getByRole('link', { name: 'Targets & runs' }).click();
+    await expect(page.locator('#tTarget')).toBeVisible();
+    const received = page.waitForResponse(path);
+    release();
+    await (await received).finished();
+    // Allow the browser to process the body and paint any stale render.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('#tTarget')).toBeVisible();
+    await expect(page.locator('#content h1')).toHaveText('Onboarding');
+  });
+}
+
+test('reuse copies an existing target without overwriting a conflicting profile', async ({ page }) => {
+  await signIn(page);
+  await page.goto('/#/onboarding');
+  await page.fill('#tTarget', 'lab-reuse');
+  await page.fill('#tRevision', 'r7');
+  await page.check('#authz');
+  const register = page.getByRole('button', { name: 'Register target metadata' });
+  await register.click();
+  await expect(page.getByText('Controller recorded target lab-reuse')).toBeVisible();
+  await expect(page.locator('#rTarget')).toHaveValue('lab-reuse');
+  await expect(page.locator('#rRevision')).toHaveValue('r7');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByText('Controller accepted run')).toBeVisible();
+
+  await page.reload();
+  await page.fill('#tTarget', 'lab-reuse');
+  await page.fill('#tRevision', 'r7');
+  await page.fill('#tPolicy', 'changed-policy');
+  await page.check('#authz');
+  await register.click();
+  await expect(page.getByText('Target registration: unavailable')).toBeVisible();
+  await expect(page.locator('#rTarget')).toHaveValue('lab-1');
+  const posts = [];
+  page.on('request', req => { if (req.method() === 'POST') posts.push(new URL(req.url()).pathname); });
+  await page.getByRole('button', { name: 'Use existing target' }).click();
+  await expect(page.locator('#rTarget')).toHaveValue('lab-reuse');
+  await expect(page.locator('#rRevision')).toHaveValue('r7');
+  await page.getByRole('button', { name: 'Start run' }).click();
+  await expect(page.getByText('Controller accepted run')).toBeVisible();
+  expect(posts).toEqual(['/api/v1/runs']);
+});
 
 test('fixture banner, sign-in keeps no credential in the browser', async ({ page }) => {
   await page.goto('/');
@@ -48,7 +126,7 @@ test('reading pages never starts work', async ({ page, request }) => {
   expect(after.runs).toBe(before.runs);
 });
 
-test('onboarding → run → approval → findings → reports, untrusted text inert', async ({ page }) => {
+test('onboarding → approval → findings → reports → synthetic retest, untrusted text inert', async ({ page, request }) => {
   await signIn(page);
   await page.goto('/#/onboarding');
   await page.check('#authz');
@@ -64,9 +142,17 @@ test('onboarding → run → approval → findings → reports, untrusted text i
 
   await page.goto(`/#/warden?run=${runId}`);
   const approve = page.getByRole('button', { name: 'Approve this digest' });
+  await expect(page.locator('#content')).toContainText('Integrity: unknown');
+  await page.getByRole('button', { name: 'Refresh approvals and audit' }).click();
+  await expect(page.getByText('Run status: awaiting_approval')).toBeVisible();
   await expect(approve).toBeEnabled();
   await approve.click();
   await expect(page.getByText('Warden recorded "approve"')).toBeVisible();
+  await expect(page.getByText('Run status: completed')).toBeVisible({ timeout: 15_000 });
+  await expect(approve).toBeDisabled();
+  await expect(page.locator('#content')).toContainText('Integrity: valid');
+  await expect(page.locator('#content')).toContainText('Completeness: unknown');
+  await expect(page.getByRole('table', { name: 'Audit records' }).locator('tbody tr')).toHaveCount(4);
 
   await page.goto(`/#/scan?run=${runId}`);
   await expect(page.locator('#content')).toContainText('Run is completed', { timeout: 20_000 });
@@ -139,6 +225,34 @@ test('onboarding → run → approval → findings → reports, untrusted text i
   await expect(json).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), json.click()]);
   expect(download.suggestedFilename()).toBe(`kestrel-report-${runId}.json`);
+
+  // An independent fixture deployer advances the revision outside Product.
+  const deployed = await request.post(`${FIXTURE}/v1/events/deploy`, {
+    headers: { Authorization: `Bearer ${E2E_DEPLOYER}`, 'Idempotency-Key': 'e2e-deploy-r2' },
+    data: { schema_version: '1.0', data: {
+      source: 'deploy', event_id: 'e2e-r2', target_ref: 'lab-1', previous_revision: 'r1', revision: 'r2',
+    } },
+  });
+  expect(deployed.status()).toBe(200);
+  const finding = `fx-finding-${runId}-1`;
+  await page.goto(`/#/finding?run=${runId}&id=${finding}`);
+  await page.getByRole('link', { name: 'Request retest' }).click();
+  await expect(page.locator('#rtFinding')).toHaveValue(finding);
+  await page.fill('#rtRevision', 'r2');
+  await page.getByRole('button', { name: 'Request retest' }).click();
+  await page.getByRole('link', { name: 'Watch retest run' }).click();
+  const outcome = page.getByRole('heading', { name: 'Synthetic retest outcome' });
+  await expect(outcome).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('#content')).toContainText(`${finding}: fixed (r1 → r2)`);
+  const retestId = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('run');
+  await page.goto(`/#/overview?run=${retestId}`);
+  await expect(page.locator('#content h1')).toHaveText('Overview');
+  await expect(outcome).toBeVisible();
+  await page.getByRole('link', { name: 'Open retest report' }).click();
+  await page.getByRole('button', { name: 'Preview Markdown report' }).click();
+  const preview = page.getByLabel('Report preview');
+  await expect(preview).toContainText(`Original finding: ${finding}`);
+  await expect(preview).toContainText('Outcome: **fixed**');
   expect(dialogs).toEqual([]);
 });
 

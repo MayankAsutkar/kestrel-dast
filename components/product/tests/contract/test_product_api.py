@@ -5,7 +5,11 @@ from __future__ import annotations
 import json
 import re
 
-from tests.conftest import OPERATOR, TARGET, VIEWER, Harness
+import pytest
+from fastapi.testclient import TestClient
+
+from benchmarks.scoring.metrics import retest_accuracy
+from tests.conftest import DEPLOYER, OPERATOR, TARGET, VIEWER, Harness
 
 RUN_GETS = [
     "/api/v1/runs/{run}",
@@ -443,6 +447,18 @@ def test_untrusted_text_returned_as_data_not_markup(harness):
     assert "<img" in title  # preserved as data; the UI renders it via textContent
 
 
+@pytest.mark.parametrize("extension", ["md", "json"])
+@pytest.mark.parametrize(("scenario", "status"), [("valid", 404), ("denied", 403), ("malformed", 502)])
+def test_report_requires_an_existing_readable_run(harness, scenario, status, extension):
+    harness.login()
+    harness.state.scenario = scenario
+    response = harness.client.get(f"/api/v1/runs/missing/report.{extension}")
+    assert response.status_code == status
+    assert "content-disposition" not in response.headers
+    assert "error" in response.json()
+    assert harness.state.reads <= 1  # No secondary requests after a failed run read.
+
+
 def test_report_json_sections_and_redaction(harness):
     harness.login()
     run = harness.start_run()
@@ -572,6 +588,24 @@ def test_halt_during_execution_uncertain(make_harness):
     assert res.json()["data"]["status"] == "uncertain"
 
 
+def _deploy_fixture_revision(harness, token=DEPLOYER):
+    with TestClient(harness.fixture) as client:
+        return client.post(
+            "/v1/events/deploy",
+            headers={"Authorization": f"Bearer {token}", "Idempotency-Key": "deploy-0001"},
+            json={
+                "schema_version": "1.0",
+                "data": {
+                    "event_id": "fixture-r2",
+                    "source": "deploy",
+                    "target_ref": "lab-1",
+                    "previous_revision": "r1",
+                    "revision": "r2",
+                },
+            },
+        )
+
+
 def test_retest_requires_new_revision(harness):
     harness.login()
     run = harness.start_run()
@@ -584,10 +618,104 @@ def test_retest_requires_new_revision(harness):
     deploy = harness.client.post("/v1/events/deploy", json={})  # no product route
     assert deploy.status_code in {404, 405}
     assert harness.state.mutations == before
-    harness.fixture.state.fixture.targets["lab-1"]["revision"] = "r2"
+    assert _deploy_fixture_revision(harness, OPERATOR).status_code == 403
+    assert (
+        harness.post(
+            f"/api/v1/findings/{fid}/retest", {"revision": "r2", "limits_ref": "lab-limits"}
+        ).status_code
+        == 409
+    )
+    assert _deploy_fixture_revision(harness).status_code == 200
     ok = harness.post(f"/api/v1/findings/{fid}/retest", {"revision": "r2", "limits_ref": "lab-limits"})
     assert ok.status_code == 200
     assert ok.json()["data"]["run_id"] in harness.client.get("/api/session").json()["data"]["run_ids"]
+
+
+def _start_retest(h, index=1, *, wait=False):
+    h.login()
+    original = h.start_run()
+    assert h.approve(original).status_code == 200
+    primary = h.client.get(f"/api/v1/runs/{original}/report.json").json()
+    assert primary["retest_results"]["data"]["items"] == []
+    assert _deploy_fixture_revision(h).status_code == 200
+    if wait:
+        h.state.step_seconds = 3600
+    fid = f"fx-finding-{original}-{index}"
+    result = h.post(f"/api/v1/findings/{fid}/retest", {"revision": "r2", "limits_ref": "lab-limits"})
+    assert result.status_code == 200
+    return primary, fid, result.json()["data"]["run_id"]
+
+
+@pytest.mark.parametrize(
+    ("preset", "index", "outcome"),
+    [
+        ("fixed", 1, "fixed"),
+        ("still_present", 1, "still_present"),
+        ("inconclusive", 1, "inconclusive"),
+        ("fixed", 3, "inconclusive"),
+    ],
+)
+def test_synthetic_retest_outcome_survives_both_exports_and_scoring(make_harness, preset, index, outcome):
+    h = make_harness(retest_outcome=preset)
+    primary, fid, run = _start_retest(h, index)
+    report = h.client.get(f"/api/v1/runs/{run}/report.json").json()
+    assert report["run"]["data"]["status"] == "completed"
+    assert report["retest_results"]["status"] == "available"
+    assert report["retest_results"]["data"]["run_id"] == run
+    (result,) = report["retest_results"]["data"]["items"]
+    assert result["source"] == "fixture"
+    assert result["finding_id"] == fid
+    assert result["target_ref"] == "lab-1"
+    assert (result["previous_revision"], result["revision"]) == ("r1", "r2")
+    assert result["outcome"] == outcome
+    assert bool(result["evidence_refs"]) == (outcome != "inconclusive")
+    final = report["events"]["data"]["items"][-1]
+    assert final["reason_code"] == f"fixture_retest_{outcome}"
+    assert final["evidence_refs"] == result["evidence_refs"]
+    assert fid in final["summary"]
+    md = h.client.get(f"/api/v1/runs/{run}/report.md").text
+    assert "## Synthetic retest outcome" in md and fid in md and "r1 → r2" in md
+    assert "No new findings were recorded." in md
+    assert f"Outcome: **{outcome.replace('_', ' ')}**" in md
+    labels = {"retest_expectations": [{"invariant_ref": result["invariant_ref"], "expected": "resolved"}]}
+    metric = retest_accuracy([report], labels, primary=primary)
+    assert metric["value"]["value"] == {"fixed": 1.0, "still_present": 0.0, "inconclusive": None}[outcome]
+    assert h.client.get(f"/api/v1/findings/{fid}").json()["data"]["revision"] == "r1"
+
+
+def test_incomplete_and_halted_retests_have_no_verdict(harness):
+    _, fid, run = _start_retest(harness, wait=True)
+    for status in ("pending", "halted"):
+        if status == "halted":
+            assert harness.post(f"/api/v1/runs/{run}/halt", {"reason_code": "stop"}).status_code == 200
+        report = harness.client.get(f"/api/v1/runs/{run}/report.json").json()
+        assert report["run"]["data"]["status"] == status
+        (result,) = report["retest_results"]["data"]["items"]
+        assert result["finding_id"] == fid and result["outcome"] == "unavailable"
+        assert result["evidence_refs"] == []
+        assert "Outcome: **unavailable**" in harness.client.get(f"/api/v1/runs/{run}/report.md").text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"revision": "r3"},
+        {"target_ref": "other"},
+        {"evidence_refs": []},
+        {"source": "actual"},
+        {"finding_id": "fx-finding-fx-run-0001-3"},
+        {"previous_revision": "r0"},
+        {"invariant_ref": "wrong"},
+        {"evidence_refs": [" "]},
+    ],
+)
+def test_invalid_fixture_retest_result_is_never_published(harness, change):
+    _, _, run = _start_retest(harness)
+    harness.state.runs[run].retest.update(change)
+    report = harness.client.get(f"/api/v1/runs/{run}/report.json").json()
+    section = report["retest_results"]
+    assert section["status"] == "unavailable" and "data" not in section
+    assert "Outcome: **fixed**" not in harness.client.get(f"/api/v1/runs/{run}/report.md").text
 
 
 # ----------------------------------------------------- T-T09 mode switch
