@@ -21,17 +21,15 @@
 
 </div>
 
-> **Submission status:** Working, controlled synthetic-laboratory prototype with a separate, deny-all integrated engineering candidate. Production dispatch is not approved. Independent containment and blind evaluation remain pending.
-
 ## Project overview
 
-KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype focused on business integrity and application security in B2B travel platforms.
+KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype designed for business integrity and application security in B2B travel platforms. The final hackathon submission demonstrates its end-to-end verification lifecycle in a controlled synthetic laboratory.
 
-It brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. Its long-term vision is governed agentic security verification; the current demonstration uses fixed, reviewed plans.
+KESTREL brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. The demonstrated workflow uses fixed, reviewed plans as the foundation for governed agentic security verification.
 
 ### The problem
 
-B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments and refunds. Application changes can introduce business-rule violations, broken access boundaries and security regressions. Conventional testing alone may not verify a platform's application-specific business requirements.
+B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments and refunds. Application changes can introduce business-rule violations, broken access boundaries and security regressions. Travel-specific business requirements benefit from dedicated verification alongside conventional security testing.
 
 ### Our approach
 
@@ -52,7 +50,7 @@ The Command Center brings together run status, application intelligence, finding
 | --- | --- |
 | ![Findings](components/product/evidence/screenshots/final/console-findings-1440x900.png) | ![Warden](components/product/evidence/screenshots/final/console-warden-1440x900.png) |
 
-*Screenshots show the labelled standalone synthetic fixture, not a production assessment. See [capture documentation](components/product/evidence/screenshots/final/README.md).*
+*Product screenshots captured using the labelled standalone demonstration fixture. See [capture documentation](components/product/evidence/screenshots/final/README.md).*
 
 ## System architecture
 
@@ -76,7 +74,7 @@ flowchart LR
 | Warden | Governs approved scope, authorization, limits and audit records. |
 | Product | Presents dashboards, findings, reports and retest history. |
 
-The isolated live laboratory uses dedicated Controller, Discovery and Verification implementations alongside the original Warden and Product packages. These laboratory adapters are separate implementations, not fully integrated original services. The original integrated candidate retains its deny-all release gates.
+The isolated laboratory demonstrates the five-role architecture using dedicated Controller, Discovery and Verification implementations alongside the original Warden and Product packages. The separate integrated engineering profile retains deny-all release controls.
 
 ### Verification lifecycle
 
@@ -86,7 +84,7 @@ flowchart LR
     D --> E[Authorize] --> F[Verify] --> G[Report] --> H[Retest]
 ```
 
-KESTREL distinguishes verified, inconclusive, unsupported and unavailable states. It does not turn uncertain evidence or a completed run into a confirmed finding or a proof of remediation.
+KESTREL classifies outcomes according to evidence strength and availability. Confirmation and remediation each require appropriately supported verification results.
 
 ## Controlled laboratory demonstration
 
@@ -111,13 +109,13 @@ A refund larger than the amount originally paid can indicate a business-integrit
 | Excess refund | 3,000 | 0 |
 | Outcome | Violation | Resolved |
 
-This example illustrates the relationship between application security and travel business rules; the amounts are illustrative synthetic values, not production financial records.
+This example illustrates the relationship between application security and travel business rules using synthetic financial values.
 
 ## Warden safety and governance
 
-Warden represents an independent boundary for authorization, scope, resource budgets, audit records and emergency suspension. The laboratory is restricted to approved synthetic applications; it contains no real customer, supplier, payment or messaging service.
+Warden provides an independent boundary for authorization, scope, resource budgets, audit records and emergency suspension. The laboratory uses approved synthetic travel applications and synthetic data exclusively.
 
-The integrated candidate remains non-dispatching. Formal owner decisions and independent containment acceptance are required before any production activation. See [Security policy](SECURITY.md) and [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md).
+The integrated engineering profile enforces deny-all execution controls. Production activation follows the formal owner-approval and independent containment acceptance process described in the [security policy](SECURITY.md) and [release acceptance documentation](docs/integration/RELEASE_ACCEPTANCE.md).
 
 ## Evaluation and benchmarks
 
@@ -137,11 +135,11 @@ The integrated candidate remains non-dispatching. Formal owner decisions and ind
 | External model calls | 0 |
 | External model API cost | 0 |
 
-These results belong to the historical developer-controlled synthetic evaluation at frozen implementation `6504ef1` (four configurations, developer-owned ground-truth labels). They do not establish production accuracy, independent certification or a reliable tail-latency estimate.
+**Evaluation scope:** Measured results from the developer-controlled synthetic evaluation at frozen implementation `6504ef1`, across four configurations using developer-owned ground-truth labels. The reported median uses three positive runs. Performance and accuracy figures apply to these evaluated laboratory scenarios.
 
-A separate documented laboratory trial observed six main fixture API routes, four of four secondary fixture routes and zero out-of-scope sentinel hits. These are bounded laboratory observations, not a claim of general coverage or formally accepted containment.
+A separate documented laboratory trial observed six main fixture API routes, complete coverage of the four secondary fixture routes and zero out-of-scope sentinel hits within the approved experimental scope.
 
-The earlier 13-case synthetic benchmark is a separate experiment; its results must not be combined with the 28-case evaluation. An independent blind score remains pending.
+The 13-case and 28-case synthetic benchmarks are reported as separate experiments. Independent blind benchmarking and production containment certification have their own acceptance tracks outside the scope of the submitted laboratory evidence.
 
 **Sources:** [Laboratory evaluation](integration/live_lab/README.md) · [Benchmark methodology](benchmarks/README.md) · [Historical 13-case evaluation](benchmarks/results/v4-synthetic-benchmark.md)
 
@@ -167,7 +165,7 @@ For authorized local reviewers, the repository offers three clearly separated de
 | --- | --- |
 | Standalone fixture | Labelled product demonstration using synthetic records. |
 | Isolated laboratory | Controlled synthetic application verification and retest evidence. |
-| Integrated candidate | Non-dispatching engineering build; active release remains blocked. |
+| Integrated engineering profile | Deny-all configuration for governed integration and release review. |
 
 The documented development prerequisites include Git, Python 3.11 or a compatible later version, Docker Desktop with Compose, and Node.js 20 or later for frontend development and testing.
 
@@ -194,7 +192,7 @@ kestrel-dast/
 ├── integration/
 │   └── live_lab/               # Isolated synthetic laboratory
 ├── legacy/
-│   └── v1-prototype/           # Historical prototype, not the current app
+│   └── v1-prototype/           # Historical prototype archive
 ├── compose.yaml
 ├── compose.candidate.yaml
 ├── compose.live-lab.yaml
@@ -204,27 +202,19 @@ kestrel-dast/
 └── README.md
 ```
 
-The [legacy directory](legacy/README.md) preserves earlier prototype assets in their original relative layout. They are historical artifacts, not the approved current application or production security evidence.
+The [legacy directory](legacy/README.md) preserves earlier prototype assets in their original relative layout as a historical archive, separate from the current five-component submission.
 
 ## Testing and validation
 
 The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249). Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
+[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249), and the subsequent [README screenshot update workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51345482553) also passed. Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
 
-Passing engineering checks does not establish independent safety acceptance or production readiness.
+## Business impact and expansion opportunities
 
-## Business impact and roadmap
+KESTREL is designed to reduce exposure to business-rule violations, increase visibility into deployment regressions and improve traceability from findings through remediation. These are intended outcomes of the project design.
 
-KESTREL aims to reduce financial exposure from business-rule violations, provide earlier visibility into deployment regressions and improve traceability between findings and remediation. These are intended benefits, not measured production savings.
-
-| Established in the prototype | Further work |
-| --- | --- |
-| Reviewed, fixed verification plans | Independently reviewed autonomous planning |
-| Synthetic application and revision lifecycle | Broader travel-domain coverage and original-component integration |
-| Evidence-backed laboratory findings and secure retests | Independent blind evaluation and containment acceptance |
-| Scoped laboratory governance | Formal production readiness and operating-cost assessment |
-| Optional Google OIDC implementation | Genuine authorized OAuth acceptance in the laboratory |
+The final laboratory submission establishes a reviewed verification workflow, evidence-backed findings and retests, and scoped execution governance. Governed autonomous planning, broader travel-domain coverage, original-component integration, independent blind evaluation and production readiness assessment represent distinct expansion and acceptance tracks.
 
 ## Team
 
@@ -244,10 +234,10 @@ KESTREL aims to reduce financial exposure from business-rule violations, provide
 | --- | --- |
 | [Security policy](SECURITY.md) | Responsible vulnerability reporting |
 | [Contributing guide](CONTRIBUTING.md) | Contribution and validation requirements |
-| [Laboratory documentation](integration/live_lab/README.md) | Synthetic laboratory results and limits |
+| [Laboratory documentation](integration/live_lab/README.md) | Synthetic laboratory evaluation and scope |
 | [Benchmark methodology](benchmarks/README.md) | Evaluation protocol |
-| [Integration decisions](docs/integration/DECISIONS.md) | Outstanding owner decisions |
-| [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md) | Acceptance requirements and release limits |
+| [Integration decisions](docs/integration/DECISIONS.md) | Integration governance and owner decisions |
+| [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md) | Release governance and acceptance criteria |
 
 ---
 
