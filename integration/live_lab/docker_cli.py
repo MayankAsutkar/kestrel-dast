@@ -19,6 +19,8 @@ SESSION_ROOT = STATE / "docker" / "sessions"
 ACTIVE = STATE / "docker" / "active.json"
 COMPOSE = ROOT / "compose.live-lab.yaml"
 TARGET = "tgt-synthetic-lab"
+# Per-run Warden request budget; the same value is written to the policy and reported by the Controller.
+RUN_REQUEST_BUDGET = 30
 
 
 def compose_env(session: str) -> dict[str, str]:
@@ -52,7 +54,7 @@ def write_session(session: str, config: dict) -> None:
     (folder / "controller").mkdir()
     policy = build_lab_policy(8199, rate=12, host="target",
                               origin_cidrs=["172.30.55.10/32"],
-                              limits_over={"max_requests": 30, "max_steps": 30})
+                              limits_over={"max_requests": RUN_REQUEST_BUDGET, "max_steps": RUN_REQUEST_BUDGET})
     policy["origins"].append({
         "origin_ref": "org-fixture-two", "scheme": "http", "host": "fixture2", "port": 8200,
         "allowed_cidrs": ["172.30.55.13/32"], "gateway_key_env": "WARDEN_LAB_GATEWAY_KEY",
@@ -110,7 +112,8 @@ def write_session(session: str, config: dict) -> None:
                        "LAB_PEER_TOKEN": config["peer"], "LAB_STATE_DIR": "/state",
                        "LAB_WARDEN_URL": "http://warden:8104",
                        "LAB_DISCOVERY_URL": "http://discovery:8102",
-                       "LAB_VERIFICATION_URL": "http://verification:8103"},
+                       "LAB_VERIFICATION_URL": "http://verification:8103",
+                       "LAB_RUN_REQUEST_BUDGET": str(RUN_REQUEST_BUDGET)},
         "product": {"KESTREL_MODE": "lab", "KESTREL_PORT": "8115",
                     "KESTREL_BIND_HOST": "0.0.0.0", "KESTREL_ALLOW_NON_LOOPBACK_BIND": "1",
                     "KESTREL_LAB_CONTAINER": "1", "KESTREL_CONTROLLER_URL": "http://controller:8111",

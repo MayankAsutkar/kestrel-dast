@@ -20,6 +20,8 @@ ROUTES = {
     "reports": "Reports", "retest": "Retest History", "lab": "Live Lab",
     "challenge": "Blind Challenge",
 }
+# Live Lab and Blind Challenge stay reachable by URL but are not listed in the sidebar.
+NAV_ROUTES = [route for route in ROUTES if route not in ("lab", "challenge")]
 
 
 def main() -> None:
@@ -56,23 +58,26 @@ def main() -> None:
                 if "/api/" in response.url else None)
         page.on("requestfailed", lambda request: requests.append(f"FAILED {request.url.split('8116')[-1]}"))
         page.goto("http://127.0.0.1:8116/", wait_until="domcontentloaded")
+        page.wait_for_url("**/landing.html", timeout=15000)
+        checks["signed_out_root_redirects_to_landing"] = page.url.endswith("/landing.html")
+        page.goto("http://127.0.0.1:8116/#/login", wait_until="domcontentloaded")
         page.locator("#tokenInput").fill(credentials["viewer"])
         page.get_by_role("button", name="Sign in").click()
         page.get_by_role("heading", name="Command Center", exact=True).wait_for(timeout=15000)
         checks["default_command_center"] = page.locator("#content h1").inner_text() == "Command Center"
         nav_labels = [re.sub(r"^\s*\d+\s*", "", label).strip()
                       for label in page.locator("#nav a").all_text_contents()]
-        checks["full_navigation"] = nav_labels == list(ROUTES.values())
+        checks["full_navigation"] = nav_labels == [ROUTES[route] for route in NAV_ROUTES]
         checks["desktop_sidebar_fits"] = page.locator("#nav").evaluate(
             "nav => nav.scrollHeight <= nav.clientHeight")
         checks["sidebar_routes"] = page.locator("#nav a").evaluate_all(
-            "nodes => nodes.map(node => node.getAttribute('href'))") == [f"#/{route}" for route in ROUTES]
+            "nodes => nodes.map(node => node.getAttribute('href'))") == [f"#/{route}" for route in NAV_ROUTES]
         checks["presentation_link_removed"] = page.locator('a[href*="presentation"]').count() == 0
         page.keyboard.press("Control+k")
         page.get_by_role("searchbox", name="Search commands").fill("Judge Presentation")
         checks["presentation_search_removed"] = page.locator("#commandPalette a").count() == 0
         page.keyboard.press("Escape")
-        checks["live_origin"] = "LIVE LAB" in page.locator("#originBanner").inner_text()
+        checks["live_origin"] = page.locator("#originBanner").is_hidden()
         for route, heading in ROUTES.items():
             page.goto(f"http://127.0.0.1:8116/#/{route}", wait_until="domcontentloaded")
             try:
@@ -85,7 +90,7 @@ def main() -> None:
             headings[route] = actual
             body = page.locator("#content").inner_text()
             checks[f"route_{route}"] = actual == heading and "Page failed to load" not in body
-            checks[f"origin_{route}"] = "LIVE LAB" in page.locator("#originBanner").inner_text()
+            checks[f"origin_{route}"] = page.locator("#originBanner").is_hidden()
             if route == "inventory" and runs:
                 observed = runs[0]["detail"].get("inventory", [])
                 checks["inventory_matches_acquired"] = all(item["path"] in body for item in observed)

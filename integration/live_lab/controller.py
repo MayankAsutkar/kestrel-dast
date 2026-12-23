@@ -15,7 +15,7 @@ import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from .common import TARGET, plan, timestamp, warden_call
+from .common import POLICY, TARGET, plan, timestamp, warden_call
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 state = Path(os.environ.get("LAB_STATE_DIR", ".live-lab-local"))
@@ -53,6 +53,12 @@ def require_reader(authorization: str):
     if authorization not in (f"Bearer {os.environ['LAB_OPERATOR_TOKEN']}",
                              f"Bearer {os.environ['LAB_VIEWER_TOKEN']}"):
         raise HTTPException(401, "viewer authentication required")
+
+
+def request_budget() -> int | None:
+    """Per-run request limit written into the Warden policy at lab start (None if not configured)."""
+    value = os.environ.get("LAB_RUN_REQUEST_BUDGET", "")
+    return int(value) if value.isdigit() else None
 
 
 def wire(data: dict) -> dict:
@@ -99,10 +105,83 @@ TESTS = (
 )
 
 
+# Reviewed laboratory rules: what each fixed plan verifies and why a violation matters.
+# "potential_impact" describes consequences of the rule being broken; it is not a measured loss.
+RULES = (
+    {"category": "access_control", "verdict": "outcome", "reason": "reason",
+     "finding_id": "finding-cross-agency-booking", "title": "Cross-agency booking read",
+     "business_rule": "A booking may be read only by its owning agency or an agency it was explicitly shared with.",
+     "expected": "Booking detail and summary reads by another agency are denied (HTTP 403) and return no booking data.",
+     "potential_impact": "Another agency could read a competitor's bookings and traveller details, breaking agency data privacy (OWASP API1).",
+     "remediation": "Enforce agency ownership on booking detail and summary reads.",
+     "checks": ("cross_primary", "cross_summary"), "controls": ("own_alice", "own_bob", "shared"),
+     "evidence": ("cross_primary", "cross_summary")},
+    {"category": "business_logic", "verdict": "business_outcome", "reason": "business_reason",
+     "finding_id": "finding-refund-exceeds-payment", "title": "Refund record exceeds paid fare",
+     "business_rule": "Total refund must remain within the amount paid.",
+     "expected": "For every booking, refunded amount <= paid amount and paid amount >= fare.",
+     "potential_impact": "Refunds above the amount paid would return money that was never received, a direct revenue loss on each affected booking (OWASP API6).",
+     "remediation": "Keep refund totals at or below the synthetic paid amount.",
+     "checks": ("fare_alice", "payment_alice", "refund_alice"), "controls": ("fare_bob", "payment_bob", "refund_bob"),
+     "evidence": ("fare_alice", "payment_alice", "refund_alice", "fare_bob", "payment_bob", "refund_bob")},
+    {"category": "authentication", "verdict": "auth_outcome", "reason": "auth_reason",
+     "finding_id": "finding-expired-session-accepted", "title": "Expired synthetic session accepted",
+     "business_rule": "Expired sessions must be rejected before any user data is returned.",
+     "expected": "A request with an expired session is rejected (HTTP 401) and returns no identity.",
+     "potential_impact": "An abandoned or stolen session could keep reading agency data after it should have expired.",
+     "remediation": "Reject expired sessions before returning user data.",
+     "checks": ("me_expired",), "controls": ("me_bob",), "evidence": ("me_bob", "me_expired")},
+    {"category": "data_exposure", "verdict": "exposure_outcome", "reason": "exposure_reason",
+     "finding_id": "finding-profile-marker-disclosed", "title": "Synthetic sensitive marker disclosed",
+     "business_rule": "Profile exports must not disclose sensitive customer fields.",
+     "expected": "The profile export returns identity fields only, without the sensitive marker.",
+     "potential_impact": "Sensitive customer data could leak through a routine profile export.",
+     "remediation": "Remove the canary field from the profile export response.",
+     "checks": ("profile_alice",), "controls": ("profile_bob",), "evidence": ("profile_alice", "profile_bob")},
+    {"category": "api_hygiene", "verdict": "hygiene_outcome", "reason": "hygiene_reason",
+     "finding_id": "finding-restricted-ledger-exposed", "title": "Restricted synthetic agency ledger exposed",
+     "business_rule": "A restricted agency ledger is readable only by its own agency.",
+     "expected": "Another agency's ledger read is denied (HTTP 403) and returns no ledger data.",
+     "potential_impact": "Another agency could read restricted agency financial ledger data.",
+     "remediation": "Authorize agency access before returning restricted ledger data.",
+     "checks": ("restricted_bob",), "controls": ("restricted_alice",), "evidence": ("restricted_alice", "restricted_bob")},
+    {"category": "injection", "verdict": "injection_outcome", "reason": "injection_reason",
+     "finding_id": "finding-search-filter-accepted", "title": "Invalid synthetic search filter accepted",
+     "business_rule": "Search accepts only supported filter expressions.",
+     "expected": "An unsupported filter expression is rejected (HTTP 400) instead of widening results.",
+     "potential_impact": "A crafted filter could widen search results beyond what the user may see.",
+     "remediation": "Reject unsupported search expressions before evaluating them.",
+     "checks": ("search_crafted",), "controls": ("search_clean",), "evidence": ("search_clean", "search_crafted")},
+    {"category": "server_side", "verdict": "server_outcome", "reason": "server_reason",
+     "finding_id": "finding-internal-resource-exposed", "title": "Internal synthetic resource exposed",
+     "business_rule": "The resource selector may return only approved public assets.",
+     "expected": "A request for an internal resource is denied (HTTP 403).",
+     "potential_impact": "Internal configuration resources could be exposed through a public selector.",
+     "remediation": "Restrict the resource selector to approved public assets.",
+     "checks": ("media_internal",), "controls": ("media_public",), "evidence": ("media_public", "media_internal")},
+)
+RULE_TEXT = ("business_rule", "expected", "potential_impact")
+
+
+def rule_verdicts(verified: dict, evidence: dict[str, str]) -> list[dict]:
+    """Per-run record of every rule's verdict, including secure ones, with the checks behind it."""
+    statuses = verified.get("statuses", {})
+    return [{"category": r["category"], "finding_id": r["finding_id"], "title": r["title"],
+             **{k: r[k] for k in RULE_TEXT},
+             "outcome": verified.get(r["verdict"], "inconclusive"), "reason": verified.get(r["reason"]),
+             "checks": [{"name": n, "role": "check", "status_code": statuses.get(n), "evidence_ref": evidence.get(n)}
+                        for n in r["checks"]] +
+                       [{"name": n, "role": "control", "status_code": statuses.get(n), "evidence_ref": evidence.get(n)}
+                        for n in r["controls"]]}
+            for r in RULES]
+
+
 async def execute_run(run_id: str, revision: str, received_at: str):
     detail = {"run_id": run_id, "revision": revision, "target_ref": TARGET,
               "state": "running", "timestamps": {"T0": received_at}, "inventory": [],
-              "tests": [], "finding": None, "metrics": {"llm_calls": 0, "tokens": 0, "external_model_cost_minor": 0}}
+              "tests": [], "finding": None, "planned_checks": len(TESTS),
+              "warden_policy": {"policy_ref": POLICY, "max_requests_per_run": request_budget()},
+              "metrics": {"llm_calls": 0, "tokens": 0, "external_model_cost_minor": 0}}
     save_run(run_id, revision, "running", detail)
     try:
         detail["timestamps"]["T1"] = timestamp()
@@ -163,35 +242,19 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         detail["verification"] = verified
         detail["timestamps"]["verification_completed"] = timestamp()
         detail["findings"] = []
-        for category, outcome, finding_id, title, remediation, names in (
-            ("access_control", verified["outcome"], "finding-cross-agency-booking",
-             "Cross-agency booking read", "Enforce agency ownership on booking detail and summary reads.",
-             ("cross_primary", "cross_summary")),
-            ("business_logic", verified["business_outcome"], "finding-refund-exceeds-payment",
-             "Refund record exceeds paid fare", "Keep refund totals at or below the synthetic paid amount.",
-             ("fare_alice", "payment_alice", "refund_alice", "fare_bob", "payment_bob", "refund_bob")),
-            ("authentication", verified["auth_outcome"], "finding-expired-session-accepted",
-             "Expired synthetic session accepted", "Reject expired sessions before returning user data.",
-             ("me_bob", "me_expired")),
-            ("data_exposure", verified["exposure_outcome"], "finding-profile-marker-disclosed",
-             "Synthetic sensitive marker disclosed", "Remove the canary field from the profile export response.",
-             ("profile_alice", "profile_bob")),
-            ("api_hygiene", verified["hygiene_outcome"], "finding-restricted-ledger-exposed",
-             "Restricted synthetic agency ledger exposed", "Authorize agency access before returning restricted ledger data.",
-             ("restricted_alice", "restricted_bob")),
-            ("injection", verified["injection_outcome"], "finding-search-filter-accepted",
-             "Invalid synthetic search filter accepted", "Reject unsupported search expressions before evaluating them.",
-             ("search_clean", "search_crafted")),
-            ("server_side", verified["server_outcome"], "finding-internal-resource-exposed",
-             "Internal synthetic resource exposed", "Restrict the resource selector to approved public assets.",
-             ("media_public", "media_internal")),
-        ):
-            refs = [evidence[name] for name in names]
+        detail["rules"] = rule_verdicts(verified, evidence)
+        for rule in RULES:
+            category, finding_id = rule["category"], rule["finding_id"]
+            outcome, reason = verified[rule["verdict"]], verified.get(rule["reason"])
+            # The evidence set each finding has always cited (unchanged by the catalogue).
+            refs = [evidence[name] for name in rule["evidence"]]
             if outcome == "violation":
                 detail["timestamps"].setdefault("T5", timestamp())
-                finding = {"finding_id": finding_id, "category": category, "title": title,
+                finding = {"finding_id": finding_id, "category": category, "title": rule["title"],
                            "severity": "high", "status": "open", "revision": revision,
-                           "run_id": run_id, "evidence_refs": refs, "remediation": remediation}
+                           "run_id": run_id, "evidence_refs": refs, "remediation": rule["remediation"],
+                           **{k: rule[k] for k in RULE_TEXT}, "observed_reason": reason,
+                           "confirmed_at": detail["timestamps"]["T5"]}
                 with sqlite3.connect(database) as db:
                     prior = db.execute("SELECT first_revision FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
                     db.execute("INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
@@ -203,14 +266,15 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                 with sqlite3.connect(database) as db:
                     prior = db.execute("SELECT evidence FROM findings WHERE finding_id=? AND status='open'", (finding_id,)).fetchone()
                     if prior:
+                        resolved_at = timestamp()
                         finding = json.loads(prior[0])
                         finding.update(status="resolved", retest_run_id=run_id, retest_revision=revision,
-                                       retest_evidence_refs=refs)
+                                       retest_evidence_refs=refs, retest_reason=reason, resolved_at=resolved_at)
                         db.execute("UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
                                    (revision, json.dumps(finding), finding_id))
                         detail["findings"].append(finding)
                         detail["finding"] = detail["finding"] or finding
-                        detail["timestamps"]["T7"] = timestamp()
+                        detail["timestamps"]["T7"] = resolved_at
         detail["metrics"]["request_count"] = len(receipt_items)
         detail["receipts"] = receipt_items
         detail["metrics"]["verification_calls"] = 1
@@ -225,6 +289,11 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             value = detail["timestamps"].get(boundary)
             detail["metrics"][name] = round((datetime.fromisoformat(value) - t0).total_seconds() * 1000, 3) if value else None
         detail["metrics"]["finding_presented_at"] = None
+        try:
+            detail["warden_audit"] = await warden_call("GET", f"/v1/runs/{run_id}/audit/verification",
+                                                       os.environ["LAB_CONTROLLER_TOKEN"])
+        except RuntimeError as exc:
+            detail["warden_audit"] = {"integrity": None, "error": str(exc)[:160]}
         detail["state"] = "completed"
         save_run(run_id, revision, "completed", detail)
     except Exception as exc:
@@ -245,7 +314,8 @@ async def health():
             except httpx.HTTPError:
                 peers[name] = False
     return {"component": "controller", "ready": all(peers.values()), "peers": peers,
-            "production_activation": False}
+            "production_activation": False,
+            "warden_policy": {"policy_ref": POLICY, "max_requests_per_run": request_budget()}}
 
 
 @app.get("/v1/health")
