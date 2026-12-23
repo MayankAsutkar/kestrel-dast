@@ -1,90 +1,266 @@
-# Kestrel — agentic, change-aware DAST with a safety boundary
+<div align="center">
 
-## V5 isolated live laboratory (developer validation)
+# KESTREL
 
-The opt-in [V5 lab runbook](integration/live_lab/README.md) starts two isolated synthetic travel fixtures and five Kestrel roles. Warden is the only service attached to the target network. A controlled V1 → V2 → V3 deployment sequence produces seven evidence-bound finding categories and secure retests. Discovery follows live navigation and script links through Warden's reviewed allowlist, observes six APIs in the main fixture, and classifies active, zombie, shadow, and unknown routes using acquired evidence. The production integrated deployment below retains its deny-all gates; see the runbook for measured outcomes and remaining limits.
+### Change-aware security verification for B2B travel platforms
 
-Kestrel is a five-component TBO VoyageHack prototype for discovering application changes, planning bounded security checks, enforcing scope and approvals, and presenting evidence with its provenance. The integrated V4 deployment is deliberately **deny-all and unready**: active dispatch and integrated approvals await owner decisions and independent safety acceptance. The complete operator walkthrough currently uses an explicitly labelled **standalone synthetic fixture**, not acquired vulnerability evidence.
+**Hovers over every deploy. Strikes only on proof.**
 
-## Problem and solution
+**TBO VoyageHack 4.0 · Round 2 · PS 3 — Fraud Prevention & Security**
 
-Applications change faster than a manual security review cycle. A useful DAST system must identify what changed, select relevant checks, constrain requests by approved scope and budget, and show exactly what supports a result. Kestrel separates those jobs. Unknown change impact or uncertain evidence causes abstention or denial rather than a confident finding.
+**Team Null Syndicate · Sardar Patel Institute of Technology, Mumbai**
+
+![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?style=flat-square&logo=javascript&logoColor=black)
+![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+[![Core integration CI](https://github.com/MayankAsutkar/kestrel-dast/actions/workflows/core-integration.yml/badge.svg?branch=main)](https://github.com/MayankAsutkar/kestrel-dast/actions)
+
+[Overview](#project-overview) · [Architecture](#system-architecture) · [Demonstration](#controlled-laboratory-demonstration) · [Evaluation](#evaluation-and-benchmarks) · [Quick start](#quick-start) · [Team](#team)
+
+</div>
+
+> **Submission status:** Working, controlled synthetic-laboratory prototype with a separate, deny-all integrated engineering candidate. Production dispatch is not approved. Independent containment and blind evaluation remain pending.
+
+![KESTREL product landing page](components/product/evidence/screenshots/final/landing-1440x900.png)
+
+## Project overview
+
+KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype focused on business integrity and application security in B2B travel platforms.
+
+It brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. Its long-term vision is governed agentic security verification; the current demonstration uses fixed, reviewed plans.
+
+### The problem
+
+B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments and refunds. Application changes can introduce business-rule violations, broken access boundaries and security regressions. Conventional testing alone may not verify a platform's application-specific business requirements.
+
+### Our approach
+
+| Innovation | Why it matters |
+| --- | --- |
+| Deployment-aware intelligence | Provides context across application revisions and observed API changes. |
+| Travel-specific business verification | Addresses booking ownership, fare consistency, payment integrity and refund limits. |
+| Independent Warden governance | Separates authorization and safety decisions from verification logic. |
+| Evidence-driven lifecycle | Records supporting evidence and requires a fresh secure outcome before resolution. |
+
+## Product experience
+
+The Command Center presents runs, revision intelligence, API inventory, findings, historical retests, evidence and resource accounting in one interface.
+
+![Command Center](components/product/evidence/screenshots/final/console-overview-1440x900.png)
+
+| API inventory | Knowledge graph |
+| --- | --- |
+| ![Inventory](components/product/evidence/screenshots/final/console-inventory-1440x900.png) | ![Graph](components/product/evidence/screenshots/final/console-graph-1440x900.png) |
+| **Findings** | **Warden governance** |
+| ![Findings](components/product/evidence/screenshots/final/console-findings-1440x900.png) | ![Warden](components/product/evidence/screenshots/final/console-warden-1440x900.png) |
+| **Retest history** | **Reports** |
+| ![Retest](components/product/evidence/screenshots/final/console-retest-1440x900.png) | ![Reports](components/product/evidence/screenshots/final/console-reports-1440x900.png) |
+
+*These repository screenshots were captured against the labelled standalone synthetic fixture. They illustrate the product interface, not a production or live assessment. See the [capture documentation](components/product/evidence/screenshots/final/README.md).*
+
+## System architecture
 
 ```mermaid
 flowchart LR
-  CI[Authenticated deploy event] --> C[Controller]
-  C <--> D[Discovery: inventory and revision impact]
-  C <--> V[Verification: plans and evidence assessment]
-  C <--> W[Warden: scope, approval, budget, audit]
-  W -. approved, gated execution only .-> T[Authorized target]
-  C --> P[Product BFF and dashboard]
-  B[Operator browser] -->|local HTTPS| P
+    Event[Deployment event] --> Controller
+    Controller <--> Discovery
+    Controller <--> Verification
+    Controller <--> Warden
+    Warden --- Lab[Approved synthetic laboratory]
+    Controller --> Records[Evidence and run records]
+    Records --> Product[Product dashboard]
+    Product --> Reports[Reports and retest history]
 ```
 
-The intended workflow is **Detect → Discover → Understand → Plan → Authorize → Verify → Report → Retest**. The standalone fixture demonstrates its visible lifecycle, including a newer-revision retest; it does not exercise live target dispatch.
+| Component | Responsibility |
+| --- | --- |
+| Controller | Coordinates deployment events and run lifecycle. |
+| Discovery | Maintains API inventory, observations and revision intelligence. |
+| Verification | Assesses reviewed requirements and evidence. |
+| Warden | Governs approved scope, authorization, limits and audit records. |
+| Product | Presents dashboards, findings, reports and retest history. |
 
-## Components and technology
+The isolated live laboratory uses dedicated Controller, Discovery and Verification implementations alongside the original Warden and Product packages. These laboratory adapters are separate implementations, not fully integrated original services. The original integrated candidate retains its deny-all release gates.
 
-| Component | Responsibility | Current boundary |
-|---|---|---|
-| Controller | Durable run coordination, revision events, peer contracts and budget ledger | Integrated V1 readiness remains false; no active dispatch |
-| Discovery | Endpoint inventory, graph, snapshots and conservative change impact | Candidate synthetic observations are opt-in and unratified |
-| Verification | Bounded plans, invariant checks and corroboration classification | Synthetic captures are not acquired live findings |
-| Warden | Scoped principals, policy, approval, limits, receipts, halt and audit | Integrated approval and live execution remain disabled |
-| Product | Session-protected dashboard, validated Controller proxy, report and ticket rendering | Fixture is labelled; integrated unavailability has no fixture fallback |
+### Verification lifecycle
 
-The implementation uses Python services and SQLite-backed local persistence, a vanilla JavaScript Product UI, Nginx for localhost HTTPS ingress, and Docker Compose for the five services plus ingress. Product uses HttpOnly SameSite cookies and CSRF protection; it never contacts Warden or a target directly. Root `app.py` and flat HTML files are a **historical prototype**, not the V4 deployment.
-
-## Integrated installation and startup (deny-all)
-
-Prerequisites: Python, Docker Desktop/Compose, and a reviewed localhost certificate trusted by the local browser. Follow the [integration runbook](docs/integration/RUNBOOK.md). On a fresh workspace only, provision ignored local credentials and certificate:
-
-```powershell
-python integration/setup.py
-python integration/tls.py
+```mermaid
+flowchart LR
+    A[Detect] --> B[Discover] --> C[Understand] --> D[Plan]
+    D --> E[Authorize] --> F[Verify] --> G[Report] --> H[Retest]
 ```
 
-Both refuse to overwrite existing private files. `tls.py` does **not** modify the OS trust store; explicitly review and trust the generated certificate. Never disable certificate verification. Start the candidate overlay:
+KESTREL distinguishes verified, inconclusive, unsupported and unavailable states. It does not turn uncertain evidence or a completed run into a confirmed finding or a proof of remediation.
 
-```powershell
-docker compose -f compose.yaml -f compose.candidate.yaml config --quiet
-docker compose -f compose.yaml -f compose.candidate.yaml build
-docker compose -f compose.yaml -f compose.candidate.yaml up -d
-docker compose -f compose.yaml -f compose.candidate.yaml ps -a
+## Controlled laboratory demonstration
+
+The isolated laboratory demonstrates a three-revision lifecycle on synthetic travel applications:
+
+| Revision | Scenario | Open findings | Resolved findings |
+| --- | --- | ---: | ---: |
+| V1 | Secure baseline | 0 | 0 |
+| V2 | Controlled faulty revision | 7 | 0 |
+| V3 | Corrected revision, followed by fresh retest | 0 | 7 |
+
+Historical findings are retained; the corrected revision must provide new secure evidence before resolution.
+
+### Business use case: refund integrity
+
+A refund larger than the amount originally paid can indicate a business-integrity violation even when an application request succeeds.
+
+| Illustrative metric (synthetic minor units) | Faulty revision | Corrected revision |
+| --- | ---: | ---: |
+| Booking amount paid | 12,000 | 12,000 |
+| Total refund | 15,000 | 3,000 |
+| Excess refund | 3,000 | 0 |
+| Outcome | Violation | Resolved |
+
+This example illustrates the relationship between application security and travel business rules; the amounts are illustrative synthetic values, not production financial records.
+
+## Warden safety and governance
+
+Warden represents an independent boundary for authorization, scope, resource budgets, audit records and emergency suspension. The laboratory is restricted to approved synthetic applications; it contains no real customer, supplier, payment or messaging service.
+
+The integrated candidate remains non-dispatching. Formal owner decisions and independent containment acceptance are required before any production activation. See [Security policy](SECURITY.md) and [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md).
+
+## Evaluation and benchmarks
+
+### Developer-controlled laboratory evaluation
+
+| Metric | Recorded result |
+| --- | ---: |
+| Evaluation cases | 28 |
+| True positives | 13 |
+| True negatives | 15 |
+| False positives | 0 |
+| False negatives | 0 |
+| Precision | 100% |
+| Recall | 100% |
+| F1 score | 100% |
+| Median time to verified finding | 6.54 s (3 positive runs) |
+| External model calls | 0 |
+| External model API cost | 0 |
+
+These results belong to the historical developer-controlled synthetic evaluation at frozen implementation `6504ef1` (four configurations, developer-owned ground-truth labels). They do not establish production accuracy, independent certification or a reliable tail-latency estimate.
+
+A separate documented laboratory trial observed six main fixture API routes, four of four secondary fixture routes and zero out-of-scope sentinel hits. These are bounded laboratory observations, not a claim of general coverage or formally accepted containment.
+
+The earlier 13-case synthetic benchmark is a separate experiment; its results must not be combined with the 28-case evaluation. An independent blind score remains pending.
+
+**Sources:** [Laboratory evaluation](integration/live_lab/README.md) · [Benchmark methodology](benchmarks/README.md) · [Historical 13-case evaluation](benchmarks/results/v4-synthetic-benchmark.md)
+
+## Technology stack
+
+| Layer | Technologies |
+| --- | --- |
+| Backend | Python, FastAPI |
+| Frontend | HTML, CSS, JavaScript |
+| Visualization | Three.js, WebGL, SVG |
+| Persistence | SQLite |
+| Interfaces | OpenAPI, JSON contracts |
+| Deployment | Docker, Docker Compose, Nginx |
+| Authentication | Scoped sessions, optional Google OIDC (disabled by default) |
+| Testing and quality | pytest, Playwright, Ruff |
+| CI and version control | GitHub Actions, Git |
+
+## Quick start
+
+For authorized local reviewers, the repository offers three clearly separated demonstration contexts:
+
+| Mode | Description |
+| --- | --- |
+| Standalone fixture | Labelled product demonstration using synthetic records. |
+| Isolated laboratory | Controlled synthetic application verification and retest evidence. |
+| Integrated candidate | Non-dispatching engineering build; active release remains blocked. |
+
+The documented development prerequisites include Git, Python 3.11 or a compatible later version, Docker Desktop with Compose, and Node.js 20 or later for frontend development and testing.
+
+Review the [product documentation](components/product/README.md), [standalone demo guide](components/product/docs/synthetic-demo.md), [isolated laboratory documentation](integration/live_lab/README.md) and [integration runbook](docs/integration/RUNBOOK.md) for the supported, authorized contexts and their boundaries. Keep private credentials, local certificates, runtime databases and evaluator labels outside Git.
+
+## Repository structure
+
+```text
+kestrel-dast/
+├── .github/
+│   └── workflows/              # Continuous integration
+├── benchmarks/                 # Evaluation methodology and results
+├── components/
+│   ├── controller/
+│   ├── discovery/
+│   ├── verification/
+│   ├── warden/
+│   └── product/                # Dashboard and screenshots
+├── contracts/                  # Shared interface contracts
+├── demo-automation/            # Demonstration-related tooling
+├── docs/
+│   ├── integration/
+│   └── security/
+├── integration/
+│   └── live_lab/               # Isolated synthetic laboratory
+├── legacy/
+│   └── v1-prototype/           # Historical prototype, not the current app
+├── compose.yaml
+├── compose.candidate.yaml
+├── compose.live-lab.yaml
+├── Dockerfile.live-lab
+├── CONTRIBUTING.md
+├── SECURITY.md
+└── README.md
 ```
 
-Controller: <https://localhost:8101>. Product: <https://localhost:8105>. Only those localhost ingress ports are published. Expect an unready Controller and unavailable Product data until the gates are accepted. A trusted HTTPS page does not authorize scanning. Preserve `.integration-local/`, SQLite files, receipts and volumes. Reuse an existing deployment and build only changed services.
+The [legacy directory](legacy/README.md) preserves earlier prototype assets in their original relative layout. They are historical artifacts, not the approved current application or production security evidence.
 
-## Supported synthetic demonstration
+## Testing and validation
 
-Follow the [Windows rehearsal guide](components/product/docs/synthetic-demo.md) or the [Product instructions](components/product/README.md) to start the loopback fixture and Product server. Keep the **STANDALONE FIXTURE — NOT LIVE** banner visible.
+The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-**Presentation → Login → Register or reuse target → Start run → Approval → Findings → Knowledge Graph → Audit → Cost → Report**
+[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249). Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
 
-Wait for approval before showing findings. For an optional retest, a separate fixture deployer must first advance the registered revision. Open the original finding, request a retest at that revision and inspect its timeline and report. The fixture supplies a scripted outcome and synthetic reference IDs. A completed run alone says nothing about remediation. V1 keeps recent run IDs per browser session and accepts manually entered IDs.
+Passing engineering checks does not establish independent safety acceptance or production readiness.
 
-The local final-submission package contains exact demo routes and screenshots. The candidate page intentionally returns **501 unsupported_feature** in standalone fixture mode; the merged Product correction renders this as unavailable instead of a gateway failure.
+## Business impact and roadmap
 
-## Evidence, benchmark and limitations
+KESTREL aims to reduce financial exposure from business-rule violations, provide earlier visibility into deployment regressions and improve traceability between findings and remediation. These are intended benefits, not measured production savings.
 
-The [Verification benchmark](benchmarks/results/v4-synthetic-benchmark.md) is a **constructed, nonblind 13-case synthetic fixture**: one labelled violation, five secure, six inconclusive, one unsupported. Its 1 TP / 0 FP / 0 FN and 100% precision/recall apply only to those constructed labels. Comparison heuristics are local reference baselines, not commercial tools; the run used zero LLM calls. The separate [Product scorer fixture](components/product/benchmarks/results/fixture-evaluation.md) has different labels/results and is not live accuracy. Five [local Controller fixture trials](docs/integration/COST_REPORT.md) had medians of 106.727 ms (full) and 101.157 ms (changed event); impact was unknown and work was not pruned, so **no speedup is established**. Paid provider spend and cost per verified live finding are unmeasured.
+| Established in the prototype | Further work |
+| --- | --- |
+| Reviewed, fixed verification plans | Independently reviewed autonomous planning |
+| Synthetic application and revision lifecycle | Broader travel-domain coverage and original-component integration |
+| Evidence-backed laboratory findings and secure retests | Independent blind evaluation and containment acceptance |
+| Scoped laboratory governance | Formal production readiness and operating-cost assessment |
+| Optional Google OIDC implementation | Genuine authorized OAuth acceptance in the laboratory |
 
-V1 lacks persistent run listing, evidence-body retrieval through Product and a dedicated RetestResult record. Synthetic reports and remediation are fixture-backed. A displayed fixture finding is never a verified acquired vulnerability. Integrated autonomous execution, genuine corroboration, reviewer-approved scope and independent containment remain blocked. Closed issues and passing CI are engineering evidence, not activation authority. Read the [decision register](docs/integration/DECISIONS.md), [acceptance record](docs/integration/RELEASE_ACCEPTANCE.md) and [owner packet](docs/integration/FINAL_OWNER_REVIEW_PACKET.md) for D01–D07 and their exact evidence requirements. The owner packet contains historical issue dispositions; check current GitHub issue state separately.
+## Team
 
-## Team and repository
+**Team Null Syndicate — Sardar Patel Institute of Technology, Mumbai**
 
-Implementation workstreams: **Prem** — Controller/integration; **Mayank** — Discovery/deployment; **Yasharth** — Verification/evidence engineering; **Ojayit** — Warden; **Tanishka** — Product. These roles are not release sign-offs.
+| Member | Contribution |
+| --- | --- |
+| [Prem Yadav](https://github.com/Prem7105) | Controller, orchestration and integration |
+| [Mayank Asutkar](https://github.com/MayankAsutkar) | Discovery and deployment intelligence |
+| [Yasharth Poddar](https://github.com/Yasharthpoddar) | Verification and evidence engineering |
+| [Ojayit Telang](https://github.com/ojayit2006) | Warden and execution governance |
+| [Tanishka Gharwade](https://github.com/TanishkaaGharwade) | Product dashboard and user experience |
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance and
-[SECURITY.md](SECURITY.md) for vulnerability reporting.
+## Documentation
 
-| Path | Purpose |
-|---|---|
-| `components/{controller,discovery,verification,warden,product}/` | Five services, tests and owner documentation |
-| `contracts/` | V1 and candidate contract models/manifests |
-| `integration/` | Setup, TLS provisioning, smoke checks and shared runtime |
-| `docs/integration/` | Runbook, decisions, acceptance and owner review |
-| `benchmarks/` | Synthetic scoring and independent-evaluation protocol |
-| `compose.yaml`, `compose.candidate.yaml` | Local deny-all deployment |
+| Document | Purpose |
+| --- | --- |
+| [Security policy](SECURITY.md) | Responsible vulnerability reporting |
+| [Contributing guide](CONTRIBUTING.md) | Contribution and validation requirements |
+| [Laboratory documentation](integration/live_lab/README.md) | Synthetic laboratory results and limits |
+| [Benchmark methodology](benchmarks/README.md) | Evaluation protocol |
+| [Integration decisions](docs/integration/DECISIONS.md) | Outstanding owner decisions |
+| [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md) | Acceptance requirements and release limits |
 
-**Release status:** merged engineering candidate; local synthetic demo available; integrated active release **blocked** pending owner and independent acceptance.
+---
+
+<div align="center">
+
+**KESTREL · Change-aware. Evidence-driven. Safety-governed.**
+
+Developed for TBO VoyageHack 4.0 by Team Null Syndicate.
+
+</div>
