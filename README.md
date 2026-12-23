@@ -23,8 +23,6 @@
 
 > **Submission status:** Working, controlled synthetic-laboratory prototype with a separate, deny-all integrated engineering candidate. Production dispatch is not approved. Independent containment and blind evaluation remain pending.
 
-![KESTREL product landing page](components/product/evidence/screenshots/final/landing-1440x900.png)
-
 ## Project overview
 
 KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype focused on business integrity and application security in B2B travel platforms.
@@ -46,19 +44,15 @@ B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments 
 
 ## Product experience
 
-The Command Center presents runs, revision intelligence, API inventory, findings, historical retests, evidence and resource accounting in one interface.
+The Command Center brings together run status, application intelligence, findings and historical verification records.
 
 ![Command Center](components/product/evidence/screenshots/final/console-overview-1440x900.png)
 
-| API inventory | Knowledge graph |
+| Findings dashboard | Warden governance |
 | --- | --- |
-| ![Inventory](components/product/evidence/screenshots/final/console-inventory-1440x900.png) | ![Graph](components/product/evidence/screenshots/final/console-graph-1440x900.png) |
-| **Findings** | **Warden governance** |
 | ![Findings](components/product/evidence/screenshots/final/console-findings-1440x900.png) | ![Warden](components/product/evidence/screenshots/final/console-warden-1440x900.png) |
-| **Retest history** | **Reports** |
-| ![Retest](components/product/evidence/screenshots/final/console-retest-1440x900.png) | ![Reports](components/product/evidence/screenshots/final/console-reports-1440x900.png) |
 
-*These repository screenshots were captured against the labelled standalone synthetic fixture. They illustrate the product interface, not a production or live assessment. See the [capture documentation](components/product/evidence/screenshots/final/README.md).*
+*Screenshots show the labelled standalone synthetic fixture, not a production assessment. See [capture documentation](components/product/evidence/screenshots/final/README.md).*
 
 ## System architecture
 
