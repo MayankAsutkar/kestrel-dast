@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  classificationHistory, deploymentStages, findingTotals, formatDuration, refundExposure, runFindings, selectRun,
+  classificationHistory, deploymentStages, findingTotals, formatDuration, historicalResolutions, refundExposure, runFindings, selectRun,
 } from '../../ui/js/logic.js';
 
 const run = (n, status = 'completed', extra = {}) => ({ run_id: `run-${n}`, revision: `lab-rev-${n}`, status,
@@ -68,6 +68,19 @@ test('run findings separate confirmations from retest resolutions', () => {
   assert.equal(runFindings(v3).resolved.length, 1);
   assert.deepEqual(runFindings({ run_id: 'run-1' }), { confirmed: [], resolved: [] });
   assert.deepEqual(findingTotals([{ status: 'resolved' }, { status: 'open' }, { status: 'resolved' }]), { total: 3, open: 1, resolved: 2 });
+});
+
+test('historical retests remain visible after findings reopen', () => {
+  const first = { finding_id: 'a', title: 'A', revision: 'lab-rev-2', retest_revision: 'lab-rev-3',
+    retest_run_id: 'run-3', status: 'resolved', evidence_refs: ['original'], retest_evidence_refs: ['retest'] };
+  const second = { ...first, retest_revision: 'lab-rev-5', retest_run_id: 'run-5', retest_evidence_refs: ['second-retest'] };
+  const runs = [run(6, 'completed', { findings: [{ ...first, status: 'open', run_id: 'run-6' }] }),
+    run(5, 'completed', { findings: [second] }), run(3, 'completed', { findings: [first] })];
+  const history = historicalResolutions(runs, [{ finding_id: 'a', status: 'open' }]);
+  assert.deepEqual(history.map((item) => item.retest_revision), ['lab-rev-5', 'lab-rev-3']);
+  assert.deepEqual(history.map((item) => item.current_status), ['open', 'open']);
+  assert.deepEqual(history.map((item) => item.retest_evidence_refs), [['second-retest'], ['retest']]);
+  assert.equal(historicalResolutions(runs, []).length, 2, 'missing current catalogue entries do not erase acquired retests');
 });
 
 test('refund exposure is computed from recorded amounts and never invented', () => {

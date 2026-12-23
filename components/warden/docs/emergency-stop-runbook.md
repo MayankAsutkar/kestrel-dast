@@ -16,6 +16,8 @@ curl -s -X POST http://127.0.0.1:8104/v1/runs/<run_id>/halt `
 Response `data`: `halt_ref`, `status: "halted"`, `in_flight_count`. Measured on the dev host:
 halt call 5.9–11.8 ms, next dispatch refused in 5.7–10.3 ms, 0 requests reached the target after
 the halt (`evidence/halt-measurements.json`; in-process ASGI, order-of-magnitude only).
+Ordinary test runs leave that file untouched. To refresh it deliberately, run
+`KESTREL_WARDEN_WRITE_EVIDENCE=1 python -m pytest tests/integration/test_limits_halt.py`.
 
 ## 2. Stop everything
 

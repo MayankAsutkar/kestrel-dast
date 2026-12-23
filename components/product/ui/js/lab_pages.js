@@ -6,7 +6,7 @@ import { enc, get, post } from './api.js';
 import { handleAuthError, isCurrent, link } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
-  classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, isActiveRun,
+  classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, historicalResolutions, isActiveRun,
   refundExposure, runFindings, selectRun, severityClass, statusClass,
 } from './logic.js';
 import { challengePage } from './challenge_page.js';
@@ -568,11 +568,11 @@ function refundPanel(original, retest) {
 // ---------------------------------------------------------------- Retest History
 function retest(data, ctx) {
   const sel = selectRun(data.runs, ctx.runId);
-  const resolved = data.findings.filter(f => f.status === 'resolved');
+  const resolved = historicalResolutions(data.runs, data.findings);
   return [...title('Retest History', 'A finding closes only when a later deployment produces a new secure verdict with fresh evidence.'),
-    card('Evidence-backed resolutions', table(['Finding', 'Opened in', 'Resolved in', 'Original evidence', 'Retest evidence', 'Resolved at'],
+    card('Historical evidence-backed resolutions', table(['Finding', 'Opened in', 'Resolved in', 'Current status', 'Original evidence', 'Retest evidence', 'Resolved at'],
       resolved.map(f => [h('a', { href: link('finding', { id: f.finding_id, run: null }) }, f.title), f.revision, f.retest_revision,
-        refCount(f.evidence_refs), refCount(f.retest_evidence_refs), timed(f.resolved_at)]), 'Resolved findings from actual retests')),
+        f.current_status, refCount(f.evidence_refs), refCount(f.retest_evidence_refs), timed(f.resolved_at)]), 'Historical resolutions from acquired retest runs')),
     card('Verdict per revision', table(['Revision', 'Run', 'Overall verdict', 'Opened', 'Resolved', 'Retest latency'], data.runs.map(r => {
       const f = runFindings(r.detail);
       return [h('a', { href: runHref('reports', r, sel) }, r.revision), h('span', { class: 'mono' }, r.run_id),
