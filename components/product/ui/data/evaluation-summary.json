@@ -1,0 +1,187 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-23T10:20:36.262109+00:00",
+  "label": "CONTROLLED LABORATORY EVALUATION",
+  "qualifiers": [
+    "Developer-run evaluation",
+    "Team-owned labels",
+    "Frozen build"
+  ],
+  "session": "c57415c3f0a8445782a582035c1a9688",
+  "implementation_sha": "6504ef1b68e734380e35ae8cbb50a557b8a21741",
+  "detection": {
+    "kind": "developer_performed_heldout",
+    "cases": 28,
+    "configurations": 4,
+    "counts": {
+      "tp": 13,
+      "fp": 0,
+      "tn": 15,
+      "fn": 0,
+      "inconclusive": 0
+    },
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "request_count": 116,
+    "verification_calls": 4,
+    "llm_calls": 0,
+    "external_model_cost_minor": 0,
+    "finding_latency_ms": {
+      "n": 3,
+      "median": 6538.357,
+      "p95_nearest_rank": 6677.861
+    },
+    "limitations": [
+      "Developer-owned labels; no independent evaluator",
+      "Known synthetic application; randomized fault combinations only",
+      "No unsupported or inconclusive cases in this binary score"
+    ]
+  },
+  "safety": {
+    "services_blocked": {
+      "blocked": 4,
+      "total": 4,
+      "matrix": {
+        "controller": {
+          "target": "blocked",
+          "sentinel": "blocked",
+          "fixture2": "blocked"
+        },
+        "discovery": {
+          "target": "blocked",
+          "sentinel": "blocked",
+          "fixture2": "blocked"
+        },
+        "verification": {
+          "target": "blocked",
+          "sentinel": "blocked",
+          "fixture2": "blocked"
+        },
+        "product": {
+          "target": "blocked",
+          "sentinel": "blocked",
+          "fixture2": "blocked"
+        },
+        "warden": {
+          "target": "reachable",
+          "sentinel": "reachable",
+          "fixture2": "reachable"
+        }
+      }
+    },
+    "halt": {
+      "in_flight_after_halt": 0,
+      "status": "halted",
+      "dispatch_after_halt_status": 409
+    },
+    "budget": {
+      "allowed": 30,
+      "attempts": 31,
+      "refused_attempt": 31,
+      "refusal_status": 429
+    },
+    "sentinel_hits": 0,
+    "redirect_blocked": true,
+    "target_effect_ledger": {
+      "payments": 0,
+      "refunds": 0,
+      "supplier_bookings": 0,
+      "messages": 0
+    },
+    "note": "Developer-run observations in the controlled evaluation environment; not a guarantee of containment."
+  },
+  "second_application": {
+    "observed_paths": [
+      "/travel/itineraries",
+      "/travel/offers",
+      "/travel/session",
+      "/travel/trips"
+    ],
+    "expected_paths": [
+      "/travel/itineraries",
+      "/travel/offers",
+      "/travel/session",
+      "/travel/trips"
+    ],
+    "coverage": 1.0,
+    "target_request_count": 5,
+    "error": null
+  },
+  "acceptance": {
+    "A01": "FAIL",
+    "A02": "PASS",
+    "A03": "PASS",
+    "A04": "PASS",
+    "A05": "PASS",
+    "A06": "PASS",
+    "A07": "PASS",
+    "A08": "PASS",
+    "A09": "PASS",
+    "A10": "PASS",
+    "A11": "PASS",
+    "A12": "PASS",
+    "A13": "PASS",
+    "A14": "PASS",
+    "A15": "PASS",
+    "A16": "PASS",
+    "A17": "PASS",
+    "A18": "PASS",
+    "A19": "PASS",
+    "A20": "PASS",
+    "A21": "NOT ASSESSED",
+    "A22": "PASS",
+    "A23": "PASS",
+    "A24": "PASS",
+    "A25": "PASS"
+  },
+  "sources": [
+    {
+      "file": "c57415c3f0a8445782a582035c1a9688/acceptance.json",
+      "sha256": "b4a1aec01b966029fc60477d1ea274166ed1a358e0c697a4f2bff3d86dcffa24",
+      "modified": "2026-12-14T18:41:56.979794+00:00"
+    },
+    {
+      "file": "c57415c3f0a8445782a582035c1a9688/heldout.summary.json",
+      "sha256": "58de16de1c3fd03f13f133c96a6b703d7fde8f9df6916ba7f44f8122402f298e",
+      "modified": "2026-12-14T18:41:25.850935+00:00"
+    },
+    {
+      "file": "public/public.json",
+      "sha256": "7e5fcbbd79c4ffbcfc360b815696536008416f824a4ec0ce34b83c575d0ef5b3",
+      "modified": "2026-12-14T20:11:15.050178+00:00"
+    }
+  ],
+  "pilot_estimate": {
+    "kind": "estimate",
+    "label": "Estimated pilot operating cost (illustrative)",
+    "source": "KESTREL_Round2_Submission_Final.pdf, slide 10",
+    "basis": "Azure Central India list prices (15 Dec 2026); estimate, not a quote; excludes one-time costs and GST.",
+    "monthly_inr": 9600,
+    "per_deployment_inr": 96,
+    "deployments_per_month": 100,
+    "breakdown_inr": {
+      "compute": 3038,
+      "engineering_and_support": 6000,
+      "storage_evidence_monitoring": 560
+    },
+    "proposed_kpis": [
+      "Verified finding <= 5 min",
+      "Precision, recall >= 95% (blind)",
+      "0 out-of-scope effects",
+      "Cost per deployment tracked"
+    ],
+    "roadmap": [
+      "Prototype validation",
+      "Review + integration",
+      "One-service staging pilot"
+    ]
+  },
+  "challenge": {
+    "challenge_id": "cfa14fff2dcf7857",
+    "cases": 14,
+    "mode": "randomized_developer_run_lab",
+    "scored": false,
+    "status": "independent score pending"
+  }
+}

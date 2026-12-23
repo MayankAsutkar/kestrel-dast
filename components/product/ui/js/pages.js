@@ -29,7 +29,7 @@ async function lab(root, ctx) {
     mount(root,
       h('h1', {}, 'Live lab Command Center'),
       h('p', { class: 'lead' }, 'Actual local application requests through Warden. Production activation remains disabled.'),
-      h('p', { class: 'small muted' }, `LIVE LAB · last successful update ${formatTime(lastSuccess)}`),
+      h('p', { class: 'small muted' }, `Last updated ${formatTime(lastSuccess)}`),
       h('section', { class: 'card' }, h('h2', {}, 'Components'),
         table(['Component', 'Status'], Object.entries({ controller: health.data.ready, ...health.data.peers, product: true })
           .map(([name, ok]) => [name, ok ? 'READY' : 'UNAVAILABLE']), 'Live component health')),

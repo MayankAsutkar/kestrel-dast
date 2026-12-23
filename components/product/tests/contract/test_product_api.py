@@ -26,7 +26,7 @@ RUN_GETS = [
 def test_static_ui_and_health_served(harness):
     page = harness.client.get("/")
     assert page.status_code == 200
-    assert "Kestrel Mission Control" in page.text
+    assert "Kestrel — Security Console" in page.text
     for asset in ("/js/app.js", "/js/pages.js", "/js/logic.js", "/css/app.css"):
         assert harness.client.get(asset).status_code == 200
     health = harness.client.get("/v1/health").json()

@@ -31,7 +31,7 @@ test('isolated synthetic demo is interactive and makes no operational API calls'
 });
 
 test('normal Product does not expose Judge Presentation', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/login');
   await expect(page.locator('a[href="/presentation.html"]')).toHaveCount(0);
   await page.getByLabel('Controller bearer token').fill(E2E_TOKEN);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -46,7 +46,7 @@ test('normal Product does not expose Judge Presentation', async ({ page }) => {
 
 test('login clearly distinguishes unavailable Google sign-in from working scoped-token path', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/');
+  await page.goto('/#/login');
   const google = page.getByRole('button', { name: 'Continue with Google' });
   await expect(google).toBeDisabled();
   await expect(page.locator('#googleAuthState')).toContainText('Configuration required');

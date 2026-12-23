@@ -15,15 +15,15 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function signIn(page) {
-  await page.goto('/');
+  await page.goto('/#/login');
   await expect(page.locator('#tokenInput')).toHaveAttribute('type', 'password');
   await page.fill('#tokenInput', E2E_TOKEN);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('#authBox')).toContainText('Signed in');
+  await expect(page.locator('#authBox')).toContainText('Sign out');
 }
 
 test('fixture banner, sign-in keeps no credential in the browser', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/login');
   await expect(page.locator('#originBanner')).toContainText('STANDALONE FIXTURE — NOT LIVE');
   await signIn(page);
   const storage = await page.evaluate(() => ({

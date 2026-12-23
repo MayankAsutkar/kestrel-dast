@@ -54,7 +54,7 @@ test('new synthetic visualizations work and all landing layouts fit', async ({ b
 test('signed-in command center has an honest no-run state at desktop and mobile sizes', async ({ browser }, testInfo) => {
   for (const [label, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-    await page.goto('/');
+    await page.goto('/#/login');
     await page.locator('#tokenInput').fill(E2E_TOKEN);
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Command Center' })).toBeVisible();
@@ -75,10 +75,10 @@ test('authenticated console pages remain readable at desktop, tablet and mobile'
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.goto('/');
+    await page.goto('/#/login');
     await page.locator('#tokenInput').fill(E2E_TOKEN);
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.locator('#authBox')).toContainText('Signed in');
+    await expect(page.locator('#authBox')).toContainText('Sign out');
     if (!runId) {
       await page.goto('/#/onboarding');
       await page.locator('#tTarget').fill('lab-ui-capture');
