@@ -222,7 +222,15 @@ def _authenticate(
 ) -> _Caller | None:
     if not entries or not header_value.startswith("Bearer ") or len(header_value) <= 7:
         return None
-    supplied = hashlib.sha256(header_value[7:].encode("utf-8")).digest()
+    token = header_value[7:]
+    if (
+        len(token) > 4096
+        or not token.isascii()
+        or not token.isprintable()
+        or any(c.isspace() for c in token)
+    ):
+        return None
+    supplied = hashlib.sha256(token.encode("utf-8")).digest()
     matched: _Caller | None = None
     for expected_digest, caller in entries:
         if secrets.compare_digest(supplied, expected_digest):
@@ -382,6 +390,8 @@ def create_app(
                 return error(rid, "invalid_schema", "Invalid request envelope.", 400)
         try:
             return await call_next(request)
+        except retest.RetestScopeDenied:
+            return error(rid, "denied", "Caller is not authorized for retest.", 403)
         except (triage.RevisionConflict, retest.RetestConflict):
             return error(rid, "conflict", "Conflicting finding revision.", 409)
         except (TimeoutError, ConnectionError, sqlite3.OperationalError):
@@ -646,7 +656,9 @@ def create_app(
             PlanResponse,
             "retest-plan",
             scope,
-            lambda db, payload: retest.plan_retest(repo, db, payload),
+            lambda db, payload: retest.plan_retest(
+                repo, db, payload, allowed_runs=request.state.caller.runs
+            ),
         )
 
     @app.post("/v1/retest-result")
@@ -664,6 +676,7 @@ def create_app(
                 repo,
                 db,
                 payload,
+                allowed_runs=request.state.caller.runs,
                 evidence_loader=(
                     _integrated_evidence_loader if mode == "integrated" else None
                 ),

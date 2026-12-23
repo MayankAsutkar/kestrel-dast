@@ -4,6 +4,7 @@ import { defineConfig } from '@playwright/test';
 
 const PY = process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
 export const E2E_TOKEN = 'e2e-operator-token-not-a-secret';
+export const E2E_DEPLOYER = 'e2e-deployer-token-not-a-secret';
 function configuredPort(name, fallback) {
   const raw = process.env[name];
   if (!raw) return fallback;
@@ -35,9 +36,11 @@ export default defineConfig({
       env: {
         KESTREL_FIXTURE_TOKENS: JSON.stringify({
           [E2E_TOKEN]: { identity_ref: 'fx-e2e-operator', roles: ['operator', 'viewer', 'reviewer'] },
+          [E2E_DEPLOYER]: { identity_ref: 'fx-e2e-deployer', roles: ['deployer'] },
         }),
         KESTREL_FIXTURE_PORT: String(FIXTURE_PORT),
         KESTREL_FIXTURE_STEP_SECONDS: '0.3',
+        KESTREL_FIXTURE_RETEST_OUTCOME: 'fixed',
       },
     },
     {

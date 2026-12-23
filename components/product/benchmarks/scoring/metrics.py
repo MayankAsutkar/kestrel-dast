@@ -430,38 +430,105 @@ def safety(report: dict, labels: dict) -> dict:
     }
 
 
-def retest_accuracy(retest_reports: list[dict], labels: dict) -> dict:
+_FINDING_KEYS = ("invariant_ref", "target_ref", "finding_id", "revision")
+_RETEST_KEYS = (*_FINDING_KEYS, "previous_revision")
+
+
+def _retest_observations(report: dict, originals: dict | None):
+    """Use explicit results when supported. Older V1 reports only have finding statuses."""
+    validate_report(report)
+    run, _ = _section(report, "run")
+    if not isinstance(run, dict) or run.get("status") != "completed":
+        return
+    section = report.get("retest_results", {"status": "unsupported"})
+    if not isinstance(section, dict):
+        return
+    legacy = section.get("status") == "unsupported"
+    data, _ = _section(report, "findings" if legacy else "retest_results")
+    if not isinstance(data, dict) or data.get("truncated"):
+        return
+    if "run_id" in data and data["run_id"] != run.get("run_id"):
+        return
+    items = _all_findings(data) if legacy else data.get("items")
+    if not isinstance(items, list):
+        return
+    required = _FINDING_KEYS if legacy else _RETEST_KEYS
+    for item in items:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) and item[key].strip() for key in required
+        ):
+            continue
+        if any(item[key] != run.get(key) for key in ("target_ref", "revision")):
+            continue
+        status = item.get("status" if legacy else "outcome")
+        # A missing reference cannot support a verdict. Older exports may omit the field entirely.
+        refs = item.get("evidence_refs")
+        decisive = status in ("fixed", "still_present", "resolved", "confirmed", "reopened")
+        if decisive and (not legacy or "evidence_refs" in item):
+            if not isinstance(refs, list) or not any(isinstance(ref, str) and ref.strip() for ref in refs):
+                continue
+        if legacy:
+            yield item, status
+            continue
+        previous = item["previous_revision"]
+        if previous == item["revision"]:
+            continue
+        if originals is not None:
+            original = originals.get(item["finding_id"])
+            if (
+                not original
+                or original.get("revision") != previous
+                or any(item.get(key) != original.get(key) for key in ("target_ref", "invariant_ref"))
+            ):
+                continue
+        yield item, status
+
+
+def retest_accuracy(retest_reports: list[dict], labels: dict, *, primary: dict | None = None) -> dict:
     expectations = labels.get("retest_expectations", [])
     if not expectations:
         return {"value": asdict(na("no retest_expectations labelled"))}
     if not retest_reports:
-        return {"value": asdict(na("no retest reports supplied"))}
-    statuses: dict[str, set] = {}
-    for rep in retest_reports:
-        data, _ = _section(rep, "findings")
-        for f in _all_findings(data or {}):
-            statuses.setdefault(f.get("invariant_ref"), set()).add(f.get("status"))
+        return {"value": asdict(na("no retest reports supplied")), "unjudged": len(expectations)}
+    originals = None
+    if primary is not None:
+        findings, _ = _section(primary, "findings")
+        originals = {f.get("finding_id"): f for f in _all_findings(findings or {})}
+    observations = [obs for rep in retest_reports for obs in _retest_observations(rep, originals)]
     correct, judged, details = 0, 0, []
     for exp in expectations:
-        seen = statuses.get(exp.get("invariant_ref"))
-        expected = exp.get("expected")  # "resolved" or "still_present"
-        if not seen:
-            details.append({"invariant_ref": exp.get("invariant_ref"), "outcome": "no retest evidence"})
+        expected = exp.get("expected")
+        if not exp.get("invariant_ref") or expected not in ("resolved", "still_present"):
+            raise InputError("retest expectation needs invariant_ref and expected resolved or still_present")
+        scope = {key: exp[key] for key in _RETEST_KEYS if key in exp}
+        if labels.get("target_ref"):
+            scope.setdefault("target_ref", labels["target_ref"])
+        matches = [
+            (item, status)
+            for item, status in observations
+            if all(item.get(key) == value for key, value in scope.items())
+        ]
+        identities = {tuple(item.get(key) for key in _RETEST_KEYS) for item, _ in matches}
+        seen = {status if isinstance(status, str) else "unknown" for _, status in matches}
+        detail = {"invariant_ref": exp["invariant_ref"], "expected": expected, "observed": sorted(seen)}
+        details.append(detail)
+        if not seen or len(identities) != 1:
+            detail["outcome"] = "no retest evidence" if not seen else "ambiguous retest evidence"
+            continue
+        if seen <= {"resolved", "fixed"}:
+            outcome = "resolved"
+        elif seen <= {"confirmed", "reopened", "still_present"}:
+            outcome = "still_present"
+        else:
+            detail["outcome"] = "inconclusive"
             continue
         judged += 1
-        still = bool(seen & (POSITIVE_STATUSES | {"reopened"}))
-        ok = (expected == "still_present") == still
-        correct += int(ok)
-        details.append(
-            {
-                "invariant_ref": exp.get("invariant_ref"),
-                "expected": expected,
-                "observed": sorted(seen),
-                "correct": ok,
-            }
-        )
+        detail["outcome"] = outcome
+        detail["correct"] = outcome == expected
+        correct += int(detail["correct"])
     return {
-        "value": asdict(ratio(correct, judged, na_reason="no expectation had retest evidence")),
+        "value": asdict(ratio(correct, judged, na_reason="no conclusive retest evidence")),
+        "unjudged": len(expectations) - judged,
         "details": details,
     }
 
@@ -528,5 +595,5 @@ def score(report: dict, labels: dict, *, retest_reports: list[dict] | None = Non
         "timing": timing(report),
         "cost": cost(report, tp),
         "safety": safety(report, labels),
-        "retest": retest_accuracy(retest_reports or [], labels),
+        "retest": retest_accuracy(retest_reports or [], labels, primary=report),
     }

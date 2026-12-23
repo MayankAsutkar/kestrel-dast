@@ -40,6 +40,8 @@ STAGES = [
     ("REPORT", "completed", "run_complete", "Fixture run complete"),
 ]
 APPROVAL_STAGE = 3
+SESSION_ADMISSION_LIMIT = 60
+SESSION_ADMISSION_WINDOW_SECONDS = 60
 TERMINAL = {"completed", "halted", "denied", "uncertain", "failed"}
 
 
@@ -63,7 +65,7 @@ class FixtureRun:
     limits_ref: str
     created: float
     kind: str = "scan"
-    original_finding: str | None = None
+    retest: dict | None = None
     step: int = 0
     status: str = "pending"
     events: list[dict] = field(default_factory=list)
@@ -90,6 +92,8 @@ class FixtureState:
         self.reads = 0
         self.counter = 0
         self.lock = threading.Lock()
+        self.admission_started = time.monotonic()
+        self.admission_attempts = 0
 
 
 def _error(
@@ -114,7 +118,10 @@ def create_fixture_app(
     tokens: dict | None = None,
     step_seconds: float = 1.5,
     delay: float = 2.0,
+    retest_outcome: str = "fixed",
 ) -> FastAPI:
+    if retest_outcome not in {"fixed", "still_present", "inconclusive"}:
+        raise ValueError("unknown synthetic retest outcome")
     state = FixtureState(scenario, tokens or {}, step_seconds, delay)
     app = FastAPI(title="Kestrel fixture controller (NOT LIVE)", docs_url=None, redoc_url=None)
     app.state.fixture = state
@@ -503,12 +510,26 @@ def create_fixture_app(
             if run.step == APPROVAL_STAGE + 1 and run.approval_decided is None:
                 return
             stage, status, reason, summary = STAGES[run.step]
-            if run.kind == "retest" and stage == "REPORT":
-                summary = "Fixture retest finished; RetestResult is not exposed by Contract V1"
+            refs = []
+            if run.retest and stage == "REPORT":
+                # A scripted example only. Never infer a fix from an empty findings list.
+                result = run.retest
+                outcome = (
+                    retest_outcome if result["invariant_ref"] == "BI-01-agency-isolation" else "inconclusive"
+                )
+                if outcome != "inconclusive":
+                    refs = [f"fx-evidence-retest-{run.run_id}"]
+                result.update(outcome=outcome, evidence_refs=refs)
+                reason = f"fixture_retest_{outcome}"
+                summary = (
+                    f"Synthetic retest of {result['finding_id']}: {outcome.replace('_', ' ')} "
+                    f"({result['previous_revision'][:128]} → {run.revision[:128]}). "
+                    "Scripted fixture outcome only."
+                )
             if stage == "POLICY_CHECK" and run.kind == "retest":
                 run.approval_decided = "approve"
                 status, reason, summary = "running", "policy_allowed", "Fixture Warden allowed retest plan"
-            emit(run, stage, status, reason, summary)
+            emit(run, stage, status, reason, summary, refs)
             run.stage_at[stage] = run.events[-1]["occurred_at"]
             run.status = status
             run.step += 1
@@ -532,6 +553,7 @@ def create_fixture_app(
             "usage": {"run_id": "fx-bad", "actual_minor": -5},
             "audit": {"items": [], "next_cursor": None},
             "approvals": {"items": [{"approval_id": "fx", "plan_digest": "nothex"}], "next_cursor": None},
+            "retest": {"items": [{"outcome": "invalid"}]},
             "post": {"unexpected": True},
         }[kind]
 
@@ -573,10 +595,30 @@ def create_fixture_app(
         )
 
     @app.get("/v1/session")
+    @app.get("/v1/auth/session")
     async def validate_session(request: Request):
-        if principal(request) is None:
+        # Fixture-only process-local budget; no operational credentials here.
+        with state.lock:
+            current = time.monotonic()
+            if current - state.admission_started >= SESSION_ADMISSION_WINDOW_SECONDS:
+                state.admission_started = current
+                state.admission_attempts = 0
+            if state.admission_attempts >= SESSION_ADMISSION_LIMIT:
+                response = fail(request, 429, "rate_limited", "Sign-in temporarily limited", retryable=True)
+                response.headers["Retry-After"] = str(SESSION_ADMISSION_WINDOW_SECONDS)
+                return response
+            state.admission_attempts += 1
+        if (resp := await gate(request, None)) is not None:
+            return resp
+        who = principal(request)
+        if who is None or not any(role in {"viewer", "operator", "reviewer"} for role in who["roles"]):
             return fail(request, 401, "unauthenticated", "Authentication required")
-        return ok(request, {"authenticated": True})
+        data = {"authenticated": True}
+        if request.url.path == "/v1/auth/session":
+            data["mode"] = "standalone_fixture"
+        response = ok(request, data)
+        response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.get("/v1/candidate/runs/{run_id}")
     async def candidate_unavailable(request: Request, run_id: str):
@@ -679,7 +721,7 @@ def create_fixture_app(
 
         return await mutation(request, "deployer", "deploy", handle)
 
-    def new_run(target_ref: str, revision: str, limits_ref: str, kind="scan", finding=None) -> FixtureRun:
+    def new_run(target_ref: str, revision: str, limits_ref: str, finding: dict | None = None) -> FixtureRun:
         state.counter += 1
         run = FixtureRun(
             run_id=f"fx-run-{state.counter:04d}",
@@ -687,9 +729,19 @@ def create_fixture_app(
             revision=revision,
             limits_ref=limits_ref,
             created=time.monotonic(),
-            kind=kind,
-            original_finding=finding,
+            kind="retest" if finding else "scan",
         )
+        if finding:
+            run.retest = {
+                "source": "fixture",
+                "finding_id": finding["finding_id"],
+                "invariant_ref": finding["invariant_ref"],
+                "target_ref": target_ref,
+                "previous_revision": finding["revision"],
+                "revision": revision,
+                "outcome": "unavailable",
+                "evidence_refs": [],
+            }
         state.runs[run.run_id] = run
         progress(run)
         return run
@@ -800,10 +852,18 @@ def create_fixture_app(
                 or target["revision"] != data.get("revision")
             ):
                 return fail(request, 409, "conflict", "Current target authorization or revision unavailable")
-            run = new_run(found["target_ref"], data["revision"], data["limits_ref"], "retest", finding_id)
+            run = new_run(found["target_ref"], data["revision"], data["limits_ref"], finding=found)
             return {"run_id": run.run_id, "status": run.status}
 
         return await mutation(request, "operator", f"retest:{finding_id}", handle)
+
+    @app.get("/v1/fixture/runs/{run_id}/retest")
+    async def fixture_retest(request: Request, run_id: str):
+        """Fixture-only extension, separate from the strict V1 Run and Finding shapes."""
+        run, resp = await read(request, "retest", run_id)
+        if resp:
+            return resp
+        return ok(request, {"run_id": run_id, "items": [run.retest] if run.retest else []})
 
     @app.get("/v1/runs/{run_id}/usage")
     async def run_usage(request: Request, run_id: str):
@@ -914,8 +974,18 @@ def create_fixture_app(
 
     # ------------------------------------------ fixture-only test hooks
 
+    def fixture_control(request: Request, roles: set[str]):
+        who = principal(request)
+        if who is None:
+            return fail(request, 401, "unauthenticated", "Authentication required")
+        if not roles.intersection(who.get("roles", [])):
+            return fail(request, 403, "denied", "Role not permitted")
+        return None
+
     @app.get("/fixture/state")
-    async def fixture_state():
+    async def fixture_state(request: Request):
+        if denied := fixture_control(request, {"operator", "viewer"}):
+            return denied
         return {
             "scenario": state.scenario,
             "mutations": state.mutations,
@@ -924,7 +994,9 @@ def create_fixture_app(
         }
 
     @app.post("/fixture/scenario/{name}")
-    async def fixture_scenario(name: str):
+    async def fixture_scenario(name: str, request: Request):
+        if denied := fixture_control(request, {"operator"}):
+            return denied
         if name not in SCENARIOS:
             return JSONResponse({"error": "unknown scenario"}, status_code=400)
         state.scenario = name
@@ -951,6 +1023,7 @@ def main() -> None:  # pragma: no cover - process entry point
         tokens=tokens,
         step_seconds=float(os.environ.get("KESTREL_FIXTURE_STEP_SECONDS", "1.5")),
         delay=float(os.environ.get("KESTREL_FIXTURE_DELAY_SECONDS", "2.0")),
+        retest_outcome=os.environ.get("KESTREL_FIXTURE_RETEST_OUTCOME", "fixed"),
     )
     port = int(os.environ.get("KESTREL_FIXTURE_PORT", "8195"))
     uvicorn.run(app, host="127.0.0.1", port=port)

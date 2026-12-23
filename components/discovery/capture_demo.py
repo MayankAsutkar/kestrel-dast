@@ -56,7 +56,8 @@ async def run():
             started = perf_counter()
             for revision in ("one", "two"):
                 corpus, unresolved = normalize(await capture(revision))
-                assert not unresolved
+                if unresolved:
+                    raise ValueError("fixture capture contains unresolved references")
                 (fixtures / f"{revision}.json").write_text(corpus.model_dump_json(), encoding="utf-8")
             timings["capture_and_normalize_ms"] = round((perf_counter() - started) * 1000, 2)
 

@@ -59,7 +59,20 @@ class Authenticator:
             return
         try:
             raw = json.loads(Path(principals_file).read_text(encoding="utf-8"))
+            seen_digests: set[bytes] = set()
             for p in raw["principals"]:
+                if (
+                    not isinstance(p, dict)
+                    or not isinstance(p.get("principal_id"), str)
+                    or not p["principal_id"].strip()
+                ):
+                    raise ValueError("invalid principal identity")
+                if any(
+                    not isinstance(p.get(field), list)
+                    or any(not isinstance(value, str) or not value.strip() for value in p[field])
+                    for field in ("roles", "targets")
+                ):
+                    raise ValueError("invalid principal scope")
                 roles = frozenset(p["roles"])
                 if not roles <= ROLES or not roles:
                     raise ValueError("unknown role")
@@ -68,6 +81,9 @@ class Authenticator:
                 digest = bytes.fromhex(p["token_sha256"])
                 if len(digest) != 32:
                     raise ValueError("bad digest")
+                if digest in seen_digests:
+                    raise ValueError("duplicate credential")
+                seen_digests.add(digest)
                 targets = frozenset(p["targets"])
                 if "*" in targets:
                     raise ValueError("wildcard targets are not permitted")
@@ -85,7 +101,16 @@ class Authenticator:
             raise AuthError(503, "AUTH_UNAVAILABLE")
         if not authorization or not authorization.startswith("Bearer "):
             raise AuthError(401, "UNAUTHENTICATED")
-        presented = hashlib.sha256(authorization[7:].strip().encode()).digest()
+        token = authorization[7:]
+        if (
+            not token
+            or len(token) > 4096
+            or not token.isascii()
+            or not token.isprintable()
+            or any(c.isspace() for c in token)
+        ):
+            raise AuthError(401, "UNAUTHENTICATED")
+        presented = hashlib.sha256(token.encode()).digest()
         found: Principal | None = None
         for digest, principal in self._entries:  # no early exit: constant work per request
             if hmac.compare_digest(digest, presented):

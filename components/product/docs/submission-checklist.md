@@ -37,7 +37,7 @@ values labelled; benchmark refuses fixture input with `--require-live`).
 | K18 | Research / dependency verification | `evidence/security-review.md` (deps, licenses) | — | partial |
 | K19 | Fresh clone, demo rehearsal, submission | `README.md`, `docs/demo-runbook.md` | fresh-venv run in test report | partial (rehearsal pending) |
 | R09 | Owner + ticket with fix | Finding ticket Markdown | `test_ticket_download` | done |
-| R10 | Retest and close | Retest page (request); outcome from events | `test_retest_requires_new_revision` | partial (RetestResult not in V1) |
+| R10 | Retest and close | Retest request, scripted outcome on timeline and in both reports | `test_synthetic_retest_outcome_survives_both_exports_and_scoring` | fixture only (V1 lacks RetestResult) |
 | R11 | Active / zombie / shadow inventory | Inventory page | inventory tests | done |
 | R12 | Six fields per zombie / shadow endpoint | `inventoryFields()` | `logic.test.mjs` | done |
 | R13 | OpenAPI by-product | — | marked unsupported | not_supported (Contract V1) |

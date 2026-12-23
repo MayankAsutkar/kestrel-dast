@@ -62,9 +62,7 @@ class OAuthTransactionStore:
                 raise OAuthTransactionError
             # Enforce the store's lifetime even if a caller passes a later
             # expiry by mistake.
-            self._items[state] = replace(
-                transaction, expires_at=min(transaction.expires_at, now + self._ttl)
-            )
+            self._items[state] = replace(transaction, expires_at=min(transaction.expires_at, now + self._ttl))
 
     def consume(self, state: str | None, browser_binding: str | None) -> OAuthTransaction:
         with self._lock:
@@ -98,11 +96,7 @@ class WindowRateLimiter:
         now = self._clock()
         lookup = (action, key[:128])
         with self._lock:
-            stale = [
-                name
-                for name, hits in self._hits.items()
-                if not hits or hits[-1] <= now - self._window
-            ]
+            stale = [name for name, hits in self._hits.items() if not hits or hits[-1] <= now - self._window]
             for item in stale:
                 del self._hits[item]
             if lookup not in self._hits and len(self._hits) >= self._maximum_keys:

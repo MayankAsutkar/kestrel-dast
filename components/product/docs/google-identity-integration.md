@@ -1,26 +1,66 @@
-# Google identity integration
+# Kestrel Google identity integration
 
-**Implementation status:** server-side OAuth/OIDC code is implemented, but Google sign-in is disabled by default and no genuine Google login has been performed. The button becomes available only when the server has valid OAuth configuration and an explicit subject-to-scoped-token enrollment map. This feature does not authorize users by email domain and does not change Controller or Warden contracts.
+**Google sign-in is disabled by default.** The server-side OAuth 2.0 and OpenID Connect (OIDC) code has been reconciled with the security baseline. A fresh Google login on this candidate still needs verification. See [Verification and release requirements](#verification-and-release-requirements) before enabling the feature outside the isolated local lab.
 
-## Authorization model
+Product shows the Google sign-in button only when the server has valid OAuth settings and an explicit mapping from approved Google subjects to scoped Controller tokens. Email domains grant no access. The Controller and Warden contracts remain unchanged.
 
-Google establishes a human identity. Product accepts only a verified Google ID token with the expected issuer, audience, expiry and nonce. The immutable `(issuer, sub)` identity is then looked up in `GOOGLE_SUBJECT_TOKENS`, a protected server-side map to a unique, individually scoped Controller token. Product calls `GET /v1/session` with that token before creating or rotating the bounded Product session. The token remains in server memory and is used for every subsequent Controller request; Controller continues to enforce roles and target scopes on each operation.
+## How sign-in works
 
-Every enrolled Google subject must have a distinct Controller token that Controller itself binds to the intended Kestrel principal and only the approved roles/scopes. Tokens must not be shared across subjects or mapped to a service identity. Product cannot infer Controller's role/scope map from the V1 session response, so enrollment requires operator review against Controller's trusted identity configuration. If this mapping cannot be maintained, leave Google OAuth disabled and continue using scoped-token login.
+1. **Start the transaction.** `GET /auth/google` creates state, a nonce and a PKCE verifier. Product sends Google the S256 challenge and keeps the verifier on the server. A bounded, process-local store holds the state, nonce, verifier, fixed return path (`/`) and browser binding for five minutes.
+2. **Bind the callback to the browser.** Product sets a random, callback-only cookie with `HttpOnly`, `SameSite=Lax` and `Secure`. The callback consumes the state once and checks the browser binding before exchanging the authorization code.
+3. **Verify the identity.** Authlib exchanges the code and verifies the Google ID token using Google’s pinned discovery document and JSON Web Key Set (JWKS). Product accepts only RS256 signatures and checks the issuer, audience, expiry, nonce and email verification status.
+4. **Check enrollment.** Product identifies the account by the verified issuer and subject (`sub`). For the trusted Google issuer, Product looks up `sub` in the protected server-side `GOOGLE_SUBJECT_TOKENS` map. Unknown or unverified accounts cannot obtain a session.
+5. **Request Controller admission.** Product calls `GET /v1/auth/session` with the enrolled Controller token. It validates the response, including the Controller mode, before creating or rotating the Product session. Controller enforces roles and target scopes on every subsequent request.
+6. **Finish the callback.** Product redirects to `/` to clear callback parameters from the address bar. Provider, mapping or Controller failures deny access and produce a generic message.
 
-No Google token is sent to Controller, persisted after callback handling, or returned to browser code. The browser receives only the existing opaque `HttpOnly` Product session cookie and in-memory CSRF token. The optional profile in `/api/session` contains only the verified name/email needed for the header; it contains no Google subject, ID token, access token, Controller token, role, or scope. Sign-out invalidates the Kestrel session only; it does not sign the user out of their Google account.
+### Session and data handling
 
-## Flow and protections
+- Product keeps the scoped Controller token in server memory. It never forwards Google tokens to Controller, retains them after callback processing or exposes them to browser code.
+- The browser receives an opaque `HttpOnly` Product session cookie and an in-memory CSRF token. The optional profile in `/api/session` contains only the verified name and email needed for the header. It excludes the Google subject, all tokens, roles and scopes.
+- Product retains same-origin and CSRF checks for mutations, session rotation, idle and absolute expiry, and logout. OAuth state protects the login transaction separately from application CSRF checks.
+- Signing out ends the Kestrel session. The user stays signed in to Google.
 
-`GET /auth/google` creates state, nonce and an S256 PKCE verifier; only the challenge is sent to Google. A short-lived (five-minute), bounded, process-local record binds state, nonce, verifier, a fixed `/` return path, and a random browser-binding cookie. That cookie is `HttpOnly`, `SameSite=Lax`, scoped to the callback path and Secure whenever OAuth is enabled. The callback consumes state once and verifies the browser binding before code exchange. Authlib performs the authorization-code exchange and ID-token signature/claim verification against Google's pinned discovery document and JWKS; accepted signing is constrained to RS256. Unknown or unverified identities are denied before session allocation. Provider, mapping, or Controller failures fail closed with generic UI messages.
+## Before enabling Google sign-in
 
-OAuth initiation and callback have bounded per-process rate limits; transaction and Product session stores are also bounded. These controls currently have the same single-process limitation as the existing in-memory Product session store. Do not run multiple Product workers or replicas with OAuth enabled until these stores and rate limits use an approved shared, atomic backend. Existing CSRF checks for Product mutations, same-origin checks, session rotation, idle/absolute session expiration and logout are preserved. OAuth state is additional to, not a replacement for, application CSRF.
+### Review each Controller identity
 
-Google OAuth requires secure cookies. Production callback URIs must be HTTPS. HTTP is explicitly gated to local development: either Product itself binds loopback and the callback port matches `KESTREL_PORT`, or the fixed V5 Docker lab publishes its container port 8115 on host loopback port 8116. The latter exception requires `KESTREL_MODE=lab`, `KESTREL_LAB_CONTAINER=1`, the fixed Controller URL, and `http://127.0.0.1:8116/auth/google/callback`. No arbitrary return URL is accepted. Callback parameters are scrubbed by a fixed-path redirect after processing.
+Assign each approved Google subject a **unique, individually scoped Controller token**. Confirm that Controller binds the token to the intended Kestrel principal with only the approved roles and targets. Never share a token across subjects or use a service identity.
 
-## Configuration
+The V1 session response does not expose the full role and scope mapping. An operator must check each enrollment against Controller’s trusted identity configuration. If the mapping cannot be maintained, keep `GOOGLE_OAUTH_ENABLED=false` and use scoped-token login. Missing configuration never grants access through a fixture or default token.
 
-Keep all values in the deployment secret manager or a gitignored local `.env`; never place real values in source, browser assets, screenshots, tests, audit logs or chat.
+### Run one Product process and one replica
+
+OAuth transactions, Product sessions and rate limits for initiation and callback are bounded and process-local. Run exactly **one Product worker in one replica**. See [Post-merge reconciliation](#post-merge-reconciliation-13-december-2026) for startup checks and deployment limits.
+
+### Choose the callback for your environment
+
+| Environment | Authorized redirect URI | Conditions |
+| --- | --- | --- |
+| Standalone local example | `http://localhost:8315/auth/google/callback` | Product binds to loopback and the callback port matches `KESTREL_PORT`. |
+| V5 Docker lab | `http://127.0.0.1:8116/auth/google/callback` | The fixed lab publishes container port `8115` on host loopback port `8116`. |
+| Production | `https://<product-host>/auth/google/callback` | Use the deployed HTTPS hostname and remove `KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP`. |
+
+Register the exact URI, including the scheme, hostname, port and path. Omit the trailing slash. Start sign-in on the same hostname as the callback. Switching between `localhost` and `127.0.0.1` can break the browser binding.
+
+**Secure cookies are required in every environment.** Only the two local configurations above permit HTTP with `KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP=1`. Product accepts only the fixed return path.
+
+## Google Cloud setup
+
+1. Open Google Auth Platform in an authorized Google Cloud project. Choose **Internal** only for an eligible Workspace organization. Otherwise, choose **External** and add approved test users while the app is in testing. Google test-user access and Kestrel subject enrollment are separate requirements.
+2. Select or create a **Web application** OAuth client. For the V5 lab, use the existing client. Add the exact **Authorized redirect URI** from the table above. This server-side flow requires no JavaScript origin.
+3. Store the client ID and client secret in the appropriate secret store. Product requests only `openid email profile`. It requests neither offline access nor a refresh token.
+4. Review each Controller identity and add its Google subject mapping to Product’s protected configuration.
+5. For production, use separate OAuth clients and secrets for testing and deployment. Restrict the audience and complete any required Google app verification.
+
+## Product configuration
+
+Keep real credentials and subject mappings in a deployment secret manager, a Git-ignored local `.env` or the lab’s private Product file. Never include them in source code, browser assets, screenshots, tests, audit logs or chat. Revoke or rotate an exposed client secret immediately.
+
+Product continues to use `KESTREL_SESSION_TTL_S`, `KESTREL_SESSION_IDLE_TTL_S`, `KESTREL_MAX_SESSIONS` and `KESTREL_COOKIE_SECURE`.
+
+### Standalone local example
+
+This example requires an explicitly approved integrated Controller endpoint and a loopback-only Product bind. Use it only for authorized local development. The isolated synthetic Controller option is described under [Post-merge reconciliation](#post-merge-reconciliation-13-december-2026).
 
 ```dotenv
 KESTREL_MODE=integrated
@@ -36,11 +76,19 @@ KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP=1
 GOOGLE_SUBJECT_TOKENS={"<approved-google-subject>":"<unique-scoped-controller-token>"}
 ```
 
-The local example is only valid on loopback, only for development, and only when Controller is an explicitly approved integrated endpoint. For deployment, use HTTPS and remove `KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP`. `GOOGLE_SUBJECT_TOKENS` is sensitive server-side configuration, not a frontend/public setting. Each token must be unique and have a narrowly scoped Controller identity; enrollment is deny-by-default. `GOOGLE_OAUTH_ENABLED=false` is the safe default. Missing configuration never falls back to a fixture or token.
+Start Product with the approved configuration and open `http://localhost:8315/`.
 
 ### Existing V5 Docker lab on port 8116
 
-The current eight-container lab already mounts a per-service private runtime file at `.live-lab-local/docker/sessions/<active-session>/secrets/product.json`. Enable Google only in that Product file, after reviewing one approved Google `sub` and its unique scoped **viewer** Controller token. Keep its existing lab mode, internal port 8115, bind `0.0.0.0`, and fixed Controller URL. Set `KESTREL_COOKIE_SECURE` to `1` and add these Product-only string entries (substitute real values locally; never commit or send the file):
+Keep the existing eight-container lab running. Review one approved Google `sub` and its unique scoped **viewer** Controller token. Edit only the private file mounted into Product for the active session.
+
+```text
+.live-lab-local/docker/sessions/<active-session>/secrets/product.json
+```
+
+Keep `KESTREL_MODE=lab`, `KESTREL_LAB_CONTAINER=1`, the internal port `8115`, the bind address `0.0.0.0` and the fixed Controller URL. Preserve the host loopback mapping to port `8116`.
+
+**Merge these string entries into the existing JSON object.** Preserve all other keys. The subject map is a JSON-encoded string inside this file.
 
 ```json
 {
@@ -54,25 +102,52 @@ The current eight-container lab already mounts a per-service private runtime fil
 }
 ```
 
-These entries are merged into the existing JSON object, not used to replace it. The file remains gitignored and mounted only into Product. Recreate **only** Product with the active session's `LAB_SESSION_DIR` and `docker compose -f compose.live-lab.yaml -p kestrel-live-v5 up -d --no-build --no-deps --force-recreate product`; do not run `start`, `down`, or a new benchmark. Open `http://127.0.0.1:8116/` for Google sign-in so the initiating browser and callback use the same hostname.
+Keep the file Git-ignored and mounted only into Product. With `LAB_SESSION_DIR` set to the active session directory, recreate **only Product**.
 
-In Google Cloud Console, choose the existing **Web application** OAuth client and register the exact **Authorized redirect URI** `http://127.0.0.1:8116/auth/google/callback` (no trailing slash). Configure the account as an allowed test user if the consent screen is in External testing mode; this is separate from Product's required `sub` enrollment. No JavaScript origin is needed for this server-side flow. After enabling, `/api/meta` must report `google_auth_enabled: true`; verify the Google redirect, callback, refresh, navigation, logout, unknown-subject denial, and scoped-token fallback in the actual browser. Without an authorized client, approved subject, and distinct scoped token, keep OAuth disabled and use the fallback.
+```sh
+docker compose -f compose.live-lab.yaml -p kestrel-live-v5 up -d --no-build --no-deps --force-recreate product
+```
 
-The feature uses the existing `KESTREL_SESSION_TTL_S`, `KESTREL_SESSION_IDLE_TTL_S`, `KESTREL_MAX_SESSIONS`, and `KESTREL_COOKIE_SECURE` settings. Do not set integrated or local Google cookies insecure. The localhost HTTP exception still requires Secure cookies.
+Do not run `start`, `down` or a new benchmark. Open `http://127.0.0.1:8116/` and follow the browser checks below.
 
-## Google Cloud setup
+## Verification and release requirements
 
-1. Select an authorized Google Cloud project and open Google Auth Platform. Configure the consent screen/audience appropriate to the organization: use **Internal** only for an eligible Workspace organization; otherwise use **External** and add authorized test users while in testing.
-2. Create an OAuth client of type **Web application**. Register the exact local redirect URI for the deployment being tested: `http://localhost:8315/auth/google/callback` for the standalone example above, or `http://127.0.0.1:8116/auth/google/callback` for the V5 Docker lab. Production must use the exact HTTPS URI of the deployed callback. No JavaScript origin is required by this server-side redirect flow.
-3. Store the client ID and client secret in the local secret manager or deployment secret store. Set the environment variables above without committing a `.env` file. The only requested scopes are `openid email profile`; no offline access or refresh token is requested.
-4. Create/confirm one distinct scoped Controller identity token per approved Google `sub`. Add the subject-to-token mapping only to protected Product configuration after reviewing each Controller principal's roles and targets. Do not map all users to one operator/service token.
-5. For the standalone example, start Product locally with loopback bind and the approved integrated Controller config. For the V5 Docker lab, retain its fixed eight-container topology and recreate Product only after its protected config is complete. Confirm `/api/meta` reports Google auth enabled, then sign in with an authorized test account. Unknown Google accounts must be denied and must not consume Product session capacity.
-6. For production, use HTTPS callback and secure cookies, restrict the Google audience appropriately, complete any required Google app verification, and use separate testing/production OAuth clients and secrets. Rotate/revoke a client secret immediately if exposed. Disable the feature by setting `GOOGLE_OAUTH_ENABLED=false`, removing the identity mapping, or revoking the user's scoped Controller token.
+**A fresh Google login on this candidate remains unverified.** Before merge or enablement beyond the isolated local lab, obtain fresh login evidence, approval of the security-hardening PR and final approval of the integrated session-admission review. Keep OAuth disabled in the default deployment and Compose configuration.
 
-Google requires the redirect URI to exactly match the registered URI and permits localhost HTTP for local testing; its current server flow is documented in [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server). Google recommends using `sub`, not email, as the stable account identifier and validating signature, issuer, audience and expiry; see [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect). Recheck the Google Cloud console requirements at configuration time.
+Authentication never starts an integrated DAST run. Existing D01–D07 and Warden controls continue to govern those runs.
 
-## Verification status and tests
+### Browser acceptance checklist
 
-Automated tests use a deterministic mocked identity provider and local Controller fixture. They must cover successful mapped identity, unknown identity, token rejection, invalid/replayed/expired state, browser binding, duplicate parameters, cancellation, provider failure, session capacity, session rotation, logout, token-login regression, configuration validation, and public-demo isolation. Authlib's token validator is separately exercised with signed local ID tokens/JWKS for valid and invalid signature, issuer, audience, nonce, expiry and email verification. These tests are not a genuine Google login.
+Use an authorized Google Cloud web client, its registered callback and a controlled test account. Keep the client secret private.
 
-A genuine Google login remains **not verified** until an authorized Google Cloud web OAuth client, its callback registration and a controlled test account are configured. Never request or commit the client secret. The security-hardening PR and final integrated session-admission review must be approved before enabling this beyond the isolated local lab. Integrated DAST remains governed by the existing D01–D07/Warden controls and is not started by authentication.
+- [ ] Confirm that `/api/meta` reports `google_auth_enabled: true` in the configured test environment.
+- [ ] Sign in with an enrolled account. Verify the Google redirect, callback and return to `/` without callback parameters.
+- [ ] Refresh the page and navigate within Kestrel. Confirm the same user remains signed in.
+- [ ] Sign out and confirm that the Kestrel session is invalidated.
+- [ ] Try an unenrolled Google account that can reach the callback. Confirm denial without consuming Product session capacity.
+- [ ] Confirm that scoped-token login still works independently.
+
+### Automated coverage
+
+Tests use a deterministic, mocked identity provider and a local Controller fixture. Required coverage includes mapped and unknown identities, rejected tokens, invalid or expired state, state replay, browser binding, duplicate parameters, cancellation, provider failure, session capacity, rotation, logout, scoped-token login, configuration validation and public-demo isolation.
+
+Separate Authlib tests use locally signed ID tokens and a local JWKS to exercise valid tokens and failures involving signatures, issuer, audience, nonce, expiry and email verification. A genuine Google login still requires the browser checks above.
+
+## Post-merge reconciliation (13 December 2026)
+
+Both Google and scoped-token login validate the canonical Controller admission response, including its mode, before creating or rotating a session in the same `SessionStore`. Both share a bounded counter for in-flight admissions. Controller retains its shared SQLite admission limit. Invalid or incompatible responses allocate no session. ASCII token validation, fresh CSRF tokens, idle and absolute expiry, and logout remain in force.
+
+OAuth rejects values other than `1` for `WEB_CONCURRENCY`, `UVICORN_WORKERS` and `KESTREL_PRODUCT_WORKERS` when set. These checks cannot detect arbitrary launcher flags or external replicas. Deployment review must confirm one process and one replica. Multiple workers or replicas remain unsupported until approved shared, atomic storage and controls cover sessions, OAuth transactions and rate limits.
+
+The explicit localhost exception also permits a standalone synthetic Controller with secure localhost cookies. A genuine Google login in that setup verifies identity only. Integrated deployment and DAST acceptance require separate evidence.
+
+## Disabling access
+
+Set `GOOGLE_OAUTH_ENABLED=false` to disable Google sign-in globally. To withdraw an individual enrollment, remove the subject mapping. Revoke the corresponding scoped Controller token to withdraw its Controller access.
+
+## Google references
+
+Recheck Google’s current requirements when configuring the client.
+
+- [Using OAuth 2.0 for Web Server Applications](https://developers.google.com/identity/protocols/oauth2/web-server)
+- [OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)

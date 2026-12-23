@@ -228,8 +228,10 @@ def benchmark_performance() -> dict[str, object]:
             t0 = time.perf_counter_ns()
             resp, bindings = plan(inp, review)
             t1 = time.perf_counter_ns()
-            assert len(bindings) == min(size, 20)
-            assert len(resp["plans"]) == min(size, 20)
+            if not (len(bindings) == min(size, 20)):
+                raise ValueError("unexpected binding count")
+            if not (len(resp["plans"]) == min(size, 20)):
+                raise ValueError("unexpected plan count")
             samples.append(t1 - t0)
         scaling[str(size)] = _stats_ms(samples)
 
@@ -265,7 +267,8 @@ def benchmark_performance() -> dict[str, object]:
             with repo.connect() as db:
                 loaded = repo.evidence(db, refs)
             evidence_fetch_samples.append(time.perf_counter_ns() - t0)
-            assert len(loaded) == len(refs)
+            if not (len(loaded) == len(refs)):
+                raise ValueError("incomplete fixture read")
 
             v_inp = VerifyInput(
                 run_id=bindings[0].run_id,
@@ -280,7 +283,8 @@ def benchmark_performance() -> dict[str, object]:
                     db, bindings[0], [refs[0]], verdict
                 )
             verify_samples.append(time.perf_counter_ns() - t0)
-            assert finding is not None
+            if not (finding is not None):
+                raise ValueError("expected a finding")
 
             # Retest roundtrip benchmark
             r2_inp, r2_review = _make_plan_input(
@@ -304,7 +308,8 @@ def benchmark_performance() -> dict[str, object]:
             with repo.connect() as db:
                 rt_planned = retest.plan_retest(repo, db, rt_req)
                 rt_binding = repo.binding(db, rt_planned["plans"][0]["plan_id"])
-            assert rt_binding is not None
+            if not (rt_binding is not None):
+                raise ValueError("missing retest binding")
             rt_ev = _make_evidence(
                 rt_binding, observed_access=False, evidence_ref=f"rt-ev-{trial}"
             )
@@ -321,7 +326,8 @@ def benchmark_performance() -> dict[str, object]:
                     ),
                 )
             retest_samples.append(time.perf_counter_ns() - t0)
-            assert rt_out["outcome"] == "fixed"
+            if not (rt_out["outcome"] == "fixed"):
+                raise ValueError("unexpected retest outcome")
 
         # Deduplication benchmark: 50 repeated violation observations across 10 unique resources
         dedup_repo = Repository(db_dir / "dedup.sqlite3")
@@ -349,7 +355,8 @@ def benchmark_performance() -> dict[str, object]:
                         binding,
                     )
                     f = triage.record_verification(db, binding, [ev_ref], v)
-                    assert f is not None
+                    if not (f is not None):
+                        raise ValueError("expected a finding")
                     finding_ids.add(f.finding_id)
         dedup_findings = len(finding_ids)
 

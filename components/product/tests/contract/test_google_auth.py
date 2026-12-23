@@ -57,12 +57,22 @@ class FakeGoogle:
     async def authorization_url(self, *, state, nonce, code_verifier):
         self.started = {"state": state, "nonce": nonce, "code_verifier": code_verifier}
         value = create_s256_code_challenge(code_verifier)
-        query = urlencode({"response_type": "code", "state": state, "nonce": nonce,
-                           "code_challenge": value, "code_challenge_method": "S256"})
+        query = urlencode(
+            {
+                "response_type": "code",
+                "state": state,
+                "nonce": nonce,
+                "code_challenge": value,
+                "code_challenge_method": "S256",
+            }
+        )
         return f"https://accounts.google.com/o/oauth2/v2/auth?{query}"
 
     async def authenticate(self, **kwargs):
-        if kwargs["nonce"] != self.started["nonce"] or kwargs["code_verifier"] != self.started["code_verifier"]:
+        if (
+            kwargs["nonce"] != self.started["nonce"]
+            or kwargs["code_verifier"] != self.started["code_verifier"]
+        ):
             raise ValueError("transaction binding failed")
         return self.profile
 
@@ -73,7 +83,9 @@ class FakeGoogle:
 def make_test_app(*, profile=None, capacity=64):
     fixture = create_fixture_app("valid", TOKENS)
     transport = httpx.ASGITransport(app=fixture)
-    env = oauth_env()
+    env = oauth_env(
+        KESTREL_MODE="standalone", KESTREL_COOKIE_SECURE="1", KESTREL_CONTROLLER_URL="http://127.0.0.1:8295"
+    )
     env["KESTREL_MAX_SESSIONS"] = str(capacity)
     app = create_app(load_settings(env), transport=transport)
     provider = FakeGoogle(profile)
@@ -147,7 +159,12 @@ def test_google_identity_retains_controller_role_limits_and_logout_revokes_sessi
     "profile",
     [
         {"subject": "unknown", "email": "someone@example.test", "email_verified": True, "name": "Unknown"},
-        {"subject": "sub-authorized", "email": "operator@example.test", "email_verified": False, "name": "Operator"},
+        {
+            "subject": "sub-authorized",
+            "email": "operator@example.test",
+            "email_verified": False,
+            "name": "Operator",
+        },
     ],
 )
 def test_unknown_or_unverified_google_identity_never_allocates_session(profile):
@@ -162,7 +179,9 @@ def test_unknown_or_unverified_google_identity_never_allocates_session(profile):
         assert len(app.state.sessions) == 0
 
 
-@pytest.mark.parametrize("mutation", ["wrong-state", "missing-state", "duplicate-state", "replay", "wrong-browser"])
+@pytest.mark.parametrize(
+    "mutation", ["wrong-state", "missing-state", "duplicate-state", "replay", "wrong-browser"]
+)
 def test_state_nonce_transaction_is_bound_single_use_and_replay_safe(mutation):
     app, provider = make_test_app()
     with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:
@@ -454,7 +473,15 @@ def make_provider_and_token(*, claims_overrides=None, wrong_signer=False):
             )
         if request.url == "https://oauth2.googleapis.com/token":
             recorded["token_request"] = request
-            return httpx2.Response(200, json={"access_token": "ephemeral-access", "token_type": "Bearer", "expires_in": 300, "id_token": id_token})
+            return httpx2.Response(
+                200,
+                json={
+                    "access_token": "ephemeral-access",
+                    "token_type": "Bearer",
+                    "expires_in": 300,
+                    "id_token": id_token,
+                },
+            )
         if request.url == "https://www.googleapis.com/oauth2/v3/certs":
             return httpx2.Response(200, json={"keys": [jwk]})
         return httpx2.Response(404)
@@ -478,6 +505,7 @@ def make_provider_and_token(*, claims_overrides=None, wrong_signer=False):
 )
 def test_authlib_validates_signed_id_token_claims_and_google_jwks(overrides, wrong_signer):
     provider, recorded = make_provider_and_token(claims_overrides=overrides, wrong_signer=wrong_signer)
+
     async def run():
         try:
             return await provider.authenticate(
@@ -485,6 +513,7 @@ def test_authlib_validates_signed_id_token_claims_and_google_jwks(overrides, wro
             )
         finally:
             await provider.aclose()
+
     if not overrides and not wrong_signer:
         profile = asyncio.run(run())
         assert profile["subject"] == "sub-authorized"
@@ -518,3 +547,66 @@ def test_authlib_authorization_url_requests_only_oidc_identity_scopes_and_s256()
     assert params["code_challenge"] == [create_s256_code_challenge("a-long-random-pkce-verifier")]
     assert "access_type" not in params
     assert "code_verifier" not in params
+
+
+@pytest.mark.parametrize(
+    "admission",
+    [
+        {"authenticated": True},
+        {"authenticated": False, "mode": "standalone_fixture"},
+        {"authenticated": True, "mode": "integrated"},
+    ],
+)
+def test_google_rejects_invalid_or_incompatible_canonical_admission(admission):
+    app, provider = make_test_app()
+    with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:
+
+        async def call(method, path, **kwargs):
+            assert path == "/v1/auth/session"
+            return admission
+
+        app.state.client.call = call
+        client.get("/auth/google")
+        response = client.get(f"/auth/google/callback?code=code&state={provider.started['state']}")
+        assert response.headers["location"] != "/"
+        assert len(app.state.sessions) == 0
+
+
+@pytest.mark.parametrize("key", ["WEB_CONCURRENCY", "UVICORN_WORKERS", "KESTREL_PRODUCT_WORKERS"])
+def test_google_rejects_multiple_workers(key):
+    with pytest.raises(ConfigError, match="one Product worker"):
+        load_settings(oauth_env(**{key: "2"}))
+
+
+def test_google_and_token_login_share_admission_budget_and_release_on_failure(monkeypatch):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    import server.app as app_module
+
+    monkeypatch.setattr(app_module, "MAX_SESSION_ADMISSIONS_IN_FLIGHT", 1)
+    app, provider = make_test_app()
+    entered = threading.Event()
+    release = threading.Event()
+
+    async def failing_provider(**kwargs):
+        entered.set()
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        raise ValueError("provider unavailable")
+
+    provider.authenticate = failing_provider
+    with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:
+        client.get("/auth/google")
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(
+                client.get, f"/auth/google/callback?code=x&state={provider.started['state']}"
+            )
+            try:
+                assert entered.wait(5)
+                assert client.post("/api/session", json={"token": OPERATOR}).status_code == 429
+                assert len(app.state.sessions) == 0
+            finally:
+                release.set()
+            assert pending.result(timeout=5).headers["location"] != "/"
+        assert client.post("/api/session", json={"token": OPERATOR}).status_code == 200

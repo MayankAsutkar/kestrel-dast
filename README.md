@@ -57,7 +57,11 @@ Controller: <https://localhost:8101>. Product: <https://localhost:8105>. Only th
 
 ## Supported synthetic demonstration
 
-The [Product instructions](components/product/README.md) describe the loopback fixture Controller and Product BFF. Provision operator/deployer tokens privately; there are no defaults. Sign in and keep the **STANDALONE FIXTURE — NOT LIVE** banner visible. Walk through overview → run events → application graph → API inventory → fixture finding and evidence-unavailable detail → approval/audit → cost/budget → report → authenticated deploy revision → retest → candidate unavailable state. The Product demo script (`components/product/scripts/demo_flow.py`) supports an initial fixture run. Retest requires a strictly newer revision. Run IDs are retained per browser session or entered manually because V1 has no list-runs endpoint.
+Follow the [Windows rehearsal guide](components/product/docs/synthetic-demo.md) or the [Product instructions](components/product/README.md) to start the loopback fixture and Product server. Keep the **STANDALONE FIXTURE — NOT LIVE** banner visible.
+
+**Presentation → Login → Register or reuse target → Start run → Approval → Findings → Knowledge Graph → Audit → Cost → Report**
+
+Wait for approval before showing findings. For an optional retest, a separate fixture deployer must first advance the registered revision. Open the original finding, request a retest at that revision and inspect its timeline and report. The fixture supplies a scripted outcome and synthetic reference IDs. A completed run alone says nothing about remediation. V1 keeps recent run IDs per browser session and accepts manually entered IDs.
 
 The local final-submission package contains exact demo routes and screenshots. The candidate page intentionally returns **501 unsupported_feature** in standalone fixture mode; the merged Product correction renders this as unavailable instead of a gateway failure.
 

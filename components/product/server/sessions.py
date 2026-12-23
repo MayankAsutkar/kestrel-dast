@@ -63,13 +63,22 @@ class SessionStore:
         for key in [k for k, s in self._sessions.items() if min(s.expires, s.idle_expires) <= now]:
             del self._sessions[key]
 
+    @staticmethod
+    def validate_token(token: str) -> None:
+        if (
+            not token
+            or len(token) > TOKEN_MAX_LEN
+            or not token.isascii()
+            or not token.isprintable()
+            or any(ch.isspace() for ch in token)
+        ):
+            raise ValueError("invalid token")
+
     def create(
         self, token: str, *, auth_method: str = "scoped_token", identity: dict[str, str] | None = None
     ) -> Session:
-        if not token or len(token) > TOKEN_MAX_LEN or not token.isprintable():
-            raise ValueError("invalid token")
-        if any(ch.isspace() for ch in token):
-            raise ValueError("invalid token")
+        self.validate_token(token)
+
         with self._lock:
             self._purge()
             if len(self._sessions) >= self._max:
@@ -102,13 +111,7 @@ class SessionStore:
         fresh CSRF value; it does not inherit the prior session's run context.
         If the supplied session is absent/expired this behaves like creation.
         """
-        if (
-            not token
-            or len(token) > TOKEN_MAX_LEN
-            or not token.isprintable()
-            or any(ch.isspace() for ch in token)
-        ):
-            raise ValueError("invalid token")
+        self.validate_token(token)
         with self._lock:
             self._purge()
             previous = self._sessions.get(session_id) if session_id else None
