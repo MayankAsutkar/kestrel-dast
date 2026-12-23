@@ -1,0 +1,8 @@
+# Local-only: recordings, logs, browser profile, credentials, dependencies.
+node_modules/
+output/
+logs/
+.edge-profile/
+config.local.json
+*.mkv
+*.mp4

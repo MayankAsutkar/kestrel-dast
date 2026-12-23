@@ -1,0 +1,19 @@
+{
+  "name": "kestrel-demo-automation",
+  "private": true,
+  "type": "module",
+  "description": "Live, OBS-recorded Kestrel product demonstration driven through a real Edge window.",
+  "scripts": {
+    "demo:setup": "node scripts/setup.mjs",
+    "demo:check": "node scripts/preflight.mjs",
+    "demo:browser": "node scripts/browser.mjs",
+    "demo:rehearse": "node scripts/rehearsal.mjs",
+    "demo": "node scripts/recording.mjs",
+    "demo:verify": "node scripts/verification.mjs"
+  },
+  "dependencies": {
+    "koffi": "3.5.1",
+    "obs-websocket-js": "5.0.8",
+    "playwright-core": "1.65.2"
+  }
+}
