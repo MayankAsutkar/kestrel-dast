@@ -327,6 +327,14 @@ export function runFindings(detail) {
   };
 }
 
+export function historicalResolutions(runs, findings) {
+  const currentStatus = new Map(findings.map((finding) => [finding.finding_id, finding.status]));
+  return runs.flatMap((run) => runFindings(run.detail).resolved.map((finding) => ({
+    ...finding,
+    current_status: currentStatus.get(finding.finding_id) || 'not in current catalogue',
+  })));
+}
+
 export function findingTotals(findings) {
   return {
     total: findings.length,
