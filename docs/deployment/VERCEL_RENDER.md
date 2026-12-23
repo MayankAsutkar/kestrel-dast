@@ -1,5 +1,7 @@
 # Kestrel synthetic demo on Vercel and Render
 
+For the current sign-in site, follow [the account workspace deployment guide](WORKSPACE.md). Deploying this older demonstration to the same Vercel project would replace the account site.
+
 Use branch `deployment/hosted-product` for both deployments. Deploy Render first so the Vercel build can link directly to the console.
 
 | Service | Entry points | Access |
