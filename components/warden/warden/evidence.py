@@ -53,6 +53,92 @@ def measure(cap: Capability, res: GatewayResult) -> dict[str, Any]:
     }
 
 
+def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
+    """Extract only fixed fictional lab identifiers; never retain arbitrary response values."""
+    approved = {
+        "booking_id": {"bk-alice-001", "bk-bob-001", "bk-shared-001", "bk-held-001"},
+        "owner_ref": {"user-alice", "user-bob"},
+        "user_ref": {"user-alice", "user-bob"},
+        "agency_ref": {"agency-sun", "agency-moon"},
+        "sensitive_marker": {"LAB-CANARY-ALICE"},
+        "restricted_marker": {"LAB-RESTRICTED-SUN"},
+        "query_ref": {"flight", "flight_or_all"},
+        "result_marker": {"LAB-FLIGHT-BOM", "LAB-SEARCH-ALL"},
+        "resource_ref": {"public_logo", "internal_config"},
+        "resource_marker": {"LAB-PUBLIC-LOGO", "LAB-INTERNAL-CONFIG"},
+    }
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
+        return {}
+    return {
+        key: data[key]
+        for key, values in approved.items()
+        if isinstance(data.get(key), str) and data[key] in values
+    }
+
+
+def synthetic_amounts(res: GatewayResult) -> dict[str, int]:
+    """Retain only bounded fictional integer ledger values in the opt-in lab."""
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return {}
+    if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
+        return {}
+    return {
+        key: data[key]
+        for key in ("fare_minor", "paid_minor", "refunded_minor")
+        if type(data.get(key)) is int and 0 <= data[key] <= 100000
+    }
+
+
+def synthetic_path_field(res: GatewayResult, field: str) -> list[str]:
+    """Extract bounded local paths from one reviewed lab entry-page field."""
+    if res.truncated or res.redirect_blocked:
+        return []
+    try:
+        data = json.loads(res.body)
+    except (ValueError, UnicodeDecodeError):
+        return []
+    if not isinstance(data, dict) or not isinstance(data.get(field), list):
+        return []
+    links = data[field]
+    if len(links) > 16:
+        return []
+    pattern = (
+        r"/assets/[A-Za-z0-9_.-]{1,80}"
+        if field == "scripts"
+        else r"/(?:api|travel)/[A-Za-z0-9_/-]{1,80}"
+    )
+    return sorted(
+        {
+            path
+            for path in links
+            if isinstance(path, str) and re.fullmatch(pattern, path) and "//" not in path
+        }
+    )
+
+
+def synthetic_navigation_links(res: GatewayResult) -> list[str]:
+    return synthetic_path_field(res, "links")
+
+
+def synthetic_script_routes(res: GatewayResult) -> list[str]:
+    """Read only literal local fetch paths in the approved small synthetic JS asset."""
+    if res.truncated or res.redirect_blocked or len(res.body) > 65536:
+        return []
+    try:
+        source = res.body.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    return sorted(
+        set(re.findall(r"""fetch\(["'](/(?:api|travel)/[A-Za-z0-9_/-]{1,80})["']\)""", source))
+    )[:16]
+
+
 def judge(oracle: Oracle, status_code: int) -> str:
     """Reviewed, declarative oracle: never derived from prose or model output."""
     if status_code in oracle.insecure_status:

@@ -27,6 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
 from server import reports
+from server.challenge_public import read_public_challenge
 from server.config import Settings, load_settings
 from server.controller_client import ControllerClient, UpstreamError
 from server.google_auth import (
@@ -209,7 +210,9 @@ def create_app(
         try:
             health = validated(Health, await app.state.client.call("GET", "/v1/health"))
             mode = health["mode"]
-            if settings.mode == "integrated":
+            if settings.mode == "lab":
+                compatible = mode == "lab"
+            elif settings.mode == "integrated":
                 compatible = mode == "integrated"
             else:
                 compatible = mode in STANDALONE_UPSTREAM_MODES
@@ -328,7 +331,15 @@ def create_app(
         # clear the query here to prevent those values appearing in access logs.
         if request.url.path == "/auth/google/callback":
             request.scope["query_string"] = b""
-        if request.url.path.startswith(("/api/", "/v1/")):
+        if request.url.path.startswith(("/api/", "/v1/")) or request.url.path in {
+            "/",
+            "/index.html",
+            "/js/boot.js",
+            "/js/app.js",
+            "/js/pages.js",
+            "/js/lab_pages.js",
+            "/js/challenge_page.js",
+        }:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
         return response
@@ -421,6 +432,76 @@ def create_app(
                 "google_auth_enabled": settings.google_oauth_enabled,
             },
         )
+
+    async def lab_read(request: Request, path: str):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Live lab is unavailable")
+        session = session_for(request)
+        await require_compatible()
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response = await client.get(
+                    f"{settings.controller_url}{path}", headers={"Authorization": f"Bearer {session.token}"}
+                )
+            if response.status_code == 401:
+                sessions.destroy(session.session_id)
+                raise ProductError(401, "unauthenticated", "Controller rejected the session")
+            response.raise_for_status()
+            return envelope(request, response.json())
+        except httpx.HTTPError as exc:
+            raise ProductError(
+                503, "dependency_unavailable", "Live lab Controller unavailable", True
+            ) from exc
+
+    @app.get("/api/lab/runs")
+    async def lab_runs(request: Request):
+        return await lab_read(request, "/runs")
+
+    @app.get("/api/lab/runs/{run_id}")
+    async def lab_run(run_id: Id, request: Request):
+        return await lab_read(request, f"/runs/{run_id}")
+
+    @app.get("/api/lab/findings")
+    async def lab_findings(request: Request):
+        return await lab_read(request, "/findings")
+
+    @app.get("/api/lab/health")
+    async def lab_health(request: Request):
+        return await lab_read(request, "/health")
+
+    @app.get("/api/challenge")
+    async def challenge(request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Blind Challenge is unavailable")
+        session_for(request)
+        if settings.challenge_public_path is None:
+            return envelope(request, {"status": "unavailable"})
+        try:
+            public = read_public_challenge(settings.challenge_public_path)
+        except (OSError, ValueError) as exc:
+            raise ProductError(
+                503, "challenge_unavailable", "Challenge public results are unavailable", True
+            ) from exc
+        return envelope(request, public if public is not None else {"status": "unavailable"})
+
+    @app.post("/api/lab/runs/{run_id}/halt")
+    async def lab_halt(run_id: Id, request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Live lab is unavailable")
+        session, _ = mutation_guard(request)
+        await require_compatible()
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response = await client.post(
+                    f"{settings.controller_url}/runs/{run_id}/halt",
+                    headers={"Authorization": f"Bearer {session.token}"},
+                )
+            if response.status_code in (401, 403):
+                raise ProductError(403, "forbidden", "Operator access required")
+            response.raise_for_status()
+            return envelope(request, response.json())
+        except httpx.HTTPError as exc:
+            raise ProductError(503, "dependency_unavailable", "Live lab halt unavailable", True) from exc
 
     # ------------------------------------------------------------ session
 

@@ -47,7 +47,7 @@ test('index.html has no inline scripts, styles or event handlers', () => {
   assert.ok(!/<style/i.test(html), 'inline style element');
   assert.ok(!/\sstyle=/i.test(html), 'style attribute');
   assert.ok(!/\son[a-z]+=/i.test(html), 'inline event handler');
-  assert.ok(/<script type="module" src="\/js\/app\.js">/.test(html));
+  assert.ok(/<script type="module" src="\/js\/boot\.js\?v=[a-z0-9-]+">/.test(html));
 });
 
 test('the bearer token input is never persisted by the UI', () => {

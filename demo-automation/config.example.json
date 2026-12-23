@@ -1,0 +1,9 @@
+{
+  "transitions": "auto",
+  "productUrl": "http://127.0.0.1:8116",
+  "controllerHealthUrl": "http://127.0.0.1:8112/health",
+  "cdpPort": 9333,
+  "encoder": "nvenc",
+  "video": { "width": 1920, "height": 1080, "fps": 60 },
+  "obs": { "host": "127.0.0.1", "port": 4455, "profile": "KestrelDemo", "collection": "KestrelDemo" }
+}

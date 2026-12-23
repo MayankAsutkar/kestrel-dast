@@ -34,6 +34,7 @@ class GatewayResult:
     truncated: bool
     redirect_blocked: bool
     app_revision: str | None
+    deprecated: bool = False
 
 
 def render_path(template: str, params: dict[str, str]) -> str:
@@ -103,8 +104,11 @@ class Gateway:
                 async with client.stream("GET", url, headers=headers, extensions=ext) as resp:
                     ctype = resp.headers.get("content-type", "")[:64]
                     rev = resp.headers.get("x-app-revision")
+                    deprecated = resp.headers.get("deprecation", "").lower() == "true"
                     if 300 <= resp.status_code < 400:
-                        return GatewayResult(resp.status_code, ctype, b"", False, True, rev)
+                        return GatewayResult(
+                            resp.status_code, ctype, b"", False, True, rev, deprecated
+                        )
                     buf = bytearray()
                     truncated = False
                     async for chunk in resp.aiter_bytes():
@@ -113,7 +117,9 @@ class Gateway:
                             truncated = True
                             del buf[lim.max_response_bytes :]
                             break
-                    return GatewayResult(resp.status_code, ctype, bytes(buf), truncated, False, rev)
+                    return GatewayResult(
+                        resp.status_code, ctype, bytes(buf), truncated, False, rev, deprecated
+                    )
         except httpx.TimeoutException as exc:
             raise GatewayError("timeout", "timeout") from exc
         except httpx.HTTPError as exc:

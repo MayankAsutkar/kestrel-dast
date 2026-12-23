@@ -5,6 +5,7 @@ import base64
 import json
 import time
 from dataclasses import replace
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
@@ -257,6 +258,99 @@ def test_google_oauth_loopback_http_is_available_for_isolated_standalone_only():
     # A standalone Product cannot point at a remote Controller.
     with pytest.raises(ConfigError):
         load_settings({**env, "KESTREL_CONTROLLER_URL": "https://controller.example.test"})
+
+
+def test_google_oauth_local_lab_uses_only_fixed_host_loopback_publish():
+    env = oauth_env(
+        KESTREL_MODE="lab",
+        KESTREL_LAB_CONTAINER="1",
+        KESTREL_CONTROLLER_URL="http://controller:8111",
+        KESTREL_PORT="8115",
+        KESTREL_BIND_HOST="0.0.0.0",
+        KESTREL_ALLOW_NON_LOOPBACK_BIND="1",
+        KESTREL_COOKIE_SECURE="1",
+        GOOGLE_REDIRECT_URI="http://127.0.0.1:8116/auth/google/callback",
+    )
+    assert load_settings(env).google_oauth_enabled is True
+    for changes in (
+        {"KESTREL_GOOGLE_ALLOW_LOOPBACK_HTTP": "0"},
+        {"KESTREL_COOKIE_SECURE": "0"},
+        {"KESTREL_LAB_CONTAINER": "0"},
+        {"KESTREL_MODE": "integrated"},
+        {"KESTREL_CONTROLLER_URL": "http://other:8111"},
+        {"GOOGLE_REDIRECT_URI": "http://localhost:8115/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://localhost:8116/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://localhost:8117/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://127.0.0.1:8115/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://127.0.0.1:8117/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://127.0.0.1:8116/auth/google/callback/"},
+        {"GOOGLE_REDIRECT_URI": "https://127.0.0.1:8116/auth/google/callback"},
+        {"GOOGLE_REDIRECT_URI": "http://0.0.0.0:8116/auth/google/callback"},
+        {"KESTREL_PORT": "8116"},
+        {"KESTREL_BIND_HOST": "192.0.2.10"},
+        {"KESTREL_CONTROLLER_URL": "http://controller:8111/"},
+    ):
+        with pytest.raises(ConfigError):
+            load_settings({**env, **changes})
+    compose = (Path(__file__).resolve().parents[4] / "compose.live-lab.yaml").read_text()
+    assert 'ports: ["127.0.0.1:8116:8115"]' in compose
+
+
+def test_google_oauth_local_lab_sets_secure_cookies_and_enforces_viewer_limits():
+    env = oauth_env(
+        subject_map={"sub-viewer": VIEWER},
+        KESTREL_MODE="lab",
+        KESTREL_LAB_CONTAINER="1",
+        KESTREL_CONTROLLER_URL="http://controller:8111",
+        KESTREL_PORT="8115",
+        KESTREL_BIND_HOST="0.0.0.0",
+        KESTREL_ALLOW_NON_LOOPBACK_BIND="1",
+        KESTREL_COOKIE_SECURE="1",
+        GOOGLE_REDIRECT_URI="http://127.0.0.1:8116/auth/google/callback",
+    )
+    settings = load_settings(env)
+    assert settings.google_redirect_uri == "http://127.0.0.1:8116/auth/google/callback"
+    assert settings.cookie_secure is True
+    fixture = create_fixture_app("valid", TOKENS)
+    app = create_app(settings, transport=httpx.ASGITransport(app=fixture))
+    provider = FakeGoogle(
+        {
+            "subject": "sub-viewer",
+            "email": "viewer@example.test",
+            "email_verified": True,
+            "name": "Lab Viewer",
+        }
+    )
+    app.state.google_provider = provider
+    with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:
+        start = client.get("/auth/google")
+        assert start.status_code == 302
+        tx_cookie = start.headers["set-cookie"].lower()
+        assert "secure" in tx_cookie
+        assert "httponly" in tx_cookie
+        assert "samesite=lax" in tx_cookie
+        state = provider.started["state"]
+        callback = client.get(f"/auth/google/callback?code=lab-code&state={state}")
+        assert callback.status_code == 303
+        assert callback.headers["location"] == "/"
+        session_cookie = callback.headers["set-cookie"].lower()
+        assert "secure" in session_cookie
+        assert "httponly" in session_cookie
+        assert "samesite=strict" in session_cookie
+        session = client.get("/api/session").json()["data"]
+        assert session["authenticated"] is True
+        assert session["auth_method"] == "google"
+        refused = client.post(
+            "/api/v1/targets",
+            json={"data": TARGET},
+            headers={"X-Kestrel-CSRF": session["csrf"], "Idempotency-Key": "lab-google-viewer-0001"},
+        )
+        assert refused.status_code == 503
+        assert refused.json()["error"]["code"] == "controller_mode_mismatch"
+        logout = client.delete("/api/session", headers={"X-Kestrel-CSRF": session["csrf"]})
+        assert logout.status_code == 200
+        assert client.get("/api/session").json()["data"]["authenticated"] is False
+        assert client.get("/api/lab/runs").status_code == 401
 
 
 def test_oauth_return_path_is_fixed_and_callback_error_consumes_transaction():

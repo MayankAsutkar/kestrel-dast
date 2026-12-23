@@ -56,7 +56,7 @@ async def test_ot02_allowed_observation_is_minimal_and_audit_correlated(env_vuln
         assert r.status_code == 200, r.text
         items = r.json()["data"]["items"]
         assert [i["endpoint_ref"] for i in items] == ["ep-me", "ep-bookings"]
-        assert items[0]["field_names"] == ["role", "user_ref"]
+        assert items[0]["field_names"] == ["agency_ref", "role", "user_ref"]
         assert all(i["source"] == "traffic" and i["confidence"] is None for i in items)
         # nothing but names: no user ids, booking ids or owners appear anywhere in the output
         assert "user-alice" not in r.text and "bk-alice-001" not in r.text

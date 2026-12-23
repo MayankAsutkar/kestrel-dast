@@ -163,7 +163,7 @@ $$('[data-preview]').forEach(button => button.addEventListener('click', () => {
   panel.replaceChildren();
   const label = document.createElement('span');
   label.className = 'microLabel';
-  label.textContent = 'ILLUSTRATIVE PREVIEW · NO LIVE FINDINGS';
+  label.textContent = 'CONSOLE PREVIEW';
   const heading = document.createElement('h3');
   heading.textContent = previews[index][0];
   const cards = document.createElement('div');
@@ -294,9 +294,9 @@ async function updateEnvironment() {
       ? 'DEMO ENVIRONMENT'
       : !meta.controller.reachable ? 'CONTROLLER UNAVAILABLE'
       : !meta.controller.compatible || !meta.controller.health?.ready ? 'EXECUTION NOT READY'
-      : 'CONTROLLER READY';
+      : 'SYSTEMS ONLINE';
     status.querySelector('span').textContent = label;
-    status.className = `systemTag ${label === 'CONTROLLER READY' ? 'good' : label === 'DEMO ENVIRONMENT' ? 'warning' : 'bad'}`;
+    status.className = `systemTag ${label === 'SYSTEMS ONLINE' ? 'good' : label === 'DEMO ENVIRONMENT' ? 'warning' : 'bad'}`;
   } catch {
     status.querySelector('span').textContent = 'STATUS UNAVAILABLE';
     status.className = 'systemTag bad';

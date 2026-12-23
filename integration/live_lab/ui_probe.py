@@ -1,0 +1,295 @@
+"""Developer-performed browser validation of every live Product presentation route."""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import UTC, datetime
+
+import httpx
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import sync_playwright
+
+from .docker_cli import SESSION_ROOT, active_session
+
+ROUTES = {
+    "overview": "Command Center",
+    "onboarding": "Targets & Runs",
+    "inventory": "API Inventory",
+    "graph": "Knowledge Graph",
+    "deployments": "Deployment Intelligence",
+    "scan": "Activity Timeline",
+    "replay": "Mission Replay",
+    "findings": "Findings",
+    "warden": "Warden Safety Center",
+    "cost": "Budget & Cost",
+    "reports": "Reports",
+    "retest": "Retest History",
+    "lab": "Live Lab",
+    "challenge": "Blind Challenge",
+}
+# Live Lab and Blind Challenge stay reachable by URL but are not listed in the sidebar.
+NAV_ROUTES = [route for route in ROUTES if route not in ("lab", "challenge")]
+
+
+def main() -> None:
+    session = active_session()
+    folder = SESSION_ROOT / session
+    credentials = json.loads((folder / "operator.json").read_text())
+    headers = {"Authorization": f"Bearer {credentials['viewer']}"}
+    with httpx.Client(trust_env=False, timeout=5) as client:
+        runs_response = client.get("http://127.0.0.1:8112/runs", headers=headers)
+        findings_response = client.get(
+            "http://127.0.0.1:8112/findings", headers=headers
+        )
+        runs_response.raise_for_status()
+        findings_response.raise_for_status()
+        runs = runs_response.json()
+        findings = findings_response.json()
+    revision = runs[0]["revision"] if runs else "no-run"
+    errors: list[str] = []
+    requests: list[str] = []
+    checks: dict[str, bool] = {}
+    headings: dict[str, str] = {}
+    with sync_playwright() as playwright:
+        last_error = None
+        for channel in ("chrome", "msedge"):
+            try:
+                browser = playwright.chromium.launch(channel=channel, headless=True)
+                break
+            except PlaywrightError as exc:
+                last_error = exc
+        else:
+            raise RuntimeError("no local Chromium browser could launch") from last_error
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        page.on("pageerror", lambda error: errors.append(str(error)[:200]))
+        page.on(
+            "console",
+            lambda message: (
+                errors.append(message.text[:200]) if message.type == "error" else None
+            ),
+        )
+        page.on(
+            "response",
+            lambda response: (
+                requests.append(f"{response.status} {response.url.split('8116')[-1]}")
+                if "/api/" in response.url
+                else None
+            ),
+        )
+        page.on(
+            "requestfailed",
+            lambda request: requests.append(f"FAILED {request.url.split('8116')[-1]}"),
+        )
+        page.goto("http://127.0.0.1:8116/", wait_until="domcontentloaded")
+        page.wait_for_url("**/landing.html", timeout=15000)
+        checks["signed_out_root_redirects_to_landing"] = page.url.endswith(
+            "/landing.html"
+        )
+        page.goto("http://127.0.0.1:8116/#/login", wait_until="domcontentloaded")
+        page.locator("#tokenInput").fill(credentials["viewer"])
+        page.get_by_role("button", name="Sign in").click()
+        page.get_by_role("heading", name="Command Center", exact=True).wait_for(
+            timeout=15000
+        )
+        checks["default_command_center"] = (
+            page.locator("#content h1").inner_text() == "Command Center"
+        )
+        nav_labels = [
+            re.sub(r"^\s*\d+\s*", "", label).strip()
+            for label in page.locator("#nav a").all_text_contents()
+        ]
+        checks["full_navigation"] = nav_labels == [
+            ROUTES[route] for route in NAV_ROUTES
+        ]
+        checks["desktop_sidebar_fits"] = page.locator("#nav").evaluate(
+            "nav => nav.scrollHeight <= nav.clientHeight"
+        )
+        checks["sidebar_routes"] = page.locator("#nav a").evaluate_all(
+            "nodes => nodes.map(node => node.getAttribute('href'))"
+        ) == [f"#/{route}" for route in NAV_ROUTES]
+        checks["presentation_link_removed"] = (
+            page.locator('a[href*="presentation"]').count() == 0
+        )
+        page.keyboard.press("Control+k")
+        page.get_by_role("searchbox", name="Search commands").fill("Judge Presentation")
+        checks["presentation_search_removed"] = (
+            page.locator("#commandPalette a").count() == 0
+        )
+        page.keyboard.press("Escape")
+        checks["live_origin"] = page.locator("#originBanner").is_hidden()
+        for route, heading in ROUTES.items():
+            page.goto(f"http://127.0.0.1:8116/#/{route}", wait_until="domcontentloaded")
+            try:
+                page.get_by_role("heading", name=heading, exact=True).wait_for(
+                    timeout=15000
+                )
+            except Exception as exc:
+                detail = page.locator("#content").inner_text()[:300]
+                state = page.evaluate(
+                    "async () => { const m = await import('/js/app.js'); return {token: m.state.token, route: m.state.route.page, authenticated: m.state.session.authenticated}; }"
+                )
+                raise RuntimeError(
+                    f"route {route} did not render at {page.url}: {detail}; state: {state}; browser errors: {errors}; requests: {requests[-20:]}"
+                ) from exc
+            actual = page.locator("#content h1").first.inner_text()
+            headings[route] = actual
+            body = page.locator("#content").inner_text()
+            checks[f"route_{route}"] = (
+                actual == heading and "Page failed to load" not in body
+            )
+            checks[f"origin_{route}"] = page.locator("#originBanner").is_hidden()
+            if route == "inventory" and runs:
+                observed = runs[0]["detail"].get("inventory", [])
+                checks["inventory_matches_acquired"] = all(
+                    item["path"] in body for item in observed
+                )
+                page.screenshot(
+                    path=str(folder / f"ui-inventory-{revision}.png"), full_page=True
+                )
+            if route == "overview" and runs:
+                checks["current_revision_matches_acquired"] = (
+                    runs[0]["revision"] in body
+                )
+            if route == "lab" and runs:
+                checks["selected_checks_match_acquired"] = all(
+                    item["plan_id"] in body
+                    for item in runs[0]["detail"].get("tests", [])
+                )
+            if route == "deployments":
+                checks["deployment_revisions_match_acquired"] = all(
+                    item["revision"] in body for item in runs
+                )
+            if route == "graph" and runs:
+                checks["graph_evidence_matches_acquired"] = all(
+                    item["evidence_ref"] in body
+                    for item in runs[0]["detail"].get("inventory", [])
+                    if item.get("evidence_ref")
+                )
+            if route == "warden" and runs:
+                checks["warden_receipts_match_acquired"] = all(
+                    item["receipt_id"] in body
+                    for item in runs[0]["detail"].get("receipts", [])
+                )
+            if route == "cost" and runs:
+                count = runs[0]["detail"].get("metrics", {}).get("request_count")
+                checks["request_count_matches_acquired"] = count is not None and bool(
+                    re.search(rf"Warden requests\s+{count}\b", body)
+                )
+            if route == "retest" and runs:
+                checks["retests_match_acquired"] = all(
+                    item["title"] in body
+                    for run in runs
+                    for item in run["detail"].get("findings", [])
+                    if item.get("status") == "resolved"
+                )
+            if route == "findings":
+                checks["findings_match_acquired"] = all(
+                    item["title"] in body for item in findings
+                )
+                checks["finding_row_count"] = page.locator(
+                    "#content table tbody tr"
+                ).count() == max(len(findings), 1)
+            if route == "challenge":
+                checks["challenge_expected_hidden"] = (
+                    "Hidden from Kestrel" in body or "No challenge selected" in body
+                )
+                page.screenshot(
+                    path=str(folder / f"ui-challenge-{revision}.png"), full_page=True
+                )
+            if route == "overview":
+                page.screenshot(
+                    path=str(folder / f"ui-command-center-{revision}.png"),
+                    full_page=True,
+                )
+        if findings:
+            fid = findings[0]["finding_id"]
+            page.goto(
+                f"http://127.0.0.1:8116/#/finding?id={fid}",
+                wait_until="domcontentloaded",
+            )
+            page.locator("#content h1").wait_for(timeout=15000)
+            checks["finding_detail"] = (
+                page.locator("#content h1").inner_text() == findings[0]["title"]
+            )
+        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.get_by_role("heading", name="Command Center", exact=True).wait_for(
+            timeout=15000
+        )
+        page.get_by_role("navigation", name="Pages").get_by_role(
+            "link", name="API Inventory"
+        ).click()
+        page.get_by_role("heading", name="API Inventory").wait_for(timeout=15000)
+        checks["sidebar_link_navigation"] = page.url.endswith("#/inventory")
+        if len(runs) > 1:
+            selected = runs[1]
+            page.locator("#runInput").fill(selected["run_id"])
+            page.get_by_role("button", name="Open run").click()
+            page.get_by_role("navigation", name="Pages").get_by_role(
+                "link", name="Deployment Intelligence"
+            ).click()
+            page.get_by_role("heading", name="Deployment Intelligence").wait_for(
+                timeout=15000
+            )
+            checks["selected_run_persists"] = (
+                f"run={selected['run_id']}" in page.url
+                and selected["run_id"] in page.locator("#content").inner_text()
+            )
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.locator("#content h1").wait_for(timeout=15000)
+        checks["mobile_command_center"] = (
+            page.locator("#content h1").inner_text() == "Command Center"
+        )
+        page.screenshot(path=str(folder / f"ui-mobile-{revision}.png"), full_page=True)
+        page.goto("http://127.0.0.1:8116/#/challenge", wait_until="domcontentloaded")
+        page.get_by_role("heading", name="Blind Challenge", exact=True).wait_for(
+            timeout=15000
+        )
+        checks["mobile_challenge"] = (
+            page.locator("#content h1").inner_text() == "Blind Challenge"
+        )
+        checks["mobile_challenge_no_page_overflow"] = page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        )
+        page.screenshot(
+            path=str(folder / f"ui-challenge-mobile-{revision}.png"), full_page=True
+        )
+        for static_page in ("landing.html", "demo.html"):
+            response = page.goto(
+                f"http://127.0.0.1:8116/{static_page}", wait_until="domcontentloaded"
+            )
+            checks[f"static_{static_page}"] = (
+                response is not None
+                and response.status == 200
+                and page.locator("h1").count() > 0
+            )
+        response = page.request.get("http://127.0.0.1:8116/presentation.html")
+        checks["presentation_route_removed"] = (
+            response is not None and response.status == 404
+        )
+        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.get_by_role("button", name="Sign out").click()
+        page.locator("#tokenInput").wait_for(state="visible", timeout=10000)
+        checks["logout_auth_gate"] = page.locator("#tokenInput").is_visible()
+        checks["no_browser_errors"] = not errors
+        browser.close()
+    report = {
+        "kind": "developer_performed_product_route_probe",
+        "recorded_at": datetime.now(UTC).isoformat(),
+        "revision": runs[0]["revision"] if runs else None,
+        "checks": checks,
+        "headings": headings,
+        "sidebar_entries": nav_labels,
+        "browser_errors": errors,
+    }
+    path = folder / f"ui-probe-{revision}.json"
+    path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"{path}: {sum(checks.values())}/{len(checks)} checks passed")
+    if not all(checks.values()):
+        print(json.dumps({k: v for k, v in checks.items() if not v}, indent=2))
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

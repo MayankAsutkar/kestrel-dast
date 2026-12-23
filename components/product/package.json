@@ -4,7 +4,7 @@
   "type": "module",
   "description": "UI tests and build tooling. The served UI has no runtime npm install requirement.",
   "scripts": {
-    "test": "node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs",
+    "test": "node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs tests/ui/lab_state.test.mjs",
     "test:e2e": "playwright test",
     "build:visuals": "esbuild ui/js/three-bird.js --bundle --minify --format=esm --target=es2020 --outfile=ui/js/three-bird.bundle.js"
   },

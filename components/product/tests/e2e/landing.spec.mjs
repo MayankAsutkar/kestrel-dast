@@ -52,7 +52,7 @@ test('public experience is interactive and usable at desktop and mobile widths',
 });
 
 test('console command palette lists supported pages and closes by keyboard', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/login');
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search commands' }).fill('warden');

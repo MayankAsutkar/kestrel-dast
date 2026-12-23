@@ -270,3 +270,100 @@ export function localToUtcIso(value) {
 export function parseRefList(text) {
   return String(text || '').split(',').map((s) => s.trim()).filter(Boolean);
 }
+
+// ---------------------------------------------------------------- live lab state
+// Runs arrive newest first (Controller orders by insertion). With no explicit run the views
+// follow the latest deployment; an explicit older run is a historical selection.
+export function selectRun(runs, requestedId) {
+  const latest = runs[0] || null;
+  if (!requestedId) return { run: latest, latest, mode: latest ? 'latest' : 'empty' };
+  const run = runs.find((item) => item.run_id === requestedId) || null;
+  if (!run) return { run: null, latest, mode: 'missing' };
+  return { run, latest, mode: run.run_id === latest?.run_id ? 'latest' : 'historical' };
+}
+
+export function isActiveRun(item) {
+  return ['queued', 'running'].includes(item?.status);
+}
+
+// Deployment progress from recorded boundaries only. A stage is "active" only while the run is
+// still running and the previous boundary has been recorded; nothing advances on a timer.
+const LAB_STAGES = [
+  ['received', 'Deployment event received', 'T0'],
+  ['discovery', 'Application discovery', 'T2'],
+  ['plan', 'Impact analysed, checks selected', 'T3'],
+  ['checks', 'Warden-mediated checks', 'verification_completed'],
+  ['verify', 'Verification verdict', 'verification_completed'],
+  ['complete', 'Results recorded', 'completed_at'],
+];
+
+export function deploymentStages(item) {
+  const d = item?.detail || {};
+  const ts = d.timestamps || {};
+  const running = isActiveRun(item);
+  let open = true;
+  return LAB_STAGES.map(([key, label, boundary]) => {
+    let status;
+    if (ts[boundary]) status = 'done';
+    else if (running && open) { status = 'active'; open = false; }
+    else status = running ? 'pending' : 'not_reached';
+    const stage = { key, label, status, at: ts[boundary] || null };
+    if (key === 'discovery') stage.detail = d.inventory?.length ? `${d.inventory.length} endpoints observed` : null;
+    if (key === 'checks') {
+      const done = d.tests?.length || 0;
+      stage.detail = d.planned_checks ? `${done} of ${d.planned_checks} checks` : (done ? `${done} checks` : null);
+    }
+    if (key === 'verify' && d.verification) stage.detail = d.verification.outcome;
+    return stage;
+  });
+}
+
+// Per-run finding view: what this run confirmed and what this run's retest resolved.
+export function runFindings(detail) {
+  const items = detail?.findings || [];
+  return {
+    confirmed: items.filter((f) => f.status === 'open' && f.run_id === detail.run_id),
+    resolved: items.filter((f) => f.status === 'resolved' && f.retest_run_id === detail.run_id),
+  };
+}
+
+export function findingTotals(findings) {
+  return {
+    total: findings.length,
+    open: findings.filter((f) => f.status === 'open').length,
+    resolved: findings.filter((f) => f.status === 'resolved').length,
+  };
+}
+
+// Refund integrity from the Verification record of one run: synthetic minor units, no currency.
+export function refundExposure(records) {
+  if (!records || !Number.isFinite(records.paid_minor) || !Number.isFinite(records.refunded_minor)) return null;
+  const paid = records.paid_minor;
+  const refunded = records.refunded_minor;
+  const excess = Math.max(0, refunded - paid);
+  const pct = (value) => (paid > 0 ? Math.round((value / paid) * 1000) / 10 : null);
+  return { paid, refunded, fare: records.fare_minor ?? null, excess,
+    refundedPct: pct(refunded), excessPct: pct(excess), withinRule: refunded <= paid };
+}
+
+// Classification of each observed path across revisions, oldest first.
+export function classificationHistory(runs) {
+  const ordered = [...runs].filter((r) => r.detail?.inventory?.length).reverse();
+  const paths = [...new Set(ordered.flatMap((r) => r.detail.inventory.map((i) => `${i.method} ${i.path}`)))];
+  return {
+    revisions: ordered.map((r) => ({ revision: r.revision, run_id: r.run_id })),
+    rows: paths.map((key) => {
+      const cells = ordered.map((r) => r.detail.inventory.find((i) => `${i.method} ${i.path}` === key)?.classification || null);
+      return { endpoint: key, cells, changed: new Set(cells.filter(Boolean)).size > 1 };
+    }),
+  };
+}
+
+export function formatDuration(ms) {
+  if (!Number.isFinite(ms)) return null;
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`;
+}
+
+export function formatUnits(value) {
+  return Number.isFinite(value) ? value.toLocaleString('en-US') : null;
+}

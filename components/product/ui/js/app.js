@@ -3,6 +3,7 @@ import { del, get, post, setCsrf } from './api.js';
 import { alertBox, h, mount } from './dom.js';
 import { explainError, isSafeId } from './logic.js';
 import { PAGES } from './pages.js';
+import { LAB_PAGES } from './lab_pages.js';
 
 export const state = {
   meta: null,
@@ -13,7 +14,7 @@ export const state = {
 };
 
 const AUTH_ERROR_MESSAGES = {
-  google_unavailable: 'Google sign-in is not configured for this deployment. Use an authorized scoped token or read-only demo.',
+  google_unavailable: 'Google sign-in is not configured for this deployment. Contact your Kestrel administrator.',
   access_denied: 'This Google identity is not enrolled for Kestrel access. Contact your Kestrel administrator.',
   sign_in_cancelled: 'Google sign-in was cancelled.',
   temporarily_unavailable: 'Sign-in is temporarily unavailable. Please wait and try again.',
@@ -27,16 +28,21 @@ if (authError && Object.hasOwn(AUTH_ERROR_MESSAGES, authError)) {
 }
 
 const NAV = [
-  ['Overview', [['overview', 'Command Center'], ['scan', 'Activity Timeline']]],
-  ['Application intelligence', [['onboarding', 'Targets & runs'], ['deployments', 'Deployment intelligence'], ['graph', 'Knowledge Graph'], ['inventory', 'API Inventory']]],
-  ['Security operations', [['findings', 'Findings'], ['retest', 'Retesting'], ['replay', 'Mission replay'], ['candidate', 'Synthetic candidate']]],
-  ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports']]],
+  ['Overview', [['overview', 'Command Center']]],
+  ['Application intelligence', [['onboarding', 'Targets & Runs'], ['inventory', 'API Inventory'], ['graph', 'Knowledge Graph'], ['deployments', 'Deployment Intelligence']]],
+  ['Security operations', [['scan', 'Activity Timeline'], ['replay', 'Mission Replay'], ['findings', 'Findings']]],
+  ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports'], ['retest', 'Retest History']]],
 ];
+// The live lab adds its recorded evaluation summary; standalone fixture mode has no such page.
+const LAB_NAV = [...NAV.slice(0, -1), ['Governance', [...NAV.at(-1)[1], ['evaluation', 'Evaluation']]]];
+
+function navigationGroups() { return state.meta?.product_mode === 'lab' ? LAB_NAV : NAV; }
 
 function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query] = raw.split('?');
-  const page = PAGES[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
+  const available = state.meta?.product_mode === 'lab' ? LAB_PAGES : PAGES;
+  const page = available[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
   return { page, params: new URLSearchParams(query || '') };
 }
 
@@ -69,7 +75,7 @@ function renderPill() {
   } else if (meta) {
     const hl = meta.controller.health;
     tone = !hl.ready ? 'warn' : meta.product_mode === 'standalone' ? 'fixture' : 'up';
-    text = `Controller ${hl.ready ? 'ready' : 'not ready'} · ${hl.mode} · contract ${hl.contract_version}`;
+    text = hl.ready ? 'All systems operational' : 'Degraded — a component is not ready';
   }
   mount(el, h('span', { class: `ctlDot ${tone}`, 'aria-hidden': 'true' }), h('span', {}, text));
 }
@@ -78,6 +84,15 @@ function renderBanner() {
   renderPill();
   const el = document.getElementById('originBanner');
   const meta = state.meta;
+  el.hidden = false;
+  const footer = document.getElementById('legalFooter');
+  if (footer) footer.textContent = meta?.product_mode === 'lab'
+    ? 'Kestrel · Agentic real-time DAST · Null Syndicate'
+    : meta?.product_mode === 'standalone'
+      ? 'Kestrel Product · Contract V1.0 · Standalone fixture data is synthetic and never evidence of a live assessment.'
+      : meta
+        ? 'Kestrel Product · Contract V1.0 · Authenticated Controller records subject to scope and Warden policy.'
+        : 'Kestrel Product · Checking data origin.';
   if (!meta) {
     el.className = 'originBanner error';
     el.textContent = 'Product server unreachable — no data shown.';
@@ -93,6 +108,11 @@ function renderBanner() {
   } else if (c.ready === false) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER NOT READY (controller reports ready=false) — results may be unavailable`;
+  } else if (meta.product_mode === 'lab') {
+    // Healthy lab: no banner. Error states above still show one.
+    el.className = 'originBanner';
+    el.textContent = '';
+    el.hidden = true;
   } else if (meta.product_mode === 'standalone') {
     el.className = 'originBanner fixture';
     el.textContent = `STANDALONE FIXTURE — NOT LIVE · controller mode "${c.health.mode}" · all records are synthetic`;
@@ -105,7 +125,7 @@ function renderBanner() {
 function renderNav() {
   const nav = document.getElementById('nav');
   let n = 0;
-  mount(nav, NAV.map(([group, items]) => [
+  mount(nav, navigationGroups().map(([group, items]) => [
     h('div', { class: 'navGroup', 'aria-hidden': 'true' }, group),
     items.map(([key, label]) => {
       n += 1;
@@ -120,7 +140,9 @@ function renderNav() {
 function renderRunPicker() {
   const box = document.getElementById('runPicker');
   const input = h('input', {
-    id: 'runInput', list: 'recentRuns', placeholder: 'Run ID (e.g. from Onboarding)', value: runId() || '',
+    id: 'runInput', list: 'recentRuns',
+    placeholder: state.meta?.product_mode === 'lab' ? 'Following latest deployment' : 'Run ID (e.g. from Onboarding)',
+    value: runId() || '',
     'aria-label': 'Run ID', autocomplete: 'off', spellcheck: 'false', maxlength: 256,
   });
   const recent = h('datalist', { id: 'recentRuns' }, state.session.run_ids.map((r) => h('option', { value: r })));
@@ -136,6 +158,15 @@ function renderRunPicker() {
     },
   }, 'Open run');
   mount(box, h('label', { for: 'runInput', class: 'small' }, 'Run'), input, recent, open, msg);
+  if (state.meta?.product_mode === 'lab' && state.session.authenticated) {
+    get('/api/lab/runs').then(response => {
+      if (!recent.isConnected) return;
+      const ids = response.data.map(item => item.run_id).filter(isSafeId);
+      state.session.run_ids = ids;
+      mount(recent, ids.map(id => h('option', { value: id })));
+      // Without an explicit run the views follow the latest deployment; never pre-fill a stale ID.
+    }).catch(() => { /* Page reports lab availability; no fixture fallback. */ });
+  }
 }
 
 function renderAuth() {
@@ -145,14 +176,14 @@ function renderAuth() {
     return;
   }
   const identity = state.session.identity;
-  const display = identity?.name || (state.session.auth_method === 'google' ? 'Google account' : 'Scoped token');
+  const display = identity?.name || (state.session.auth_method === 'google' ? 'Google account' : 'Operator');
   const initials = identity?.name?.trim()?.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
     || display.slice(0, 1).toUpperCase();
   mount(box,
     identity ? h('span', { class: 'authIdentity', title: 'Authenticated Kestrel session' },
       h('span', { class: 'authAvatar', 'aria-hidden': 'true' }, initials),
-      h('span', { class: 'authIdentityText' }, h('strong', {}, display), h('small', {}, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token')))
-      : h('span', { class: 'small muted' }, state.session.auth_method === 'google' ? 'Google sign-in' : 'Scoped token session'),
+      h('span', { class: 'authIdentityText' }, h('strong', {}, display), h('small', {}, state.session.auth_method === 'google' ? 'Google sign-in' : 'Console access')))
+      : h('span', { class: 'small muted' }, state.session.auth_method === 'google' ? 'Google sign-in' : 'Console access'),
     h('button', {
       type: 'button',
       on: {
@@ -160,7 +191,7 @@ function renderAuth() {
           try { await del('/api/session'); } catch { /* session may already be gone */ }
           setCsrf(null);
           state.session = { authenticated: false, run_ids: [], auth_method: null, identity: null };
-          render();
+          location.replace('/landing.html');
         },
       },
     }, 'Sign out'));
@@ -223,8 +254,10 @@ function loginView(root) {
       h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
         ? 'Authorized identities only · Kestrel permissions remain server-controlled.'
         : 'Configuration required · Google sign-in is not enabled for this deployment.'),
-      h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')),
-      form,
+      // Google-only sign-in; the token form appears only if Google is not configured.
+      state.meta?.google_auth_enabled !== true
+        ? [h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')), form]
+        : null,
       h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
        h('div', { class: 'loginLinks' }, h('a', { href: '/demo.html' }, 'Explore read-only synthetic demo'), h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
 }
@@ -259,6 +292,8 @@ export function handleAuthError(err) {
 export async function render() {
   state.token += 1;
   const token = state.token;
+  document.body.classList.remove('booting');
+  if (state.session.authenticated && isLoginRoute()) history.replaceState(null, '', '/#/overview');
   state.route = parseRoute();
   renderNav();
   renderRunPicker();
@@ -266,7 +301,7 @@ export async function render() {
   const root = document.getElementById('content');
   if (!state.session.authenticated) { document.body.classList.add('authGate'); loginView(root); return; }
   document.body.classList.remove('authGate');
-  const page = PAGES[state.route.page];
+  const page = state.meta?.product_mode === 'lab' ? LAB_PAGES[state.route.page] : PAGES[state.route.page];
   mount(root, h('p', { class: 'spinner' }, 'Loading…'));
   try {
     await page(root, { token, params: state.route.params, runId: runId() });
@@ -287,7 +322,7 @@ function openPalette() {
   const onKey = (event) => { if (event.key === 'Escape') close(); };
   const renderResults = () => {
     const query = input.value.trim().toLowerCase();
-    const pages = NAV.flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
+    const pages = navigationGroups().flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
     const runs = state.session.authenticated
       ? state.session.run_ids.filter(id => id.toLowerCase().includes(query)).slice(0, 8) : [];
     mount(results,
@@ -313,8 +348,15 @@ window.addEventListener('keydown', (event) => {
     openPalette();
   }
 });
+// Signed-out visitors start on the public site; the console's sign-in lives at /#/login.
+function isLoginRoute() { return location.hash.startsWith('#/login'); }
+
 (async () => {
   await Promise.all([refreshMeta(), refreshSession()]);
+  if (!state.session.authenticated && !state.authNotice && !isLoginRoute()) {
+    location.replace('/landing.html');
+    return;
+  }
   await render();
   setInterval(refreshMeta, 15000);
 })();

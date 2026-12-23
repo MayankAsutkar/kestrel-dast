@@ -1,5 +1,9 @@
 # Kestrel — agentic, change-aware DAST with a safety boundary
 
+## V5 isolated live laboratory (developer validation)
+
+The opt-in [V5 lab runbook](integration/live_lab/README.md) starts two isolated synthetic travel fixtures and five Kestrel roles. Warden is the only service attached to the target network. A controlled V1 → V2 → V3 deployment sequence produces seven evidence-bound finding categories and secure retests. Discovery follows live navigation and script links through Warden's reviewed allowlist, observes six APIs in the main fixture, and classifies active, zombie, shadow, and unknown routes using acquired evidence. The production integrated deployment below retains its deny-all gates; see the runbook for measured outcomes and remaining limits.
+
 Kestrel is a five-component TBO VoyageHack prototype for discovering application changes, planning bounded security checks, enforcing scope and approvals, and presenting evidence with its provenance. The integrated V4 deployment is deliberately **deny-all and unready**: active dispatch and integrated approvals await owner decisions and independent safety acceptance. The complete operator walkthrough currently uses an explicitly labelled **standalone synthetic fixture**, not acquired vulnerability evidence.
 
 ## Problem and solution

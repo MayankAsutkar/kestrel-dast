@@ -25,3 +25,4 @@ benchmarks/evaluator_private/*
 *.cer
 .env.*
 !.env.example
+.live-lab-local/
