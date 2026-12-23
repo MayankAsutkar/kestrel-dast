@@ -314,7 +314,12 @@ def test_google_oauth_local_lab_sets_secure_cookies_and_enforces_viewer_limits()
     fixture = create_fixture_app("valid", TOKENS)
     app = create_app(settings, transport=httpx.ASGITransport(app=fixture))
     provider = FakeGoogle(
-        {"subject": "sub-viewer", "email": "viewer@example.test", "email_verified": True, "name": "Lab Viewer"}
+        {
+            "subject": "sub-viewer",
+            "email": "viewer@example.test",
+            "email_verified": True,
+            "name": "Lab Viewer",
+        }
     )
     app.state.google_provider = provider
     with TestClient(app, base_url="https://testserver", follow_redirects=False) as client:

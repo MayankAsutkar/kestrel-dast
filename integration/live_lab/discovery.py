@@ -1,13 +1,14 @@
 """Live observations are acquired by the real Warden observe endpoint."""
+
 from __future__ import annotations
 
-import os
 import hashlib
 import json
+import os
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
-from typing import Literal
 
 from .common import LIMITS, TARGET, warden_call
 
@@ -26,17 +27,27 @@ def inferred_openapi(inventory: list[dict], revision: str) -> dict:
     paths: dict[str, dict] = {}
     for item in inventory:
         path = item["path"]
-        parameters = [{"name": part[1:-1], "in": "path", "required": True, "schema": {}}
-                      for part in path.split("/") if part.startswith("{") and part.endswith("}")]
+        parameters = [
+            {"name": part[1:-1], "in": "path", "required": True, "schema": {}}
+            for part in path.split("/")
+            if part.startswith("{") and part.endswith("}")
+        ]
         paths.setdefault(path, {})[item["method"].lower()] = {
             "parameters": parameters,
             "responses": {"default": {"description": "Response schema not inferred"}},
             "x-evidence-refs": [item["evidence_ref"]],
             "x-inventory-classification": item["classification"],
         }
-    return {"openapi": "3.1.0", "info": {"title": "Kestrel live observed API", "version": revision},
-            "paths": paths, "x-inferred": True,
-            "x-limitations": ["Approved synthetic observations only", "Authentication and response schemas not inferred"]}
+    return {
+        "openapi": "3.1.0",
+        "info": {"title": "Kestrel live observed API", "version": revision},
+        "paths": paths,
+        "x-inferred": True,
+        "x-limitations": [
+            "Approved synthetic observations only",
+            "Authentication and response schemas not inferred",
+        ],
+    }
 
 
 @app.get("/health")
@@ -48,35 +59,67 @@ async def health():
 async def discover(req: DiscoverRequest, authorization: str = Header(default="")):
     if authorization != f"Bearer {os.environ['LAB_PEER_TOKEN']}":
         raise HTTPException(401, "unauthorized")
-    observed = await warden_call("POST", "/v1/observe", os.environ["LAB_DISCOVERY_TOKEN"], {
-        "run_id": req.run_id, "target_ref": TARGET, "identity_ref": "id-alice",
-        "approved_observation_capability_ref": "cap.observe_secondary" if req.fixture == "secondary" else "cap.observe_dynamic",
-        "limits_ref": LIMITS,
-    })
+    observed = await warden_call(
+        "POST",
+        "/v1/observe",
+        os.environ["LAB_DISCOVERY_TOKEN"],
+        {
+            "run_id": req.run_id,
+            "target_ref": TARGET,
+            "identity_ref": "id-alice",
+            "approved_observation_capability_ref": "cap.observe_secondary"
+            if req.fixture == "secondary"
+            else "cap.observe_dynamic",
+            "limits_ref": LIMITS,
+        },
+    )
     items = observed["items"]
     validated = []
     measurements = {}
     for item in items:
-        if item["target_ref"] != TARGET or item["run_id"] != req.run_id or item["source"] != "traffic":
+        if (
+            item["target_ref"] != TARGET
+            or item["run_id"] != req.run_id
+            or item["source"] != "traffic"
+        ):
             raise HTTPException(502, "observation provenance mismatch")
-        raw = await warden_call("GET", f"/v1/evidence/{item['evidence_ref']}", os.environ["LAB_DISCOVERY_TOKEN"])
+        raw = await warden_call(
+            "GET",
+            f"/v1/evidence/{item['evidence_ref']}",
+            os.environ["LAB_DISCOVERY_TOKEN"],
+        )
         rec, measurement = raw["record"], raw["measurement"]
-        digest = hashlib.sha256(json.dumps(measurement, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
-        if (rec["evidence_ref"] != item["evidence_ref"] or rec["run_id"] != req.run_id or
-            rec["target_ref"] != TARGET or rec["revision"] != req.revision or
-            rec["source"] != "actual_lab" or rec["artifact_digest"] != digest or
-            measurement["status_code"] != 200 or measurement["truncated"] or
-            measurement["redirect_blocked"] or
-            measurement.get("execution_binding", {}).get("identity_ref") != item["identity_ref"] or
-            measurement["allowlisted_fields_present"] != item["field_names"]):
+        digest = hashlib.sha256(
+            json.dumps(
+                measurement, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest()
+        if (
+            rec["evidence_ref"] != item["evidence_ref"]
+            or rec["run_id"] != req.run_id
+            or rec["target_ref"] != TARGET
+            or rec["revision"] != req.revision
+            or rec["source"] != "actual_lab"
+            or rec["artifact_digest"] != digest
+            or measurement["status_code"] != 200
+            or measurement["truncated"]
+            or measurement["redirect_blocked"]
+            or measurement.get("execution_binding", {}).get("identity_ref")
+            != item["identity_ref"]
+            or measurement["allowlisted_fields_present"] != item["field_names"]
+        ):
             raise HTTPException(502, "observation evidence mismatch")
         measurements[item["route_template"]] = measurement
         validated.append((item, rec, measurement))
     entry = measurements.get("/", {})
     navigation = set(entry.get("lab_navigation_links", []))
     retired = set(entry.get("lab_retired_links", []))
-    script_routes = set().union(*(set(measurement.get("lab_script_routes", []))
-                                  for measurement in measurements.values()))
+    script_routes = set().union(
+        *(
+            set(measurement.get("lab_script_routes", []))
+            for measurement in measurements.values()
+        )
+    )
     inventory = []
     for item, rec, measurement in validated:
         path = item["route_template"]
@@ -84,20 +127,33 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
             continue
         if path in navigation:
             classification = "active"
-        elif path in retired and path in req.previous_active_paths and measurement.get("lab_deprecated") is True:
+        elif (
+            path in retired
+            and path in req.previous_active_paths
+            and measurement.get("lab_deprecated") is True
+        ):
             classification = "zombie"
         elif path in script_routes:
             classification = "shadow"
         else:
             classification = "unknown"
-        inventory.append({
-            "method": item["method"], "path": item["route_template"],
-            "classification": classification, "identity_ref": item["identity_ref"],
-            "revision": rec["revision"],
-            "field_names": item["field_names"], "observed_at": item["observed_at"],
-            "evidence_ref": item["evidence_ref"],
-        })
-    return {"run_id": req.run_id, "revision": req.revision, "inventory": inventory,
-            "inferred_openapi": inferred_openapi(inventory, req.revision),
-            "evidence_refs": [i["evidence_ref"] for i in items],
-            "audit_refs": observed["audit_refs"]}
+        inventory.append(
+            {
+                "method": item["method"],
+                "path": item["route_template"],
+                "classification": classification,
+                "identity_ref": item["identity_ref"],
+                "revision": rec["revision"],
+                "field_names": item["field_names"],
+                "observed_at": item["observed_at"],
+                "evidence_ref": item["evidence_ref"],
+            }
+        )
+    return {
+        "run_id": req.run_id,
+        "revision": req.revision,
+        "inventory": inventory,
+        "inferred_openapi": inferred_openapi(inventory, req.revision),
+        "evidence_refs": [i["evidence_ref"] for i in items],
+        "audit_refs": observed["audit_refs"],
+    }

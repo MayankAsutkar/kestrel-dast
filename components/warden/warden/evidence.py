@@ -73,8 +73,11 @@ def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
         return {}
     if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
         return {}
-    return {key: data[key] for key, values in approved.items()
-            if isinstance(data.get(key), str) and data[key] in values}
+    return {
+        key: data[key]
+        for key, values in approved.items()
+        if isinstance(data.get(key), str) and data[key] in values
+    }
 
 
 def synthetic_amounts(res: GatewayResult) -> dict[str, int]:
@@ -85,8 +88,11 @@ def synthetic_amounts(res: GatewayResult) -> dict[str, int]:
         return {}
     if not isinstance(data, dict) or res.truncated or res.redirect_blocked:
         return {}
-    return {key: data[key] for key in ("fare_minor", "paid_minor", "refunded_minor")
-            if type(data.get(key)) is int and 0 <= data[key] <= 100000}
+    return {
+        key: data[key]
+        for key in ("fare_minor", "paid_minor", "refunded_minor")
+        if type(data.get(key)) is int and 0 <= data[key] <= 100000
+    }
 
 
 def synthetic_path_field(res: GatewayResult, field: str) -> list[str]:
@@ -102,10 +108,18 @@ def synthetic_path_field(res: GatewayResult, field: str) -> list[str]:
     links = data[field]
     if len(links) > 16:
         return []
-    pattern = (r"/assets/[A-Za-z0-9_.-]{1,80}" if field == "scripts" else
-               r"/(?:api|travel)/[A-Za-z0-9_/-]{1,80}")
-    return sorted({path for path in links if isinstance(path, str) and
-                   re.fullmatch(pattern, path) and "//" not in path})
+    pattern = (
+        r"/assets/[A-Za-z0-9_.-]{1,80}"
+        if field == "scripts"
+        else r"/(?:api|travel)/[A-Za-z0-9_/-]{1,80}"
+    )
+    return sorted(
+        {
+            path
+            for path in links
+            if isinstance(path, str) and re.fullmatch(pattern, path) and "//" not in path
+        }
+    )
 
 
 def synthetic_navigation_links(res: GatewayResult) -> list[str]:
@@ -120,7 +134,9 @@ def synthetic_script_routes(res: GatewayResult) -> list[str]:
         source = res.body.decode("utf-8")
     except UnicodeDecodeError:
         return []
-    return sorted(set(re.findall(r'''fetch\(["'](/(?:api|travel)/[A-Za-z0-9_/-]{1,80})["']\)''', source)))[:16]
+    return sorted(
+        set(re.findall(r"""fetch\(["'](/(?:api|travel)/[A-Za-z0-9_/-]{1,80})["']\)""", source))
+    )[:16]
 
 
 def judge(oracle: Oracle, status_code: int) -> str:

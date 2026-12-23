@@ -1,4 +1,5 @@
 """Load only this service's mounted lab secrets, then exec its process."""
+
 from __future__ import annotations
 
 import json

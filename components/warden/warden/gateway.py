@@ -106,7 +106,9 @@ class Gateway:
                     rev = resp.headers.get("x-app-revision")
                     deprecated = resp.headers.get("deprecation", "").lower() == "true"
                     if 300 <= resp.status_code < 400:
-                        return GatewayResult(resp.status_code, ctype, b"", False, True, rev, deprecated)
+                        return GatewayResult(
+                            resp.status_code, ctype, b"", False, True, rev, deprecated
+                        )
                     buf = bytearray()
                     truncated = False
                     async for chunk in resp.aiter_bytes():
@@ -115,7 +117,9 @@ class Gateway:
                             truncated = True
                             del buf[lim.max_response_bytes :]
                             break
-                    return GatewayResult(resp.status_code, ctype, bytes(buf), truncated, False, rev, deprecated)
+                    return GatewayResult(
+                        resp.status_code, ctype, bytes(buf), truncated, False, rev, deprecated
+                    )
         except httpx.TimeoutException as exc:
             raise GatewayError("timeout", "timeout") from exc
         except httpx.HTTPError as exc:

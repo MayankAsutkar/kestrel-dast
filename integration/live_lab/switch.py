@@ -1,4 +1,5 @@
 """Run inside the target container to deploy an approved local revision."""
+
 from __future__ import annotations
 
 import json
@@ -13,7 +14,10 @@ def main() -> None:
     config = json.loads(Path("/run/secrets/runtime").read_text())
     request = urllib.request.Request(
         f"http://127.0.0.1:8199/__lab/patch/{sys.argv[1]}",
-        data=b"", method="POST", headers={"X-Observer-Token": config["LAB_OBSERVER_TOKEN"]})
+        data=b"",
+        method="POST",
+        headers={"X-Observer-Token": config["LAB_OBSERVER_TOKEN"]},
+    )
     with urllib.request.urlopen(request, timeout=3) as response:
         print(json.load(response)["revision"])
 

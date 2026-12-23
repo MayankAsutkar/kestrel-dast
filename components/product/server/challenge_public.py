@@ -22,16 +22,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 MAX_PUBLIC_BYTES = 64 * 1024
 
 
-def _matches_latency(summary: "Latency", measured: list[int | float | None]) -> bool:
+def _matches_latency(summary: Latency, measured: list[int | float | None]) -> bool:
     samples = sorted(value for value in measured if value is not None)
     if summary.n != len(samples):
         return False
     if not samples:
         return summary.median is None and summary.p95_nearest_rank is None
-    return (math.isclose(summary.median, statistics.median(samples), rel_tol=1e-9, abs_tol=1e-9)
-            and math.isclose(summary.p95_nearest_rank,
-                             samples[math.ceil(len(samples) * .95) - 1],
-                             rel_tol=1e-9, abs_tol=1e-9))
+    return math.isclose(
+        summary.median, statistics.median(samples), rel_tol=1e-9, abs_tol=1e-9
+    ) and math.isclose(
+        summary.p95_nearest_rank, samples[math.ceil(len(samples) * 0.95) - 1], rel_tol=1e-9, abs_tol=1e-9
+    )
 
 
 class _Strict(BaseModel):
@@ -99,12 +100,16 @@ class Scorecard(_Strict):
             expected_recall = self.tp / (self.tp + self.fn) if self.tp + self.fn else None
             expected_f1 = (
                 2 * expected_precision * expected_recall / (expected_precision + expected_recall)
-                if expected_precision is not None and expected_recall is not None
-                and expected_precision + expected_recall else
-                (0.0 if expected_precision is not None and expected_recall is not None else None)
+                if expected_precision is not None
+                and expected_recall is not None
+                and expected_precision + expected_recall
+                else (0.0 if expected_precision is not None and expected_recall is not None else None)
             )
-        for actual, expected in ((self.precision, expected_precision),
-                                 (self.recall, expected_recall), (self.f1, expected_f1)):
+        for actual, expected in (
+            (self.precision, expected_precision),
+            (self.recall, expected_recall),
+            (self.f1, expected_f1),
+        ):
             if (actual is None) != (expected is None) or (
                 actual is not None and not math.isclose(actual, expected, rel_tol=1e-9, abs_tol=1e-9)
             ):
@@ -140,8 +145,7 @@ class PublicChallenge(_Strict):
         if any(result.run_id not in self.run_ids for result in self.actual_results):
             raise ValueError("challenge result run is not listed")
         if any(
-            not isinstance(run_id, str)
-            or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", run_id)
+            not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}", run_id)
             for run_id in self.run_ids
         ):
             raise ValueError("invalid challenge run IDs")
@@ -170,19 +174,26 @@ class PublicChallenge(_Strict):
             except ValueError as exc:
                 raise ValueError("invalid challenge recording timestamp") from exc
         if self.status == "finalized":
-            if (self.scorecard is None or self.scorecard.total_selected != len(ids)
+            if (
+                self.scorecard is None
+                or self.scorecard.total_selected != len(ids)
                 or self.scorecard.submitted_cases != len(result_ids)
                 or self.scorecard.latency_ms.n > len(self.run_ids)
-                or (self.scorecard.finding_latency_ms is not None
-                    and self.scorecard.finding_latency_ms.n > len(self.run_ids))):
+                or (
+                    self.scorecard.finding_latency_ms is not None
+                    and self.scorecard.finding_latency_ms.n > len(self.run_ids)
+                )
+            ):
                 raise ValueError("finalized challenge requires a reconciled scorecard")
             if self.run_measurements:
-                if not _matches_latency(self.scorecard.latency_ms,
-                                        [item.total_run_ms for item in self.run_measurements]):
+                if not _matches_latency(
+                    self.scorecard.latency_ms, [item.total_run_ms for item in self.run_measurements]
+                ):
                     raise ValueError("run latency summary does not match measurements")
-                if (self.scorecard.finding_latency_ms is None or
-                    not _matches_latency(self.scorecard.finding_latency_ms,
-                                         [item.change_to_finding_ms for item in self.run_measurements])):
+                if self.scorecard.finding_latency_ms is None or not _matches_latency(
+                    self.scorecard.finding_latency_ms,
+                    [item.change_to_finding_ms for item in self.run_measurements],
+                ):
                     raise ValueError("finding latency summary does not match measurements")
         elif self.scorecard is not None:
             raise ValueError("non-final challenge must not reveal a scorecard")

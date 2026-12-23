@@ -1,4 +1,5 @@
 """Second separately running, fictional travel fixture with a different API shape."""
+
 from __future__ import annotations
 
 import os
@@ -34,7 +35,9 @@ def create_app() -> FastAPI:
 
     @app.get("/")
     async def entry():
-        return {"links": ["/travel/session", "/travel/offers", "/travel/itineraries", "/travel/trips"]}
+        return {
+            "links": ["/travel/session", "/travel/offers", "/travel/itineraries", "/travel/trips"]
+        }
 
     @app.get("/health")
     async def health():
@@ -74,5 +77,9 @@ def create_app() -> FastAPI:
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(create_app(), host=os.environ.get("LAB_BIND", "127.0.0.1"),
-                port=int(os.environ.get("LAB_PORT", "8200")), log_level="warning")
+    uvicorn.run(
+        create_app(),
+        host=os.environ.get("LAB_BIND", "127.0.0.1"),
+        port=int(os.environ.get("LAB_PORT", "8200")),
+        log_level="warning",
+    )

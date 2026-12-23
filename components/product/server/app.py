@@ -332,7 +332,12 @@ def create_app(
         if request.url.path == "/auth/google/callback":
             request.scope["query_string"] = b""
         if request.url.path.startswith(("/api/", "/v1/")) or request.url.path in {
-            "/", "/index.html", "/js/boot.js", "/js/app.js", "/js/pages.js", "/js/lab_pages.js",
+            "/",
+            "/index.html",
+            "/js/boot.js",
+            "/js/app.js",
+            "/js/pages.js",
+            "/js/lab_pages.js",
             "/js/challenge_page.js",
         }:
             response.headers["Cache-Control"] = "no-store"
@@ -435,8 +440,9 @@ def create_app(
         await require_compatible()
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
-                response = await client.get(f"{settings.controller_url}{path}",
-                                            headers={"Authorization": f"Bearer {session.token}"})
+                response = await client.get(
+                    f"{settings.controller_url}{path}", headers={"Authorization": f"Bearer {session.token}"}
+                )
             if response.status_code == 401:
                 sessions.destroy(session.session_id)
                 raise ProductError(401, "unauthenticated", "Controller rejected the session")
@@ -486,8 +492,10 @@ def create_app(
         await require_compatible()
         try:
             async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
-                response = await client.post(f"{settings.controller_url}/runs/{run_id}/halt",
-                                             headers={"Authorization": f"Bearer {session.token}"})
+                response = await client.post(
+                    f"{settings.controller_url}/runs/{run_id}/halt",
+                    headers={"Authorization": f"Bearer {session.token}"},
+                )
             if response.status_code in (401, 403):
                 raise ProductError(403, "forbidden", "Operator access required")
             response.raise_for_status()

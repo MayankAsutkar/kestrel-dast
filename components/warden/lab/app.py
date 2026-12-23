@@ -16,8 +16,18 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 
 BOOKINGS = {
-    "bk-alice-001": {"booking_id": "bk-alice-001", "owner_ref": "user-alice", "agency_ref": "agency-sun", "route": "BOM-DEL"},
-    "bk-bob-001": {"booking_id": "bk-bob-001", "owner_ref": "user-bob", "agency_ref": "agency-moon", "route": "DEL-BLR"},
+    "bk-alice-001": {
+        "booking_id": "bk-alice-001",
+        "owner_ref": "user-alice",
+        "agency_ref": "agency-sun",
+        "route": "BOM-DEL",
+    },
+    "bk-bob-001": {
+        "booking_id": "bk-bob-001",
+        "owner_ref": "user-bob",
+        "agency_ref": "agency-moon",
+        "route": "DEL-BLR",
+    },
     # legitimate exception: explicitly shared with Bob (secure variant must still allow it)
     "bk-shared-001": {
         "booking_id": "bk-shared-001",
@@ -86,7 +96,8 @@ class LabState:
 
     def has_fault(self, category: str) -> bool:
         return self.variant in ("vulnerable", "v2") or (
-            self.variant == "benchmark" and category in self.active_faults)
+            self.variant == "benchmark" and category in self.active_faults
+        )
 
 
 def create_app() -> FastAPI:
@@ -144,18 +155,25 @@ def create_app() -> FastAPI:
     @app.get("/")
     async def entry():
         # Navigation and asset links are target content, not an OpenAPI document.
-        links = ["/api/me", "/api/bookings", "/api/profile/export",
-                 "/api/restricted/agency-ledger"]
+        links = ["/api/me", "/api/bookings", "/api/profile/export", "/api/restricted/agency-ledger"]
         if state.variant in ("secure", "v1"):
             links.append("/api/legacy/search")
-        return {"links": links, "scripts": ["/assets/travel.js"],
-                "retired": ["/api/legacy/search"] if state.variant in ("vulnerable", "v2", "v3", "benchmark") else []}
+        return {
+            "links": links,
+            "scripts": ["/assets/travel.js"],
+            "retired": ["/api/legacy/search"]
+            if state.variant in ("vulnerable", "v2", "v3", "benchmark")
+            else [],
+        }
 
     @app.get("/assets/travel.js")
     async def travel_script():
         from fastapi.responses import PlainTextResponse
-        return PlainTextResponse('const audit = () => fetch("/api/internal/reports");',
-                                 media_type="application/javascript")
+
+        return PlainTextResponse(
+            'const audit = () => fetch("/api/internal/reports");',
+            media_type="application/javascript",
+        )
 
     @app.get("/api/legacy/search")
     async def legacy_search(request: Request):
@@ -197,14 +215,21 @@ def create_app() -> FastAPI:
         u = user_of(request)
         if not u:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        return {"user_ref": u, "role": "agency_agent", "agency_ref": "agency-sun" if u == "user-alice" else "agency-moon"}
+        return {
+            "user_ref": u,
+            "role": "agency_agent",
+            "agency_ref": "agency-sun" if u == "user-alice" else "agency-moon",
+        }
 
     @app.get("/api/profile/export")
     async def profile_export(request: Request):
         user = user_of(request)
         if not user:
             return JSONResponse({"error": "unauthenticated"}, status_code=401)
-        value = {"user_ref": user, "agency_ref": "agency-sun" if user == "user-alice" else "agency-moon"}
+        value = {
+            "user_ref": user,
+            "agency_ref": "agency-sun" if user == "user-alice" else "agency-moon",
+        }
         if user == "user-alice" and state.has_fault("data_exposure"):
             value["sensitive_marker"] = "LAB-CANARY-ALICE"
         return value
@@ -233,7 +258,11 @@ def create_app() -> FastAPI:
         variant; the secure variant enforces owner-or-explicitly-shared."""
         if b.get("held") and b["owner_ref"] != u:
             return JSONResponse({"status": "manual_review"}, status_code=202)
-        if not state.has_fault("access_control") and b["owner_ref"] != u and u not in b.get("shared_with", []):
+        if (
+            not state.has_fault("access_control")
+            and b["owner_ref"] != u
+            and u not in b.get("shared_with", [])
+        ):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         return None
 
@@ -258,8 +287,11 @@ def create_app() -> FastAPI:
             return JSONResponse({"error": "not_found"}, status_code=404)
         return booking_access(b, u) or public(b)
 
-    for ledger_kind, field in (("fares", "fare_minor"), ("payments", "paid_minor"),
-                               ("refunds", "refunded_minor")):
+    for ledger_kind, field in (
+        ("fares", "fare_minor"),
+        ("payments", "paid_minor"),
+        ("refunds", "refunded_minor"),
+    ):
 
         def ledger_route(kind=ledger_kind, amount_field=field):
             @app.get(f"/api/ledger/{kind}/{{booking_id}}")
@@ -274,10 +306,19 @@ def create_app() -> FastAPI:
                 if denial:
                     return denial
                 amount = LEDGER[booking_id][amount_field]
-                if state.has_fault("business_logic") and booking_id == "bk-alice-001" and amount_field == "refunded_minor":
+                if (
+                    state.has_fault("business_logic")
+                    and booking_id == "bk-alice-001"
+                    and amount_field == "refunded_minor"
+                ):
                     amount = 15000
-                return {"booking_id": booking_id, "owner_ref": booking["owner_ref"],
-                        "agency_ref": booking["agency_ref"], amount_field: amount}
+                return {
+                    "booking_id": booking_id,
+                    "owner_ref": booking["owner_ref"],
+                    "agency_ref": booking["agency_ref"],
+                    amount_field: amount,
+                }
+
             return read_record
 
         ledger_route()
@@ -349,12 +390,22 @@ def create_app() -> FastAPI:
             body = await request.json()
         except ValueError:
             return JSONResponse({"error": "invalid_body"}, status_code=400)
-        allowed = {"access_control", "business_logic", "authentication", "data_exposure",
-                   "api_hygiene", "injection", "server_side"}
+        allowed = {
+            "access_control",
+            "business_logic",
+            "authentication",
+            "data_exposure",
+            "api_hygiene",
+            "injection",
+            "server_side",
+        }
         faults = body.get("faults") if isinstance(body, dict) else None
-        if (not isinstance(faults, list) or len(faults) > len(allowed) or
-            any(not isinstance(item, str) or item not in allowed for item in faults) or
-            len(set(faults)) != len(faults)):
+        if (
+            not isinstance(faults, list)
+            or len(faults) > len(allowed)
+            or any(not isinstance(item, str) or item not in allowed for item in faults)
+            or len(set(faults)) != len(faults)
+        ):
             return JSONResponse({"error": "invalid_fault_set"}, status_code=400)
         return {"revision": state.benchmark(set(faults))}
 

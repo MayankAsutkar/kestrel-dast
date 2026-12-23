@@ -7,8 +7,8 @@ import os
 
 import pytest
 
-from server.config import ConfigError, load_settings
 from server.challenge_public import MAX_PUBLIC_BYTES
+from server.config import ConfigError, load_settings
 from tests.conftest import VIEWER
 
 
@@ -48,23 +48,34 @@ def _finalized():
         ],
         predictions_recorded_at="2026-12-15T10:00:00Z",
         scorecard={
-            "total_selected": 2, "submitted_cases": 2,
-            "tp": 1, "fp": 0, "tn": 1, "fn": 0,
-            "inconclusive": 0, "unsupported": 0, "missing": 0,
-            "precision": 1.0, "recall": 1.0, "f1": 1.0,
+            "total_selected": 2,
+            "submitted_cases": 2,
+            "tp": 1,
+            "fp": 0,
+            "tn": 1,
+            "fn": 0,
+            "inconclusive": 0,
+            "unsupported": 0,
+            "missing": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
             "latency_ms": {"n": 2, "median": 150.0, "p95_nearest_rank": 200.0},
             "finding_latency_ms": {"n": 2, "median": 90.0, "p95_nearest_rank": 100.0},
-            "request_count": 12, "external_model_cost_minor": 0,
+            "request_count": 12,
+            "external_model_cost_minor": 0,
         },
     )
     return value
 
 
 def _lab_harness(make_harness, path):
-    return make_harness(env={
-        "KESTREL_MODE": "lab",
-        "KESTREL_CHALLENGE_PUBLIC_PATH": str(path),
-    })
+    return make_harness(
+        env={
+            "KESTREL_MODE": "lab",
+            "KESTREL_CHALLENGE_PUBLIC_PATH": str(path),
+        }
+    )
 
 
 def test_challenge_requires_lab_and_authenticated_session(harness, make_harness, tmp_path):
@@ -122,15 +133,23 @@ def test_challenge_projects_only_public_selected_and_finalized_data(make_harness
     assert "expected_result" not in finalized.text
 
 
-@pytest.mark.parametrize("mutation", [
-    lambda data: data.update(expected_answers={"0011223344556677": "violation"}),
-    lambda data: data["selected_cases"][0].update(configuration_id="vulnerable-id"),
-    lambda data: data["selected_cases"][1].update(ordinal=1),
-    lambda data: data.update(run_measurements=[{"run_id": "run-a", "total_run_ms": 100,
-                                                "change_to_finding_ms": 80}]),
-    lambda data: data.update(scorecard=_finalized()["scorecard"]),
-    lambda data: data.update(actual_results=[{"case_id": "0011223344556677", "run_id": "run-x", "observed_result": "violation"}]),
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda data: data.update(expected_answers={"0011223344556677": "violation"}),
+        lambda data: data["selected_cases"][0].update(configuration_id="vulnerable-id"),
+        lambda data: data["selected_cases"][1].update(ordinal=1),
+        lambda data: data.update(
+            run_measurements=[{"run_id": "run-a", "total_run_ms": 100, "change_to_finding_ms": 80}]
+        ),
+        lambda data: data.update(scorecard=_finalized()["scorecard"]),
+        lambda data: data.update(
+            actual_results=[
+                {"case_id": "0011223344556677", "run_id": "run-x", "observed_result": "violation"}
+            ]
+        ),
+    ],
+)
 def test_challenge_rejects_answer_leakage_and_premature_results(make_harness, tmp_path, mutation):
     path = tmp_path / "public.json"
     data = _selected()
@@ -147,21 +166,26 @@ def test_challenge_rejects_answer_leakage_and_premature_results(make_harness, tm
 
 def test_challenge_rejects_duplicate_json_keys(make_harness, tmp_path):
     path = tmp_path / "public.json"
-    raw = json.dumps(_selected()).replace('"status": "selected"', '"status": "selected", "status": "finalized"')
+    raw = json.dumps(_selected()).replace(
+        '"status": "selected"', '"status": "selected", "status": "finalized"'
+    )
     path.write_text(raw, encoding="utf-8")
     lab = _lab_harness(make_harness, path)
     lab.login(VIEWER)
     assert lab.client.get("/api/challenge").status_code == 503
 
 
-@pytest.mark.parametrize("mutation", [
-    lambda data: data["scorecard"].update(submitted_cases=1),
-    lambda data: data["scorecard"].update(precision=0.5),
-    lambda data: data["scorecard"]["latency_ms"].update(median=180),
-    lambda data: data["scorecard"]["finding_latency_ms"].update(n=1),
-    lambda data: data["run_measurements"][0].update(change_to_finding_ms=-1),
-    lambda data: data.update(predictions_recorded_at="not-a-timestamp"),
-])
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda data: data["scorecard"].update(submitted_cases=1),
+        lambda data: data["scorecard"].update(precision=0.5),
+        lambda data: data["scorecard"]["latency_ms"].update(median=180),
+        lambda data: data["scorecard"]["finding_latency_ms"].update(n=1),
+        lambda data: data["run_measurements"][0].update(change_to_finding_ms=-1),
+        lambda data: data.update(predictions_recorded_at="not-a-timestamp"),
+    ],
+)
 def test_challenge_rejects_unreconciled_public_results(make_harness, tmp_path, mutation):
     path = tmp_path / "public.json"
     data = _finalized()
@@ -212,14 +236,28 @@ def test_challenge_public_path_configuration_is_lab_only(tmp_path):
     with pytest.raises(ConfigError):
         load_settings({"KESTREL_MODE": "lab", "KESTREL_CHALLENGE_PUBLIC_PATH": "public.json"})
     with pytest.raises(ConfigError):
-        load_settings({"KESTREL_MODE": "lab", "KESTREL_CHALLENGE_PUBLIC_PATH": str(tmp_path / "private.json")})
+        load_settings(
+            {"KESTREL_MODE": "lab", "KESTREL_CHALLENGE_PUBLIC_PATH": str(tmp_path / "private.json")}
+        )
     with pytest.raises(ConfigError):
-        load_settings({"KESTREL_MODE": "lab", "KESTREL_LAB_CONTAINER": "1",
-                       "KESTREL_CONTROLLER_URL": "http://controller:8111",
-                       "KESTREL_CHALLENGE_PUBLIC_PATH": str(path)})
+        load_settings(
+            {
+                "KESTREL_MODE": "lab",
+                "KESTREL_LAB_CONTAINER": "1",
+                "KESTREL_CONTROLLER_URL": "http://controller:8111",
+                "KESTREL_CHALLENGE_PUBLIC_PATH": str(path),
+            }
+        )
 
 
 def test_static_shell_and_entry_scripts_are_not_cached(harness):
-    for path in ("/", "/index.html", "/js/boot.js?v=live-challenge-v5", "/js/app.js",
-                 "/js/pages.js", "/js/lab_pages.js", "/js/challenge_page.js"):
+    for path in (
+        "/",
+        "/index.html",
+        "/js/boot.js?v=live-challenge-v5",
+        "/js/app.js",
+        "/js/pages.js",
+        "/js/lab_pages.js",
+        "/js/challenge_page.js",
+    ):
         assert harness.client.get(path).headers["cache-control"] == "no-store"
