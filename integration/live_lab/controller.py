@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from .common import POLICY, TARGET, plan, timestamp, warden_call
@@ -52,18 +53,24 @@ class Deployment(BaseModel):
     revision: str = Field(max_length=80)
 
 
+def bearer_matches(authorization: str, token: str) -> bool:
+    # Constant-time comparison of bytes: comparing str raises TypeError for non-ASCII
+    # input, which would turn a malformed credential into a server error instead of a 401.
+    return hmac.compare_digest(
+        authorization.encode("utf-8", "surrogatepass"), f"Bearer {token}".encode()
+    )
+
+
 def require_operator(authorization: str):
-    if not hmac.compare_digest(
-        authorization, f"Bearer {os.environ['LAB_OPERATOR_TOKEN']}"
-    ):
+    if not bearer_matches(authorization, os.environ["LAB_OPERATOR_TOKEN"]):
         raise HTTPException(401, "operator authentication required")
 
 
 def require_reader(authorization: str):
-    if authorization not in (
-        f"Bearer {os.environ['LAB_OPERATOR_TOKEN']}",
-        f"Bearer {os.environ['LAB_VIEWER_TOKEN']}",
-    ):
+    # Both comparisons always run so timing does not reveal which token (if any) matched.
+    readers = (os.environ["LAB_OPERATOR_TOKEN"], os.environ["LAB_VIEWER_TOKEN"])
+    matches = [bearer_matches(authorization, token) for token in readers]
+    if True not in matches:
         raise HTTPException(401, "viewer authentication required")
 
 
@@ -682,6 +689,30 @@ async def capabilities():
 async def session(authorization: str = Header(default="")):
     require_reader(authorization)
     return wire({"authenticated": True})
+
+
+@app.get("/v1/auth/session")
+async def auth_session(authorization: str = Header(default="")):
+    # Product's session admission contract. Admission only proves a valid reader token;
+    # deploy and halt still require the operator token on their own routes. Rejections
+    # use the V1 error envelope so Product reports 401 rather than an upstream outage.
+    try:
+        require_reader(authorization)
+    except HTTPException:
+        return JSONResponse(
+            {
+                "schema_version": "1.0",
+                "request_id": f"r-{uuid.uuid4().hex[:16]}",
+                "error": {
+                    "code": "unauthenticated",
+                    "message": "Authentication required",
+                    "retryable": False,
+                },
+            },
+            status_code=401,
+            headers={"Cache-Control": "no-store"},
+        )
+    return wire({"authenticated": True, "mode": "lab"})
 
 
 @app.post("/deploy")

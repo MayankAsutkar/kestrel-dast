@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime
 
 import httpx
 
 from .docker_cli import SESSION_ROOT, active_session, compose, event
+from .evidence_contract import load_session_provenance
 
 
 def main() -> None:
@@ -49,7 +51,11 @@ def main() -> None:
             if health["ready"]:
                 break
             time.sleep(0.2)
+    provenance = load_session_provenance(folder, expected_session=session)
     result = {
+        "session": session,
+        "recorded_at": datetime.now(UTC).isoformat(),
+        "implementation": provenance["implementation"],
         "run_id": run_id,
         "revision": revision,
         "state": detail["state"],

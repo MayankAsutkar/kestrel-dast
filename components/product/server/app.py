@@ -523,7 +523,13 @@ def create_app(
             or not isinstance(admission["mode"], str)
         ):
             raise ProductError(502, "invalid_upstream", "Invalid sign-in response")
-        modes = {"integrated"} if settings.mode == "integrated" else STANDALONE_UPSTREAM_MODES
+        if settings.mode == "integrated":
+            modes = {"integrated"}
+        elif settings.mode == "lab":
+            # A lab Product admits only the live-lab Controller's "lab" admission mode.
+            modes = {"lab"}
+        else:
+            modes = STANDALONE_UPSTREAM_MODES
         if admission["mode"] not in modes:
             raise ProductError(503, "controller_mode_mismatch", "Sign-in temporarily unavailable")
 

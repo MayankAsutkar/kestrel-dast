@@ -39,7 +39,7 @@ test('login and dashboard links open the public pages', async ({ page }) => {
     ['.loginLinks a:has-text("Return to Kestrel overview")', '/landing.html'],
     ['.loginLinks a:has-text("Explore read-only synthetic demo")', '/demo.html'],
   ]) {
-    await page.goto('/');
+    await page.goto('/#/login');
     await page.locator(selector).click();
     await expect(page).toHaveURL(destination);
   }

@@ -311,7 +311,7 @@ def test_google_oauth_local_lab_sets_secure_cookies_and_enforces_viewer_limits()
     settings = load_settings(env)
     assert settings.google_redirect_uri == "http://127.0.0.1:8116/auth/google/callback"
     assert settings.cookie_secure is True
-    fixture = create_fixture_app("valid", TOKENS)
+    fixture = create_fixture_app("valid", TOKENS, admission_mode="lab")
     app = create_app(settings, transport=httpx.ASGITransport(app=fixture))
     provider = FakeGoogle(
         {
