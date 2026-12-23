@@ -1,0 +1,61 @@
+name: Synthetic deployment checks
+on:
+  push:
+    branches: [deployment/hosted-product]
+  pull_request:
+    paths:
+      - components/product/**
+      - deployment/**
+      - vercel.json
+      - render.yaml
+      - .github/workflows/synthetic-demo.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check deployment contracts and the public file set
+        run: |
+          python -m pip install -r components/product/requirements-dev.lock PyYAML==6.0.3 playwright==1.55.0
+          python deployment/check.py
+          python -m playwright install --with-deps chromium
+          KESTREL_CONSOLE_ORIGIN=https://operator.example.test node deployment/static.mjs
+          KESTREL_CONSOLE_ORIGIN=https://operator.example.test python deployment/browser_smoke.py
+          node deployment/static.mjs
+          python deployment/browser_smoke.py
+      - name: Test hosted session and fixture boundaries
+        working-directory: components/product
+        run: |
+          python -m pytest -q tests
+          npm test
+          ruff check .
+          ruff format --check .
+      - name: Build and exercise the synthetic image
+        working-directory: components/product
+        run: |
+          set -eu
+          docker build -f Dockerfile.demo -t kestrel-demo .
+          export KESTREL_DEMO_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          docker run -d --name demo -e KESTREL_DEMO_TOKEN -e PORT=10437 \
+            -e RENDER_EXTERNAL_HOSTNAME=operator.example.test \
+            -p 127.0.0.1:10437:10437 kestrel-demo
+          trap 'docker rm -f demo' EXIT
+          for attempt in 1 2; do
+            curl -fsS --retry 12 --retry-delay 1 --retry-all-errors --max-time 3 \
+              -H 'Host: operator.example.test' http://127.0.0.1:10437/readyz | grep '"ready":true'
+            docker exec demo python -c 'from pathlib import Path; assert not any(p.suffix in {".db",".sqlite",".log",".pem",".key"} or p.name.startswith(".env") for p in Path("/app").rglob("*")); assert not Path("/app/evidence").exists()'
+            docker exec demo python -c 's=open("/proc/net/tcp").read(); assert "0100007F:2003" in s and "00000000:2003" not in s'
+            docker stop -t 25 demo
+            test "$(docker inspect -f '{{.State.ExitCode}}' demo)" = 0
+            if [ "$attempt" = 1 ]; then docker start demo; fi
+          done

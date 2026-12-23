@@ -1,4 +1,5 @@
 // Promotional visualizations are explicitly illustrative. No mutation or target call lives here.
+const publicDemo = document.documentElement.hasAttribute('data-public-demo');
 const arch = [
   ['CONTROLLER', 'Durable orchestration, deployment tracking, security workflows, approvals and resource budgets.', 'Internal coordination'],
   ['DISCOVERY', 'Endpoint learning, role-aware application mapping, change analysis and API inventory.', 'Authorized observations'],
@@ -26,7 +27,8 @@ const policies = [
   'Audit records preserve policy decisions and references for review.'
 ];
 const previews = [
-  ['Command Center', 'Select a run in the authenticated console to view actual Controller records.', ['RUN STATE', 'FINDINGS', 'WARDEN']],
+  ['Command Center', publicDemo ? 'Select a tab to explore the synthetic console preview.'
+    : 'Select a run in the authenticated console to view actual Controller records.', ['RUN STATE', 'FINDINGS', 'WARDEN']],
   ['Findings', 'Verification states and evidence references are shown only when returned by the Controller.', ['VERIFICATION', 'SEVERITY', 'EVIDENCE']],
   ['Knowledge Graph', 'Operational relationships come from the selected run inventory snapshot.', ['NODES', 'EDGES', 'SOURCE']],
   ['API Inventory', 'Endpoint classifications follow the evidence in the selected inventory snapshot.', ['ENDPOINTS', 'REVISION', 'CLASS']],
@@ -188,6 +190,10 @@ $('#apiFilter')?.addEventListener('change', event => {
 });
 
 const graph = $('#graphScene');
+function graphDescription(name) {
+  const description = name.toUpperCase() + ' · Conceptual relationship in a synthetic application graph.';
+  return publicDemo ? description : description + ' Open the console for actual inventory data.';
+}
 let graphScale = 1;
 let graph3D = null;
 const graph2DView = $('.graphViewport');
@@ -222,7 +228,7 @@ graphToggle.addEventListener('click', async () => {
       const { mountKnowledgeGraph } = await import('./three-bird.bundle.js');
       graph3D = mountKnowledgeGraph(graph3DView, name => {
         $$('.graphNode').forEach(node => node.classList.toggle('selected', node.dataset.node === name));
-        $('#graphInspector').textContent = `${name.toUpperCase()} · Conceptual relationship in a synthetic application graph. Open the console for actual inventory data.`;
+        $('#graphInspector').textContent = graphDescription(name);
       });
     } catch {
       $('#graphInspector').textContent = '3D view unavailable. The 2D graph remains available.';
@@ -248,7 +254,7 @@ $$('.graphNode').forEach(node => {
   node.setAttribute('aria-label', `Inspect ${node.dataset.node}`);
   const select = () => {
     $$('.graphNode').forEach(other => other.classList.toggle('selected', other === node));
-    $('#graphInspector').textContent = `${node.dataset.node.toUpperCase()} · Conceptual relationship in a synthetic application graph. Open the console for actual inventory data.`;
+    $('#graphInspector').textContent = graphDescription(node.dataset.node);
   };
   node.addEventListener('click', select);
   node.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } });
@@ -302,5 +308,9 @@ async function updateEnvironment() {
     status.className = 'systemTag bad';
   }
 }
-updateEnvironment();
-setInterval(updateEnvironment, 30000);
+if (publicDemo) {
+  $('#siteStatus').className = 'systemTag warning';
+} else {
+  updateEnvironment();
+  setInterval(updateEnvironment, 30000);
+}

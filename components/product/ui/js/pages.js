@@ -176,7 +176,12 @@ async function overview(root, ctx) {
     const controller = meta?.controller;
     const ready = controller?.reachable && controller?.compatible && controller?.health?.ready;
     const fixture = meta?.product_mode === 'standalone';
-    const recentRuns = state.session.run_ids || [];
+    let recentRuns = state.session.run_ids || [];
+    if (meta?.synthetic_demo && ready) {
+      const workspace = await load(() => get('/api/demo/workspace'));
+      if (!isCurrent(ctx.token)) return;
+      if (workspace.ok) recentRuns = workspace.value.data.run_ids;
+    }
     const unsupported = meta?.unsupported ? Object.entries(meta.unsupported) : [];
     mount(root,
       h('div', { class: 'eyebrow overviewEyebrow' }, 'SECURITY WORKSPACE / COMMAND CENTER'),
@@ -185,11 +190,13 @@ async function overview(root, ctx) {
         h('div', { class: 'overviewWelcomeCopy' },
           h('span', { class: `overviewStatus${ready ? '' : ' unavailable'}` }, h('span', { class: 'overviewStatusDot', 'aria-hidden': 'true' }),
             ready ? 'CONTROLLER READY' : 'CONTROLLER UNAVAILABLE'),
-          h('h2', {}, 'Start with an authorized run.'),
-          h('p', {}, 'Enter a run ID in the top bar to inspect its revision, evidence, inventory, and Warden decisions. Access is checked by Controller on every request.'),
+          h('h2', {}, meta?.synthetic_demo ? 'Run a synthetic lab.' : 'Start with an authorized run.'),
+          h('p', {}, meta?.synthetic_demo
+            ? 'Register a lab and start a run. Review the approval in Warden, then inspect the findings and retest the next revision.'
+            : 'Enter a run ID in the top bar to inspect its revision, evidence, inventory, and Warden decisions. Access is checked by Controller on every request.'),
           h('div', { class: 'overviewActions' },
-            h('a', { class: 'btn primary', href: '/demo.html' }, 'Explore synthetic demo'),
-            h('a', { class: 'btn', href: link('onboarding') }, 'Targets & runs'))),
+            h('a', { class: meta?.synthetic_demo ? 'btn primary' : 'btn', href: link('onboarding') }, 'Targets & runs'),
+            h('a', { class: meta?.synthetic_demo ? 'btn' : 'btn primary', href: '/demo.html' }, 'Explore synthetic demo'))),
         h('div', { class: 'overviewDiagram', role: 'img', 'aria-label': 'Illustrative flow: deployment revision, verified evidence, and Warden policy' },
           h('span', { class: 'overviewDiagramLabel' }, 'WORKFLOW / ILLUSTRATIVE'),
           h('div', { class: 'overviewDiagramNodes' },
@@ -200,7 +207,8 @@ async function overview(root, ctx) {
       h('div', { class: 'overviewSummary' },
         h('section', { class: 'card overviewSummaryCard' }, h('h2', {}, 'Run context'),
           h('strong', {}, 'No run selected'),
-          h('p', {}, recentRuns.length ? 'Choose a recent run from the Run field above, or enter another run ID you can access.' : 'No runs are associated with this browser session. Enter an authorized run ID to view Controller records.'),
+          h('p', {}, meta?.synthetic_demo ? 'Recent runs are available until the console restarts. Export reports to keep a copy.'
+            : recentRuns.length ? 'Choose a recent run from the Run field above, or enter another run ID you can access.' : 'No runs are associated with this browser session. Enter an authorized run ID to view Controller records.'),
           recentRuns.length ? h('div', { class: 'overviewRecent' }, recentRuns.slice(0, 3).map(id => h('a', { href: link('overview', { run: id }) }, id))) : null),
         h('section', { class: 'card overviewSummaryCard' }, h('h2', {}, 'Data origin'),
           h('strong', {}, fixture ? 'Standalone synthetic fixture' : 'Integrated Controller'),
@@ -290,7 +298,12 @@ function field(id, label, input, hint) {
   return h('div', {}, h('label', { for: id }, label, hint ? h('div', { class: 'hint' }, hint) : null), input);
 }
 
-async function onboarding(root) {
+async function onboarding(root, ctx) {
+  const hosted = state.meta?.synthetic_demo;
+  const revisions = hosted ? (await get('/api/demo/workspace')).data.revisions : {};
+  if (!isCurrent(ctx.token)) return;
+  const labs = Array.from({ length: 9 }, (_, i) => 'lab-' + (i + 1));
+  const available = labs.find(ref => !revisions[ref]);
   const t = {
     target: h('input', { value: 'lab-1', required: true, maxlength: 256 }),
     policy: h('input', { value: 'fixture-policy', required: true, maxlength: 256 }),
@@ -308,6 +321,14 @@ async function onboarding(root) {
   };
   const runStatus = h('div', { 'aria-live': 'polite' });
   const targetStatus = h('div', { 'aria-live': 'polite' });
+  if (hosted) {
+    for (const input of [t.policy, t.revision, t.identities, t.env, r.event]) input.disabled = true;
+    t.target.pattern = r.target.pattern = 'lab-[1-9]';
+    r.revision.pattern = 'r[12]';
+    t.target.value = r.target.value = available || labs[0];
+    r.revision.value = revisions[r.target.value] || 'r1';
+    r.target.addEventListener('input', () => { r.revision.value = revisions[r.target.value] || 'r1'; });
+  }
   const targetBtn = h('button', { type: 'submit', class: 'primary' }, 'Register target metadata');
   function selectTarget(target, revision) {
     r.target.value = target;
@@ -316,7 +337,11 @@ async function onboarding(root) {
   }
   const reuseBtn = h('button', { type: 'button', on: { click: () => {
     const target = t.target.value.trim();
-    const revision = t.revision.value.trim();
+    const revision = hosted ? revisions[target] : t.revision.value.trim();
+    if (hosted && !revision) {
+      mount(targetStatus, alertBox('info', 'Choose a registered lab or register this one first.'));
+      return;
+    }
     if (!target || !revision) {
       mount(targetStatus, alertBox('error', 'Enter a target ref and revision.'));
       return;
@@ -343,6 +368,7 @@ async function onboarding(root) {
             identity_refs: parseRefList(t.identities.value), expires_at: expires, environment: t.env.value,
             authorized: t.authorized.checked,
           });
+          if (hosted) revisions[res.data.target_ref] = revision;
           selectTarget(res.data.target_ref, revision);
           mount(targetStatus, alertBox('ok', `Controller recorded target ${res.data.target_ref} (${res.data.readiness}).`,
             'Registration stores metadata only. It does not grant scope: Warden independently reviews network scope, identities and capabilities.'));
@@ -353,8 +379,9 @@ async function onboarding(root) {
       },
     },
   },
-  field('tTarget', 'Target ref', t.target), field('tRevision', 'Current revision', t.revision),
-  h('div', { class: 'hint' }, 'Already registered? Copy the target and revision into the run form without changing the stored policy, identities or expiry.'),
+  field('tTarget', 'Target ref', t.target), field('tRevision', hosted ? 'Registration revision' : 'Current revision', t.revision),
+  h('div', { class: 'hint' }, hosted ? 'Use an existing lab to copy its current revision to the run form.'
+    : 'Already registered? Copy the target and revision into the run form without changing the stored policy, identities or expiry.'),
   reuseBtn,
   field('tPolicy', 'Policy ref', t.policy), field('tIds', 'Identity refs', t.identities, 'Comma-separated references only — never credentials.'),
   field('tExpires', 'Authorization expires (your local time, sent as UTC)', t.expires), field('tEnv', 'Environment', t.env),
@@ -376,7 +403,7 @@ async function onboarding(root) {
           const res = await post('/api/v1/runs', body);
           await refreshSession();
           mount(runStatus, alertBox('ok', `Controller accepted run ${res.data.run_id} (status ${res.data.status}).`),
-            h('a', { class: 'btn', href: link('scan', { run: res.data.run_id }) }, 'Open live scan'));
+            h('a', { class: 'btn', href: link('scan', { run: res.data.run_id }) }, state.meta?.synthetic_demo ? 'Watch synthetic run' : 'Open live scan'));
         } catch (err) {
           if (handleAuthError(err)) return;
           mount(runStatus, errorPanel(err, 'Run start'));
@@ -386,10 +413,15 @@ async function onboarding(root) {
   },
   field('rTarget', 'Target ref', r.target), field('rRevision', 'Revision', r.revision),
   field('rLimits', 'Limits ref', r.limits, 'Resolved by the controller; the product cannot raise limits.'),
-  field('rEvent', 'Deploy event ID', r.event, 'Deploy events come from the authenticated CI source, not from this UI.'),
+  hosted ? null : field('rEvent', 'Deploy event ID', r.event, 'Deploy events come from the authenticated CI source, not from this UI.'),
   runBtn, runStatus);
 
   mount(root, ...header('Onboarding', 'Controller checks role and target scope for every change. Sign-in alone does not grant permission; reading a page never starts work.'),
+    hosted ? alertBox('info', 'Synthetic labs only', available
+      ? 'Register an unused lab from lab-1 through lab-9 at r1, then start the run. Approve it in Warden. Completion advances the lab to r2 for retesting.'
+      : 'All nine labs are registered. Reuse an existing lab or restart the demo service for a fresh set. Export any reports before restarting.') : null,
+    hosted && Object.keys(revisions).length ? h('p', { class: 'small' }, 'Registered labs · ',
+      Object.entries(revisions).map(([ref, revision]) => ref + ' @ ' + revision).join(' · ')) : null,
     h('div', { class: 'grid2' },
       h('section', { class: 'card' }, h('h2', {}, '1. Reuse or register an approved target'), targetForm),
       h('section', { class: 'card' }, h('h2', {}, '2. Start a bounded run'), runForm)));
@@ -809,6 +841,10 @@ async function finding(root, ctx) {
 async function retest(root, ctx) {
   const fidInput = h('input', { value: ctx.params.get('finding') || '', required: true, maxlength: 256, spellcheck: 'false' });
   const revision = h('input', { required: true, maxlength: 256, placeholder: 'new revision after the fix deploy' });
+  if (state.meta?.synthetic_demo) {
+    revision.value = 'r2';
+    revision.readOnly = true;
+  }
   const limits = h('input', { value: 'lab-limits', required: true, maxlength: 256 });
   const status = h('div', { 'aria-live': 'polite' });
   const btn = h('button', { type: 'submit', class: 'primary' }, 'Request retest');
@@ -834,11 +870,15 @@ async function retest(root, ctx) {
       },
     },
   },
-  field('rtFinding', 'Finding ID', fidInput), field('rtRevision', 'New revision', revision, 'Must differ from the finding\'s revision and match the target\'s current revision (set by an authenticated deploy event).'),
+  field('rtFinding', 'Finding ID', fidInput), field('rtRevision', 'New revision', revision, state.meta?.synthetic_demo
+    ? 'Use a finding from a completed r1 run.'
+    : 'Must differ from the finding\'s revision and match the target\'s current revision (set by an authenticated deploy event).'),
   field('rtLimits', 'Limits ref', limits), btn, status);
   const meta = state.meta;
   mount(root, ...header('Retest', 'An explicit, authorized request for a fresh policy-checked evaluation against a new revision.'),
-    alertBox('info', 'A separate deployment is required', 'A deployer must first register the new revision outside this console. A fixed result applies only to the tested revision.'),
+    meta?.synthetic_demo
+      ? alertBox('info', 'Simulated deployment', 'Completing an r1 run automatically advances its lab to r2. The retest report shows a scripted result.')
+      : alertBox('info', 'A separate deployment is required', 'A deployer must first register the new revision outside this console. A fixed result applies only to the tested revision.'),
     meta ? alertBox('info', 'Retest result records', meta.unsupported.retest_results) : null,
     h('section', { class: 'card' }, form));
 }

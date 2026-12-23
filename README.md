@@ -42,6 +42,8 @@ B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments 
 
 ## Product experience
 
+The [hosted demo guide](docs/deployment/VERCEL_RENDER.md) covers the Vercel tour and Render operator console. The console uses a standalone synthetic fixture. A completed r1 run advances its lab to r2 for a scripted retest. The hosted demo makes no requests to external targets.
+
 The Command Center brings together run status, application intelligence, findings and historical verification records.
 
 ![Command Center](components/product/evidence/screenshots/final/console-overview-1440x900.png)

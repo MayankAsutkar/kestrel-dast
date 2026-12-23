@@ -119,6 +119,8 @@ def create_fixture_app(
     step_seconds: float = 1.5,
     delay: float = 2.0,
     retest_outcome: str = "fixed",
+    *,
+    simulate_revision: bool = False,
 ) -> FastAPI:
     if retest_outcome not in {"fixed", "still_present", "inconclusive"}:
         raise ValueError("unknown synthetic retest outcome")
@@ -540,6 +542,27 @@ def create_fixture_app(
         if run.step >= len(STAGES):
             run.status = "completed"
             run.ended_at = run.events[-1]["occurred_at"]
+            # The hosted fixture has no CI publisher. Simulate one transition
+            # without granting the browser a deployer role or changing retest checks.
+            if simulate_revision and run.kind == "scan" and run.revision == "r1":
+                target = state.targets[run.target_ref]
+                if target["revision"] == "r1":
+                    event_id = f"fx-deploy-{run.run_id}"
+                    state.deployments[event_id] = {
+                        "event_id": event_id,
+                        "source": "deploy",
+                        "target_ref": run.target_ref,
+                        "previous_revision": "r1",
+                        "revision": "r2",
+                    }
+                    target["revision"] = "r2"
+                    emit(
+                        run,
+                        "REPORT",
+                        "completed",
+                        "synthetic_deploy",
+                        "Synthetic deployment advanced this lab to r2. Request a retest against r2.",
+                    )
 
     def malformed(kind: str):
         return {
@@ -619,6 +642,17 @@ def create_fixture_app(
         response = ok(request, data)
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    if simulate_revision:
+
+        @app.get("/v1/fixture/workspace")
+        async def demo_workspace(request: Request):
+            if (resp := await gate(request, "viewer")) is not None:
+                return resp
+            # One hosted operator, one in-memory fixture. Do not advance runs on this read.
+            with state.lock:
+                revisions = {ref: item["revision"] for ref, item in state.targets.items()}
+                return ok(request, {"revisions": revisions, "run_ids": list(state.runs)[-50:][::-1]})
 
     @app.get("/v1/candidate/runs/{run_id}")
     async def candidate_unavailable(request: Request, run_id: str):

@@ -9,10 +9,6 @@ from collections import deque
 from dataclasses import dataclass, replace
 from urllib.parse import urlsplit
 
-from authlib.common.urls import add_params_to_uri
-from authlib.integrations.starlette_client import OAuth
-from authlib.oauth2.rfc7636 import create_s256_code_challenge
-
 from server.config import Settings
 
 DISCOVERY_URL = "https://accounts.google.com/.well-known/openid-configuration"
@@ -114,6 +110,8 @@ class GoogleOIDCProvider:
     """Authlib-backed OAuth exchange and OIDC ID-token verification."""
 
     def __init__(self, settings: Settings, *, transport=None):
+        from authlib.integrations.starlette_client import OAuth
+
         self._settings = settings
         oauth = OAuth()
         client_kwargs = {
@@ -134,6 +132,9 @@ class GoogleOIDCProvider:
         )
 
     async def authorization_url(self, *, state: str, nonce: str, code_verifier: str) -> str:
+        from authlib.common.urls import add_params_to_uri
+        from authlib.oauth2.rfc7636 import create_s256_code_challenge
+
         metadata = await self._metadata()
         endpoint = _trusted_endpoint(metadata.get("authorization_endpoint"), GOOGLE_AUTH_HOST)
         params = [

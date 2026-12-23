@@ -46,6 +46,7 @@ from server.schemas import (
     CandidateEvidence,
     CandidateReceipt,
     Capabilities,
+    DemoWorkspace,
     Finding,
     FixtureRetests,
     GraphSnapshot,
@@ -214,6 +215,8 @@ def create_app(
                 compatible = mode == "lab"
             elif settings.mode == "integrated":
                 compatible = mode == "integrated"
+            elif settings.demo_origin:
+                compatible = mode == "standalone_fixture"
             else:
                 compatible = mode in STANDALONE_UPSTREAM_MODES
             # Product readiness requires the Controller's own V1 `ready` flag (D06):
@@ -303,7 +306,11 @@ def create_app(
     @app.middleware("http")
     async def boundary(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
-        if request.method not in {"GET", "HEAD", "POST", "DELETE"}:
+        if settings.demo_origin and request.headers.getlist("host") != [
+            settings.demo_origin.removeprefix("https://")
+        ]:
+            response = error(request, 400, "invalid_request", "Unexpected host")
+        elif request.method not in {"GET", "HEAD", "POST", "DELETE"}:
             response = error(request, 405, "invalid_request", "Method not allowed")
         elif request.method in {"POST", "DELETE"} and not _same_origin(request):
             response = error(request, 403, "denied", "Cross-origin request refused")
@@ -321,6 +328,8 @@ def create_app(
             except Exception:  # noqa: BLE001 - never leak stack traces
                 response = error(request, 500, "failed", "Unexpected product error")
         response.headers["Content-Security-Policy"] = CSP
+        if settings.demo_origin:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
@@ -345,6 +354,8 @@ def create_app(
         return response
 
     def _same_origin(request: Request) -> bool:
+        if settings.demo_origin:
+            return request.headers.getlist("origin") == [settings.demo_origin]
         origin = request.headers.get("origin")
         if origin is None:
             # Browsers always send Origin on cross-site POST; a missing header
@@ -380,6 +391,22 @@ def create_app(
             "finding_ticket_markdown",
             "benchmark_scoring_offline",
         ]
+
+    if settings.demo_origin:
+
+        @app.get("/api/demo/workspace")
+        async def demo_workspace(request: Request):
+            session = session_for(request)
+            data = await upstream(session, "GET", "/v1/fixture/workspace")
+            return envelope(request, validated(DemoWorkspace, data))
+
+        @app.get("/readyz")
+        async def ready():
+            status = await controller_status(force=True)
+            ok = status["ready"] and status["health"]["mode"] == "standalone_fixture"
+            return JSONResponse(
+                {"ready": ok}, status_code=200 if ok else 503, headers={"Cache-Control": "no-store"}
+            )
 
     @app.get("/v1/health")
     async def health(request: Request):
@@ -430,6 +457,7 @@ def create_app(
                 "controller_capabilities": caps,
                 "unsupported": reports.UNSUPPORTED,
                 "google_auth_enabled": settings.google_oauth_enabled,
+                **({"synthetic_demo": True} if settings.demo_origin else {}),
             },
         )
 
@@ -524,6 +552,8 @@ def create_app(
         ):
             raise ProductError(502, "invalid_upstream", "Invalid sign-in response")
         modes = {"integrated"} if settings.mode == "integrated" else STANDALONE_UPSTREAM_MODES
+        if settings.demo_origin:
+            modes = {"standalone_fixture"}
         if admission["mode"] not in modes:
             raise ProductError(503, "controller_mode_mismatch", "Sign-in temporarily unavailable")
 
@@ -732,7 +762,9 @@ def create_app(
             raise ProductError(403, "csrf_failed", "Missing or invalid CSRF token")
         sessions.destroy(session.session_id)
         response = envelope(request, {"authenticated": False})
-        response.delete_cookie(COOKIE, path="/")
+        response.delete_cookie(
+            COOKIE, path="/", secure=settings.cookie_secure, httponly=True, samesite="strict"
+        )
         return response
 
     # -------------------------------------------------- read-only proxies
@@ -893,6 +925,15 @@ def create_app(
     async def register_target(request: Request):
         session, key = mutation_guard(request)
         data = await body(request, TargetProfile)
+        if settings.demo_origin and not (
+            re.fullmatch(r"lab-[1-9]", data["target_ref"])
+            and data["environment"] == "synthetic_lab"
+            and data["identity_refs"] == ["fixture-identity"]
+            and data["policy_ref"] == "fixture-policy"
+            and data["revision"] == "r1"
+            and data["authorized"]
+        ):
+            raise ProductError(403, "denied", "Only the predefined synthetic labs are available")
         result = validated(
             TargetRegistered,
             await upstream(session, "POST", "/v1/targets", data=data, idempotency_key=key),

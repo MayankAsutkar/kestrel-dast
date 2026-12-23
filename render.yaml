@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: kestrel-synthetic-demo
+    runtime: docker
+    branch: deployment/hosted-product
+    plan: free
+    autoDeployTrigger: "off"
+    dockerContext: ./components/product
+    dockerfilePath: ./components/product/Dockerfile.demo
+    healthCheckPath: /readyz
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: KESTREL_DEMO_TOKEN
+        sync: false

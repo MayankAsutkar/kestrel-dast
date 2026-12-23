@@ -95,6 +95,11 @@ class Capabilities(Health):
     capabilities: Annotated[list[Annotated[str, Field(max_length=128)]], Field(max_length=64)]
 
 
+class DemoWorkspace(Strict):
+    revisions: dict[Annotated[str, Field(pattern=r"^lab-[1-9]$")], Literal["r1", "r2"]]
+    run_ids: Annotated[list[Annotated[str, Field(pattern=r"^fx-run-[0-9]{4,16}$")]], Field(max_length=50)]
+
+
 class TargetProfile(Strict):
     target_ref: Ref
     policy_ref: Ref

@@ -75,7 +75,7 @@ function renderPill() {
   } else if (meta) {
     const hl = meta.controller.health;
     tone = !hl.ready ? 'warn' : meta.product_mode === 'standalone' ? 'fixture' : 'up';
-    text = hl.ready ? 'All systems operational' : 'Degraded — a component is not ready';
+    text = hl.ready ? (meta.synthetic_demo ? 'Synthetic console ready' : 'All systems operational') : 'Degraded — a component is not ready';
   }
   mount(el, h('span', { class: `ctlDot ${tone}`, 'aria-hidden': 'true' }), h('span', {}, text));
 }
@@ -228,8 +228,10 @@ function loginView(root) {
       },
     },
   },
-  h('label', { for: 'tokenInput' }, 'Controller bearer token',
-    h('div', { class: 'hint' }, 'Sent once to this product server and kept only in its memory. It is never stored in this browser. The controller decides your roles and targets.')),
+  h('label', { for: 'tokenInput' }, state.meta?.synthetic_demo ? 'Demo operator token' : 'Controller bearer token',
+    h('div', { class: 'hint' }, state.meta?.synthetic_demo
+      ? 'Use the private token for this demo. You can explore the public tour without signing in.'
+      : 'Sent once to this product server and kept only in its memory. It is never stored in this browser. The controller decides your roles and targets.')),
   h('div', { class: 'secretField' }, token, showToken), submit, status);
   mount(root, h('section', { class: 'loginLayout' },
     h('div', { class: 'loginStory' },
@@ -241,9 +243,11 @@ function loginView(root) {
       h('p', { class: 'small muted' }, 'The Warden and Controller continue to enforce independent scope, approval and execution policy.')),
      h('section', { class: 'card loginBox' }, h('div', { class: 'eyebrow' }, 'SECURE WORKSPACE'),
        h('h2', {}, 'Welcome to Kestrel.'),
-      h('p', { class: 'lead' }, 'Access your security intelligence workspace.'),
+      h('p', { class: 'lead' }, state.meta?.synthetic_demo
+        ? 'Synthetic demo · Private operator access. Sessions and runs reset on restart.'
+        : 'Access your security intelligence workspace.'),
       state.authNotice ? alertBox('error', 'Sign-in not completed', state.authNotice) : null,
-      state.meta?.google_auth_enabled === true
+      state.meta?.synthetic_demo ? null : state.meta?.google_auth_enabled === true
         ? h('button', {
           type: 'button',
           class: 'googleSignIn',
@@ -251,11 +255,11 @@ function loginView(root) {
           on: { click: () => { window.location.assign('/auth/google'); } },
         }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google')
         : h('button', { type: 'button', class: 'googleSignIn', disabled: true, 'aria-describedby': 'googleAuthState' }, h('span', { class: 'googleMark', 'aria-hidden': 'true' }, 'G'), 'Continue with Google'),
-      h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
+      state.meta?.synthetic_demo ? null : h('p', { id: 'googleAuthState', class: 'authUnavailable', role: 'status' }, state.meta?.google_auth_enabled === true
         ? 'Authorized identities only · Kestrel permissions remain server-controlled.'
         : 'Configuration required · Google sign-in is not enabled for this deployment.'),
       // Google-only sign-in; the token form appears only if Google is not configured.
-      state.meta?.google_auth_enabled !== true
+      state.meta?.synthetic_demo ? form : state.meta?.google_auth_enabled !== true
         ? [h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')), form]
         : null,
       h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),

@@ -1,0 +1,18 @@
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY requirements.lock .
+RUN python -m pip install --no-cache-dir -r requirements.lock && python -m pip check
+# Older Docker builders ignore Dockerfile-specific exclusions. Keep the
+# runtime file list explicit even when the entire context is available.
+COPY server/__init__.py server/app.py server/challenge_public.py server/config.py server/controller_client.py server/google_auth.py server/reports.py server/schemas.py server/sessions.py server/
+COPY fixtures/__init__.py fixtures/
+COPY fixtures/controller/__init__.py fixtures/controller/fixture_controller.py fixtures/controller/
+COPY ui/index.html ui/landing.html ui/demo.html ui/favicon.svg ui/bird-blueprint.svg ui/
+COPY ui/data/evaluation-summary.json ui/data/
+COPY ui/css/app.css ui/css/demo.css ui/css/landing-extras.css ui/css/landing.css ui/css/
+COPY ui/fonts/jetbrains-mono-400.woff2 ui/fonts/jetbrains-mono-700.woff2 ui/fonts/space-grotesk-400.woff2 ui/fonts/space-grotesk-700.woff2 ui/fonts/JETBRAINS-MONO-LICENSE.txt ui/fonts/SPACE-GROTESK-LICENSE.txt ui/fonts/
+COPY ui/js/THREE-LICENSE.txt ui/js/api.js ui/js/app.js ui/js/boot.js ui/js/challenge_page.js ui/js/lab_pages.js ui/js/dom.js ui/js/logic.js ui/js/pages.js ui/js/demo.js ui/js/landing-extras.js ui/js/landing.js ui/js/three-bird.bundle.js ui/js/
+COPY demo_runtime.py .
+USER 10001:10001
+CMD ["python", "-m", "demo_runtime"]
