@@ -55,6 +55,23 @@ def init_auth(conn):
             expires_at TIMESTAMPTZ NOT NULL
         )
     """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ws_google_links (
+            subject_hash TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL UNIQUE REFERENCES ws_users(id) ON DELETE CASCADE,
+            google_only BOOLEAN NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS ws_google_challenges (
+            binding_hash TEXT PRIMARY KEY,
+            nonce TEXT NOT NULL,
+            client_id TEXT NOT NULL,
+            action TEXT NOT NULL CHECK (action IN ('login','link','delete')),
+            session_hash TEXT REFERENCES ws_sessions(token_hash) ON DELETE CASCADE,
+            expires_at TIMESTAMPTZ NOT NULL
+        )
+    """)
 
 
 def _digest(purpose, value):
@@ -158,7 +175,8 @@ def _session(request):
     with connect() as conn:
         user = conn.execute(
             """
-            SELECT u.id, u.username FROM ws_sessions s JOIN ws_users u ON s.user_id = u.id
+            SELECT u.id, u.username, g.google_only FROM ws_sessions s JOIN ws_users u ON s.user_id = u.id
+            LEFT JOIN ws_google_links g ON g.user_id = u.id
             WHERE s.token_hash = %s AND s.expires_at > now()
             """,
             (_digest("session", token),),
@@ -178,6 +196,13 @@ def require_user(request: Request):
 
 
 User = Annotated[dict, Depends(require_user)]
+
+
+def _public_session(user, csrf):
+    result = {"authenticated": True, "username": user["username"], "csrf": csrf}
+    if user.get("google_only") is not None:
+        result.update(google_linked=True, google_only=user["google_only"])
+    return result
 
 
 def _issue(conn, request, response, user, recovery_code=None):
@@ -204,7 +229,8 @@ def _issue(conn, request, response, user, recovery_code=None):
     response.set_cookie(
         COOKIE, token, max_age=SESSION_SECONDS, path="/", secure=True, httponly=True, samesite="strict"
     )
-    result = {"authenticated": True, "username": user["username"], "csrf": _digest("csrf", token)}
+    link = conn.execute("SELECT google_only FROM ws_google_links WHERE user_id=%s", (user["id"],)).fetchone()
+    result = _public_session({"username": user["username"], **(link or {})}, _digest("csrf", token))
     if recovery_code:
         result["recovery_code"] = recovery_code
     return result
@@ -214,7 +240,7 @@ def _verify(conn, username, password):
     user = conn.execute(
         "SELECT id, username, password_hash FROM ws_users WHERE username = %s FOR UPDATE", (username,)
     ).fetchone()
-    if not user:
+    if not user or not user["password_hash"]:
         _HASH.hash(password)  # Unknown usernames should incur the same expensive password operation.
     else:
         try:
@@ -262,7 +288,7 @@ def session(request: Request):
     user = _session(request)
     if not user:
         return {"authenticated": False}
-    return {"authenticated": True, "username": user["username"], "csrf": user["csrf"]}
+    return _public_session(user, user["csrf"])
 
 
 def _signed_out(response):

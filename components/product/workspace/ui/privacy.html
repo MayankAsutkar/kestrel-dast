@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Privacy · Kestrel</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/workspace.css">
+</head>
+<body>
+  <main class="ws page">
+    <a class="back" href="/">← Back to Kestrel</a>
+    <div class="title"><h1>Workspace privacy</h1></div>
+    <h2>Accounts</h2>
+    <p>Kestrel stores your username and project records in Neon Postgres. Password accounts use a password hash and a recovery code hash. Vercel hosts the site and processes requests. To limit abuse, Kestrel keeps temporary counters that may include a hashed network address.</p>
+    <div class="timeline">
+      <section class="event"><h2>Google</h2>
+        <p>When you choose Google, Kestrel loads Google Identity Services. Google receives your browser request and authenticates the account you select. Kestrel verifies the signed identity and verified email status, then stores a hash of the Google account identifier to recognize you. Kestrel does not save the Google token, email, name or profile picture. It requests no access to your mail, files or contacts. <a href="https://policies.google.com/privacy" rel="noreferrer">Google privacy policy ↗</a></p>
+      </section>
+      <section class="event"><h2>Browser storage</h2>
+        <p>Secure cookies keep you signed in for up to 12 hours. Google sign-in also uses a five-minute cookie and temporary sign-in details in this browser tab. Sign out on shared devices.</p>
+      </section>
+      <section class="event"><h2>Project data</h2>
+        <p>Kestrel saves project details, inventory, findings and review history. When you import a JSON file, the service processes it to extract records. It does not keep a separate copy of the original upload. Remove credentials and personal information before uploading or entering data.</p>
+      </section>
+      <section class="event"><h2>Your controls</h2>
+        <p>Export reports under Reports or delete a project from its overview. Select your username to manage sign-in methods or permanently delete your account and projects from the active database. Provider logs and backups may have separate retention periods. Deleting a Kestrel account does not delete your Google account.</p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

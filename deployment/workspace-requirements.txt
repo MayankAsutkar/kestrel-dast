@@ -5,3 +5,5 @@ uvicorn==0.55.0
 psycopg[binary]==3.3.11
 argon2-cffi==25.1.0
 certifi==2026.11.20
+google-auth[requests]==2.63.7
+CacheControl==0.15.0

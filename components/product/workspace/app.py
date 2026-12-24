@@ -11,13 +11,19 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from workspace import auth, projects
+from workspace import auth, google, projects
 from workspace.db import connect
 
 LIMIT = 1_500_000
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
+GOOGLE_CSP = (
+    "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; "
+    "style-src 'self' https://accounts.google.com/gsi/style; img-src 'self'; font-src 'self'; "
+    "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 
 
@@ -99,6 +105,10 @@ def create_app(*, origin=None, ui=None, revision=None):
                 "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
             }
         )
+        if request.url.path == "/google.html":
+            response.headers["Content-Security-Policy"] = GOOGLE_CSP
+            response.headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         return response
 
     @app.get("/api/ready")
@@ -108,6 +118,7 @@ def create_app(*, origin=None, ui=None, revision=None):
         return {"ready": True, "mode": "workspace", "revision": release}
 
     app.include_router(auth.router)
+    app.include_router(google.router)
     app.include_router(projects.router)
     if ui:
         app.mount("/", StaticFiles(directory=Path(ui), html=True), name="workspace")

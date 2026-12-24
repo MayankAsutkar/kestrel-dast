@@ -55,6 +55,12 @@ async function api(path, body) {
   return result;
 }
 
+// A provider outage must not delay local sign-in or prevent access to projects.
+async function googleAvailable() {
+  try { return (await api(auth + 'google/config')).enabled === true; }
+  catch { return false; }
+}
+
 function closeModal() { document.querySelector('dialog')?.close(); }
 function finish(next) {
   session = next;
@@ -267,11 +273,11 @@ async function render() {
   const current = ++epoch;
   closeModal();
   if (!session.authenticated) {
-    renderAuth(root, api, finish, location.hash === '#/signup' ? 'signup' : 'login');
+    renderAuth(root, api, finish, location.hash === '#/signup' ? 'signup' : 'login', googleAvailable());
     return;
   }
   if (location.hash === '#/account') {
-    renderAccount(root, api, session, finish, () => go('#/projects'));
+    renderAccount(root, api, session, finish, () => go('#/projects'), googleAvailable());
     return;
   }
   const page = frame();

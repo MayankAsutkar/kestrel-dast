@@ -11,10 +11,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = "components/product/"
 MODULES = {
-    "workspace": ("__init__", "app", "auth", "db", "projects", "report_io"),
+    "workspace": ("__init__", "app", "auth", "db", "google", "projects", "report_io"),
     "server": ("__init__", "reports", "schemas"),
 }
-UI = ("index.html", "workspace.js", "auth.js", "workspace.css", "auth.css")
+UI = (
+    "index.html",
+    "workspace.js",
+    "auth.js",
+    "workspace.css",
+    "auth.css",
+    "google.html",
+    "google.js",
+    "privacy.html",
+)
 ASSETS = (
     "bird-blueprint.svg",
     "favicon.svg",
@@ -34,6 +43,12 @@ CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
     "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
+GOOGLE_CSP = (
+    "default-src 'none'; script-src 'self' https://accounts.google.com/gsi/client; "
+    "style-src 'self' https://accounts.google.com/gsi/style; img-src 'self'; font-src 'self'; "
+    "connect-src 'self' https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; "
+    "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+)
 HEADERS = {
     "Content-Security-Policy": CSP,
     "X-Content-Type-Options": "nosniff",
@@ -49,7 +64,19 @@ CONFIG = {
         {
             "source": "/(.*)",
             "headers": [{"key": k, "value": v} for k, v in HEADERS.items()],
-        }
+        },
+        {
+            "source": "/google.html",
+            "headers": [
+                {"key": "Content-Security-Policy", "value": GOOGLE_CSP},
+                {
+                    "key": "Cross-Origin-Opener-Policy",
+                    "value": "same-origin-allow-popups",
+                },
+                {"key": "Referrer-Policy", "value": "strict-origin-when-cross-origin"},
+                {"key": "Cache-Control", "value": "private, no-store"},
+            ],
+        },
     ],
     "redirects": [{"source": "/landing.html", "destination": "/", "permanent": False}],
 }

@@ -4,9 +4,19 @@ The account site runs on [kestrel-dast.vercel.app](https://kestrel-dast.vercel.a
 
 ## Use the workspace
 
-1. Select **Create account**. Choose a unique username and a password with 15 to 128 characters. Save the one-time recovery code privately. Recovery issues a replacement code and ends previous sessions. There is no email reset.
+1. For a new account, select **Continue with Google** or **Create account**. Password accounts use a unique username and a password with 15 to 128 characters. Save the one-time recovery code privately. Recovery issues a replacement code and ends previous sessions. There is no email reset.
 2. Create a project with a name and revision. Use **Import JSON** for an OpenAPI 3.x document with paths, a Kestrel product report v1.0 or a workspace export. Remove personal data, secrets and tokens before upload. The service extracts inventory and finding records without fetching external references. Imports add records and skip duplicates. They do not restore prior activity history.
-3. Add endpoints, record findings and save review decisions. Resolutions are manual judgments. Export a JSON or Markdown report from **Reports**. Use the username in the header for password changes and permanent account deletion.
+3. Add endpoints, record findings and save review decisions. Resolutions are manual judgments. Export a JSON or Markdown report from **Reports**. Select your username in the header for sign-in settings and permanent account deletion.
+
+## Google sign-in
+
+If you already use a Kestrel password, sign in with it and select your username, then **Link Google**. Enter your current password and choose the Google account to connect. Signing in with a new Google identity from the welcome screen creates a separate account. The service never merges accounts based on an email address. Google-only accounts use Google for recovery. Deletion requires the same Google identity and explicit confirmation.
+
+Use an OAuth **Web application** client in [Google Auth Platform](https://console.cloud.google.com/auth/clients). Register `https://kestrel-dast.vercel.app` exactly as an authorized JavaScript origin. Check the audience and publishing status for the intended users. The popup uses a JavaScript callback. No redirect URI or OAuth client secret is used. Configure only the public ID as `GOOGLE_CLIENT_ID` in Vercel Production and deploy again after a change. Removing this setting disables Google access, including for Google-only accounts.
+
+Only `/google.html` loads Google Identity Services. A five-minute browser-bound challenge is consumed in Postgres before the server verifies the Google ID token. The server stores a hash of the subject as a unique account association. It discards the token and profile. See the [workspace privacy notice](https://kestrel-dast.vercel.app/privacy.html).
+
+For release verification, confirm `GET /api/auth/google/config` returns enabled, verify the actual authorized origin in Google Cloud, and complete the Google account chooser on the production domain using a consenting account. A staging hostname is not the production origin.
 
 The deployment accepts up to 100 active accounts. Each account can store up to 24 projects and 2.5 MB of project JSON. Each project holds up to 750 KB, 200 endpoints, 150 findings and the latest 250 activity entries. Uploads are limited to 1.4 MB. Review storage, database usage and quotas before increasing limits. An export is useful for offline reference. No independent backup system is configured by this deployment.
 

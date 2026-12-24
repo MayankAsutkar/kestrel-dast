@@ -1,4 +1,5 @@
 const site = '/';
+export const challengeKey = 'kestrel.google.challenge';
 
 const screens = {
   login: ['Welcome back', 'Sign in to your Kestrel workspace.', 'Sign in', 'Signing in…'],
@@ -29,7 +30,7 @@ function externalLink(text, path, className) {
   return link;
 }
 
-function screen(root, title, description, account) {
+export function screen(root, title, description, account) {
   const shell = el('div', 'ka');
   const header = el('header', 'ka-header');
   const brand = externalLink('KESTREL', '', 'ka-brand');
@@ -39,7 +40,9 @@ function screen(root, title, description, account) {
   logo.src = '/favicon.svg';
   logo.alt = '';
   brand.prepend(logo);
-  header.append(brand, externalLink('Read-only tour', 'demo.html', 'ka-tour'));
+  const links = el('nav', 'ka-nav');
+  links.append(externalLink('Privacy', 'privacy.html', 'ka-tour'), externalLink('Read-only tour', 'demo.html', 'ka-tour'));
+  header.append(brand, links);
 
   const layout = el('div', 'ka-layout');
   const art = el('div', 'ka-art');
@@ -181,13 +184,103 @@ function confirmDeletion(root, api, username, onLogin, cancel) {
   });
 }
 
-function renderForm(root, api, onLogin, mode, username = '', onBack) {
+async function startGoogle(api, body) {
+  const { action, nonce, client_id } = await api('/api/auth/google/challenge', body);
+  if (action !== body.action || !nonce || !client_id) throw new Error('Couldn’t start Google sign-in. Please retry.');
+  try {
+    sessionStorage.setItem(challengeKey, JSON.stringify({ action, nonce, client_id }));
+  } catch {
+    throw new Error('Allow site storage in this browser to continue with Google.');
+  }
+  location.replace('/google.html');
+}
+
+function offerGoogle(panel, form, api, fail) {
+  const option = el('div', 'ka-provider');
+  const start = button('Continue with Google', async () => {
+    if (start.disabled) return;
+    const controls = panel.querySelectorAll('button, input');
+    for (const control of controls) control.disabled = true;
+    start.textContent = 'Opening Google sign-in…';
+    try {
+      await startGoogle(api, { action: 'login' });
+    } catch (err) {
+      for (const control of controls) control.disabled = false;
+      start.textContent = 'Continue with Google';
+      fail(err.message);
+    }
+  }, 'ka-secondary');
+  start.disabled = form.hasAttribute('aria-busy');
+  option.append(el('span', 'ka-divider', 'or'), start);
+  form.after(option);
+}
+
+function confirmGoogle(root, api, session, action, cancel) {
+  const deleting = action === 'delete';
+  const unlinking = action === 'unlink';
+  const [title, detail, label] = {
+    link: ['Link Google', 'Enter your current Kestrel password, then choose the Google account you want to use for this workspace.', 'Continue with Google'],
+    unlink: ['Unlink Google?', 'You’ll still be able to sign in with your Kestrel username and password.', 'Unlink Google'],
+    delete: ['Delete your account?', 'This permanently deletes your Kestrel account and all its projects. You’ll need to sign in with Google again to confirm.', 'Verify with Google'],
+  }[action];
+  const panel = screen(root, title, detail, true);
+  if (deleting) panel.classList.add('ka-danger');
+  const form = el('form', 'ka-form');
+  form.method = 'post';
+  form.append(el('p', 'ka-user', 'Signed in as ' + session.username));
+  let input;
+  if (deleting) {
+    input = field(form, 'confirm_username', 'Type username to confirm', 'off', session.username);
+  } else {
+    const name = el('input');
+    name.type = 'hidden';
+    name.name = name.autocomplete = 'username';
+    name.value = session.username;
+    form.append(name);
+    input = field(form, 'password', 'Current password', 'current-password', '', false);
+  }
+  const error = el('p', 'ka-error');
+  error.setAttribute('role', 'alert');
+  const submit = el('button', 'ka-primary', label);
+  submit.type = 'submit';
+  const back = button('Cancel', cancel);
+  form.append(error, submit, back);
+  panel.append(form);
+  const valid = () => deleting ? input.value === session.username : Boolean(input.value);
+  submit.disabled = true;
+  form.addEventListener('input', () => {
+    submit.disabled = !valid();
+    error.textContent = '';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (submit.disabled || !valid()) return;
+    submit.disabled = input.disabled = back.disabled = true;
+    submit.textContent = unlinking ? 'Unlinking…' : 'Opening Google sign-in…';
+    try {
+      if (unlinking) {
+        await api('/api/auth/google/unlink', { password: input.value });
+        location.reload();
+      } else {
+        await startGoogle(api, deleting ? { action } : { action, password: input.value });
+      }
+    } catch (err) {
+      input.value = '';
+      input.disabled = back.disabled = false;
+      submit.textContent = label;
+      error.textContent = err.message;
+      input.focus();
+    }
+  });
+}
+
+function renderForm(root, api, onLogin, mode, username, provider, onBack, session) {
   const [title, description, submitText, busyText] = screens[mode];
   const account = mode === 'password';
   const panel = screen(root, title, description, account);
   const form = el('form', 'ka-form');
   form.method = 'post';
-  const switchTo = next => renderForm(root, api, onLogin, next, user.value);
+  const switchTo = next => renderForm(root, api, onLogin, next, user.value, provider);
   let user;
   if (account) {
     form.append(el('p', 'ka-user', 'Signed in as ' + username));
@@ -218,19 +311,36 @@ function renderForm(root, api, onLogin, mode, username = '', onBack) {
   form.append(error, submit);
   const footer = el('div', 'ka-footer');
   if (account) {
+    const cancel = () => renderAccount(root, api, session, onLogin, onBack, provider);
     const remove = button('Delete account', () => {
       form.reset();
-      confirmDeletion(root, api, username, onLogin,
-        () => renderForm(root, api, onLogin, 'password', username, onBack));
+      confirmDeletion(root, api, username, onLogin, cancel);
     }, 'ka-link ka-delete');
     footer.classList.add('ka-account');
     footer.append(button('Back to workspace', onBack), remove);
+    provider.then(enabled => {
+      if (!enabled || !panel.isConnected) return;
+      const linked = session.google_linked;
+      const setting = el('div', 'ka-setting');
+      const manage = button(linked ? 'Unlink Google' : 'Link Google', () => {
+        form.reset();
+        confirmGoogle(root, api, session, linked ? 'unlink' : 'link', cancel);
+      });
+      manage.disabled = form.hasAttribute('aria-busy');
+      setting.append(el('span', '', linked ? 'Google linked' : 'Google sign-in'), manage);
+      footer.before(setting);
+    });
   } else if (login) {
     footer.append('New to Kestrel?', button('Create account', () => switchTo('signup')));
   } else {
     footer.append(button('Back to sign in', () => switchTo('login')));
   }
   panel.append(form, footer);
+  if (login || mode === 'signup') {
+    provider.then(enabled => {
+      if (enabled && panel.isConnected) offerGoogle(panel, form, api, fail);
+    });
+  }
 
   function fail(message, input) {
     error.textContent = message;
@@ -278,7 +388,8 @@ function renderForm(root, api, onLogin, mode, username = '', onBack) {
         throw new Error('No recovery code was returned. Keep your new password safe and try signing in.');
       }
     } catch (err) {
-      for (const control of controls) control.disabled = false;
+      // Google controls may finish loading while password verification is in flight.
+      for (const control of panel.querySelectorAll('button, input')) control.disabled = false;
       submit.textContent = submitText;
       form.removeAttribute('aria-busy');
       fail(err.message || 'Unable to complete the request. Please try again.');
@@ -291,10 +402,26 @@ function renderForm(root, api, onLogin, mode, username = '', onBack) {
   });
 }
 
-export function renderAuth(root, api, onLogin, mode = 'login') {
-  renderForm(root, api, onLogin, ['signup', 'recover'].includes(mode) ? mode : 'login');
+export function renderAuth(root, api, onLogin, mode = 'login', provider = Promise.resolve(false)) {
+  renderForm(root, api, onLogin, ['signup', 'recover'].includes(mode) ? mode : 'login', '', provider);
 }
 
-export function renderAccount(root, api, session, onLogin, onBack) {
-  renderForm(root, api, onLogin, 'password', session.username, onBack);
+export function renderAccount(root, api, session, onLogin, onBack, provider = Promise.resolve(false)) {
+  if (!session.google_only) {
+    renderForm(root, api, onLogin, 'password', session.username, provider, onBack, session);
+    return;
+  }
+  const panel = screen(root, 'Your account', 'You sign in with Google. Manage your password and recovery options in your Google account.', true);
+  const footer = el('div', 'ka-footer ka-account');
+  footer.append(button('Back to workspace', onBack));
+  panel.append(el('p', 'ka-user ka-identity', 'Signed in as ' + session.username), footer);
+  provider.then(enabled => {
+    if (!panel.isConnected) return;
+    if (!enabled) {
+      panel.append(el('p', 'ka-hint', 'Google verification is temporarily unavailable. Try again later to delete your account.'));
+      return;
+    }
+    const cancel = () => renderAccount(root, api, session, onLogin, onBack, provider);
+    footer.append(button('Delete account', () => confirmGoogle(root, api, session, 'delete', cancel), 'ka-link ka-delete'));
+  });
 }
