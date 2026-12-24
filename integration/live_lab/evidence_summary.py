@@ -3,7 +3,11 @@
 Copies figures verbatim from a completed session's acceptance.json and heldout.summary.json and the
 public challenge record, with SHA-256 provenance. It computes nothing new and never runs a test.
 
-    python -m integration.live_lab.evidence_summary <session-dir> [--challenge <public.json>] [--out <file>]
+    python -m integration.live_lab.evidence_summary <session-dir> [--challenge <public.json>]
+        [--acceptance <acceptance.json>] [--out <file>]
+
+--acceptance takes the acceptance matrix from a later recorded session while detection and safety
+figures stay with the evaluated session and its files remain the only entries in sources.
 """
 
 from __future__ import annotations
@@ -61,7 +65,9 @@ def source(path: Path) -> dict:
     }
 
 
-def build(session_dir: Path, challenge: Path | None) -> dict:
+def build(
+    session_dir: Path, challenge: Path | None, acceptance_file: Path | None = None
+) -> dict:
     acceptance_path = session_dir / "acceptance.json"
     heldout_path = session_dir / "heldout.summary.json"
     acceptance = json.loads(acceptance_path.read_text())
@@ -125,6 +131,22 @@ def build(session_dir: Path, challenge: Path | None) -> dict:
         "sources": [source(acceptance_path), source(heldout_path)],
         "pilot_estimate": PILOT_ESTIMATE,
     }
+    if acceptance_file is not None:
+        latest = json.loads(acceptance_file.read_text(encoding="utf-8-sig"))
+        summary["acceptance"] = {
+            key: value["status"] for key, value in latest["acceptance"].items()
+        }
+        # Kept out of "sources", which the Product cites for detection and safety figures.
+        summary["acceptance_source"] = {
+            **source(acceptance_file),
+            "session": latest["session"],
+            "implementation_sha": latest["implementation"]["implementation_sha"],
+            "implementation_dirty": latest["implementation"]["implementation_dirty"],
+            "counts": {
+                status: sum(v == status for v in summary["acceptance"].values())
+                for status in ("PASS", "FAIL", "NOT ASSESSED")
+            },
+        }
     if challenge is not None:
         public = json.loads(challenge.read_text())
         summary["challenge"] = {
@@ -144,10 +166,13 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("session_dir", type=Path)
     parser.add_argument("--challenge", type=Path)
+    parser.add_argument("--acceptance", type=Path)
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     args = parser.parse_args()
     summary = build(
-        args.session_dir.resolve(), args.challenge.resolve() if args.challenge else None
+        args.session_dir.resolve(),
+        args.challenge.resolve() if args.challenge else None,
+        args.acceptance.resolve() if args.acceptance else None,
     )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(summary, indent=2) + "\n")
