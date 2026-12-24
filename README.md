@@ -17,9 +17,22 @@
 ![SQLite](https://img.shields.io/badge/SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
 [![Core integration CI](https://github.com/MayankAsutkar/kestrel-dast/actions/workflows/core-integration.yml/badge.svg?branch=main)](https://github.com/MayankAsutkar/kestrel-dast/actions)
 
+**[Watch the Project Demo Video](https://drive.google.com/file/d/1v7kHzB4fEasKV-8g8KQ9OdSs6wzlZtkc/view?usp=drive_link)**
+
 [Overview](#project-overview) · [Architecture](#system-architecture) · [Demonstration](#controlled-laboratory-demonstration) · [Evaluation](#evaluation-and-benchmarks) · [Quick start](#quick-start) · [Team](#team)
 
 </div>
+
+## Submission at a glance
+
+| | Recorded laboratory results |
+| --- | --- |
+| End-to-end lifecycle | Secure baseline → faulty revision → corrected revision |
+| Findings | 7 identified and 7 resolved after fresh retesting |
+| Synthetic evaluation | 28 cases; 100% precision, recall and F1 |
+| Median verification time | 6.54 seconds across three positive runs |
+
+[Watch the demonstration video](https://drive.google.com/file/d/1v7kHzB4fEasKV-8g8KQ9OdSs6wzlZtkc/view?usp=drive_link) · [Explore the product screenshots](#product-experience) · [Review the evaluation methodology](#evaluation-and-benchmarks)
 
 ## Project overview
 
@@ -214,7 +227,7 @@ The repository includes backend unit tests, contract and integration tests, fron
 
 KESTREL is designed to reduce exposure to business-rule violations, increase visibility into deployment regressions and improve traceability from findings through remediation. These are intended outcomes of the project design.
 
-The final laboratory submission establishes a reviewed verification workflow, evidence-backed findings and retests, and scoped execution governance. Governed autonomous planning, broader travel-domain coverage, original-component integration, independent blind evaluation and production readiness assessment represent distinct expansion and acceptance tracks.
+The laboratory submission connects deployment intelligence, reviewed verification, evidence-backed findings and fresh retesting in one governed workflow. Future expansion opportunities include broader travel-domain coverage and governed autonomous planning; independent evaluation and production readiness remain separate acceptance tracks.
 
 ## Team
 
