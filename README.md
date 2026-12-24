@@ -208,7 +208,7 @@ The [legacy directory](legacy/README.md) preserves earlier prototype assets in t
 
 The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249), and the subsequent [README screenshot update workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51345482553) also passed. Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
+[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249), and the subsequent [README screenshot update workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51345482553) also passed. [PR #28](https://github.com/MayankAsutkar/kestrel-dast/pull/28) (live-lab admission and evidence-contract fixes) was then merged; its merge commit passed the [core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51402512224). Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
 
 ## Business impact and expansion opportunities
 
@@ -238,6 +238,7 @@ The final laboratory submission establishes a reviewed verification workflow, ev
 | [Benchmark methodology](benchmarks/README.md) | Evaluation protocol |
 | [Integration decisions](docs/integration/DECISIONS.md) | Integration governance and owner decisions |
 | [Release acceptance](docs/integration/RELEASE_ACCEPTANCE.md) | Release governance and acceptance criteria |
+| [Open owner decisions](docs/integration/OPEN_OWNER_DECISIONS.md) | Unresolved acceptance items, issue dispositions and repository settings awaiting owners |
 
 ---
 
