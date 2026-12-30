@@ -22,6 +22,23 @@ class DiscoverRequest(BaseModel):
     previous_active_paths: list[str] = Field(default_factory=list, max_length=32)
 
 
+def review_details(classification: str, observed_fields: list[str]) -> dict:
+    recommendation = {
+        "zombie": "Confirm the route is no longer needed, then retire or restrict it.",
+        "shadow": "Identify an owner and review whether this route should be documented or restricted.",
+    }.get(classification, "Review this route against the approved API inventory.")
+    return {
+        "last_seen": None,
+        "reachable": True,
+        "auth_exposure": "unknown",
+        "data_categories": [],
+        "observed_fields": observed_fields,
+        "version_risk": "unknown",
+        "owner_ref": None,
+        "recommendation": recommendation,
+    }
+
+
 def inferred_openapi(inventory: list[dict], revision: str) -> dict:
     """Project only observed routes; response shapes and auth remain unknown."""
     paths: dict[str, dict] = {}
@@ -147,6 +164,7 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
                 "field_names": item["field_names"],
                 "observed_at": item["observed_at"],
                 "evidence_ref": item["evidence_ref"],
+                **review_details(classification, item["field_names"]),
             }
         )
     return {

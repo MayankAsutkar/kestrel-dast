@@ -43,8 +43,11 @@ TARGET = {
 
 class Harness:
     def __init__(self, scenario="valid", step_seconds=0.0, delay=0.0, env=None, retest_outcome="fixed"):
-        self.fixture = create_fixture_app(scenario, TOKENS, step_seconds, delay, retest_outcome)
         settings = load_settings({"KESTREL_MODE": "standalone", **(env or {})})
+        self.fixture = create_fixture_app(
+            scenario, TOKENS, step_seconds, delay, retest_outcome,
+            reported_mode="lab" if settings.mode == "lab" else "standalone_fixture",
+        )
         self.app = create_app(settings, transport=httpx.ASGITransport(app=self.fixture))
         self.client = TestClient(self.app)
         self.csrf = None

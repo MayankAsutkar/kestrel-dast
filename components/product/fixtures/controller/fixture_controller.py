@@ -119,6 +119,7 @@ def create_fixture_app(
     step_seconds: float = 1.5,
     delay: float = 2.0,
     retest_outcome: str = "fixed",
+    reported_mode: str = "standalone_fixture",
 ) -> FastAPI:
     if retest_outcome not in {"fixed", "still_present", "inconclusive"}:
         raise ValueError("unknown synthetic retest outcome")
@@ -572,7 +573,7 @@ def create_fixture_app(
         return ok(
             request,
             {
-                "mode": "standalone_fixture",
+                "mode": reported_mode,
                 "revision": "fixture",
                 "contract_version": "1.0",
                 "ready": state.scenario != "not_ready",
@@ -586,7 +587,7 @@ def create_fixture_app(
         return ok(
             request,
             {
-                "mode": "standalone_fixture",
+                "mode": reported_mode,
                 "revision": "fixture",
                 "contract_version": "1.0",
                 "ready": state.scenario != "not_ready",
@@ -615,7 +616,7 @@ def create_fixture_app(
             return fail(request, 401, "unauthenticated", "Authentication required")
         data = {"authenticated": True}
         if request.url.path == "/v1/auth/session":
-            data["mode"] = "standalone_fixture"
+            data["mode"] = reported_mode
         response = ok(request, data)
         response.headers["Cache-Control"] = "no-store"
         return response

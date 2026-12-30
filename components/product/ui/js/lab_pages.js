@@ -6,7 +6,7 @@ import { enc, get, post } from './api.js';
 import { handleAuthError, isCurrent, link } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
-  classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, isActiveRun,
+  classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, inventoryFields, isActiveRun,
   refundExposure, runFindings, selectRun, severityClass, statusClass,
 } from './logic.js';
 import { challengePage } from './challenge_page.js';
@@ -349,6 +349,20 @@ function deployments(data, ctx) {
 
 const classBadge = (value) => value ? badge(value, { active: 'b-ok', zombie: 'b-high', shadow: 'b-violet', unknown: 'b-muted' }[value] || 'b-muted') : h('span', { class: 'muted' }, 'not observed');
 
+function inventoryReview(item) {
+  if (!['zombie', 'shadow'].includes(item.classification)) return null;
+  const facts = inventoryFields(item);
+  return h('details', {}, h('summary', {}, 'Six review facts'), kv([
+    ['Last traffic', facts.lastTraffic],
+    ['Reachable without authentication', facts.unauthReachable],
+    ['Data exposed', item.data_categories?.length ? facts.dataExposure : 'unknown (response field names do not prove data categories)'],
+    ['Known vulnerable version', facts.versionWeakness],
+    ['Owner', facts.owner],
+    ['Recommendation', facts.recommendation],
+    ['Observed response fields', item.observed_fields?.length ? item.observed_fields.join(', ') : 'unknown'],
+  ]));
+}
+
 // ---------------------------------------------------------------- API Inventory
 function inventory(data, ctx, view) {
   const sel = selectRun(data.runs, ctx.runId);
@@ -368,9 +382,10 @@ function inventory(data, ctx, view) {
     const shown = items.filter(i => ((view.classification || 'all') === 'all' || i.classification === view.classification)
       && [i.method, i.path, i.evidence_ref].some(v => String(v || '').toLowerCase().includes(q)));
     mount(result, h('p', { class: 'small muted' }, `${shown.length} of ${items.length} observed endpoints`),
-      table(['Method', 'Path', 'Classification', 'Observed', 'Evidence'], shown.map(i => [
+      table(['Method', 'Path', 'Classification', 'Observed', 'Evidence', 'Review details'], shown.map(i => [
         i.method, h('span', { class: 'mono' }, i.path), classBadge(i.classification), timed(i.observed_at),
-        h('span', { class: 'mono', title: i.evidence_ref || '' }, short(cell(i.evidence_ref)))]), 'Observed API endpoints'));
+        h('span', { class: 'mono', title: i.evidence_ref || '' }, short(cell(i.evidence_ref))),
+        inventoryReview(i)]), 'Observed API endpoints'));
   };
   update();
   const counts = ['active', 'zombie', 'shadow', 'unknown'].map(k => [k, items.filter(i => i.classification === k).length]);
@@ -383,7 +398,8 @@ function inventory(data, ctx, view) {
       h('div', { class: 'metricGrid four' },
         metric('Observed endpoints', String(items.length), `${d.revision} discovery`, 'neutral'),
         ...counts.map(([k, n]) => metric(k, String(n), { active: 'normal app navigation', zombie: 'retired, still reachable', shadow: 'script-only, never navigation', unknown: 'reachable, no rule met' }[k], n && k !== 'active' ? 'warn' : 'neutral'))),
-      card('Endpoints', h('div', { class: 'filterRow' }, search, filter), result),
+      card('Endpoints', h('div', { class: 'filterRow' }, search, filter), result,
+        h('p', { class: 'small muted' }, 'Reachability is confirmed only for the observed lab identity. Traffic history, unauthenticated access, data categories, vulnerable versions and ownership require separate evidence.')),
       history.revisions.length > 1 ? card('Classification across deployments', table(['Endpoint', ...history.revisions.map(r => r.revision)],
         history.rows.map(row => [h('span', { class: `mono${row.changed ? ' changed' : ''}` }, row.endpoint), ...row.cells.map(classBadge)]),
         'Endpoint classification by revision'), h('p', { class: 'small muted' }, 'A route is ZOMBIE only after it was seen active in an earlier revision and is now retired but still reachable.')) : null,
@@ -451,7 +467,7 @@ function graph(data, ctx, view) {
 // ---------------------------------------------------------------- Findings
 function findingRows(findings, sel) {
   return findings.map(f => [h('a', { href: link('finding', { id: f.finding_id, run: null }) }, f.title),
-    badge(f.severity, severityClass(f.severity)), badge(f.status, f.status === 'resolved' ? 'b-ok' : 'b-crit'),
+    badge(f.severity, severityClass(f.severity)), cell(f.owner_team), badge(f.status, f.status === 'resolved' ? 'b-ok' : 'b-crit'),
     cell(f.revision), f.retest_revision ? cell(f.retest_revision) : h('span', { class: 'muted' }, 'not yet'),
     refCount(f.evidence_refs)]);
 }
@@ -468,7 +484,7 @@ function findings(data, ctx, view) {
     const found = data.findings.filter(f => [f.title, f.category, f.finding_id, f.business_rule].some(v =>
       String(v || '').toLowerCase().includes(q)));
     mount(results, h('p', { class: 'small muted' }, `${found.length} of ${data.findings.length} verified finding records`),
-      table(['Finding', 'Severity', 'Status', 'Confirmed in', 'Resolved in', 'Evidence'],
+      table(['Finding', 'Severity', 'Sample owner team', 'Status', 'Confirmed in', 'Resolved in', 'Evidence'],
         findingRows(found, sel), 'Verified live lab findings'));
   };
   update();
@@ -506,6 +522,7 @@ function finding(data, ctx) {
         kv([['Expected', cell(f.expected)],
           ['Observed in ' + f.revision, REASONS[f.observed_reason] || cell(f.observed_reason)]])),
       card('Potential business impact', h('p', { class: 'impactText' }, cell(f.potential_impact)),
+        kv([['Why this severity', cell(f.severity_reason)], ['Sample owner team (synthetic lab)', cell(f.owner_team)]]),
         h('p', { class: 'small muted' }, 'From the reviewed rule description. Synthetic laboratory data: no real customer, payment or loss is involved.'))),
     f.category === 'business_logic' ? refundPanel(original, retest) : null,
     rule ? card(`Checks behind the ${f.revision} verdict`, table(['Check', 'Role', 'Observed status', 'Evidence'],

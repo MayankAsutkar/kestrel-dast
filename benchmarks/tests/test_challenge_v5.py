@@ -243,10 +243,28 @@ def test_historical_run_cannot_be_reused_for_new_challenge(tmp_path: Path) -> No
     with pytest.raises(ValueError, match="historical source run"):
         bind(public["challenge_id"], 1, "run-source-1", base=base)
     bind(public["challenge_id"], 1, "run-new-1", base=base)
+    _write(
+        base / "private" / public["challenge_id"] / "bindings.private.json",
+        {"1": "run-source-1"},
+    )
     path = tmp_path / "runs.json"
-    _write(path, [_run("run-new-1", "lab-bench-1", [])])
+    _write(path, [_run("run-source-1", "lab-bench-1", [])])
     with pytest.raises(ValueError, match="historical source trial"):
         record(public["challenge_id"], path, base=base)
+
+
+def test_fresh_run_may_reuse_session_local_revision_number(tmp_path: Path) -> None:
+    source, base = _source(tmp_path)
+    prepare(source, base=base)
+    public = select("fresh-session", 1, base=base)
+    challenge_id = public["challenge_id"]
+    config = json.loads(
+        (base / "private" / challenge_id / "selection.private.json").read_text()
+    )["configurations"][0]
+    bind(challenge_id, 1, "run-fresh-session", base=base)
+    path = tmp_path / "runs.json"
+    _write(path, [_run("run-fresh-session", "lab-bench-2", config["faults"])])
+    assert record(challenge_id, path, base=base)["status"] == "predictions_recorded"
 
 
 def test_unsupported_and_unavailable_remain_visible_and_unscored(

@@ -226,6 +226,9 @@ RULES = (
         "reason": "reason",
         "finding_id": "finding-cross-agency-booking",
         "title": "Cross-agency booking read",
+        "severity": "high",
+        "severity_reason": "Cross-tenant access could disclose competitor bookings and traveller details; no payment change is demonstrated.",
+        "owner_team": "Bookings API team",
         "business_rule": "A booking may be read only by its owning agency or an agency it was explicitly shared with.",
         "expected": "Booking detail and summary reads by another agency are denied (HTTP 403) and return no booking data.",
         "potential_impact": "Another agency could read a competitor's bookings and traveller details, breaking agency data privacy (OWASP API1).",
@@ -240,6 +243,9 @@ RULES = (
         "reason": "business_reason",
         "finding_id": "finding-refund-exceeds-payment",
         "title": "Refund record exceeds paid fare",
+        "severity": "critical",
+        "severity_reason": "The verified refund invariant allows a direct financial loss: refunded value exceeds the amount paid.",
+        "owner_team": "Payments team",
         "business_rule": "Total refund must remain within the amount paid.",
         "expected": "For every booking, refunded amount <= paid amount and paid amount >= fare.",
         "potential_impact": "Refunds above the amount paid would return money that was never received, a direct revenue loss on each affected booking (OWASP API6).",
@@ -261,6 +267,9 @@ RULES = (
         "reason": "auth_reason",
         "finding_id": "finding-expired-session-accepted",
         "title": "Expired synthetic session accepted",
+        "severity": "high",
+        "severity_reason": "An expired session remains usable to read account data, extending unauthorized access.",
+        "owner_team": "Identity team",
         "business_rule": "Expired sessions must be rejected before any user data is returned.",
         "expected": "A request with an expired session is rejected (HTTP 401) and returns no identity.",
         "potential_impact": "An abandoned or stolen session could keep reading agency data after it should have expired.",
@@ -275,6 +284,9 @@ RULES = (
         "reason": "exposure_reason",
         "finding_id": "finding-profile-marker-disclosed",
         "title": "Synthetic sensitive marker disclosed",
+        "severity": "high",
+        "severity_reason": "A routine profile export discloses a field designated sensitive by the lab rule.",
+        "owner_team": "Customer Data team",
         "business_rule": "Profile exports must not disclose sensitive customer fields.",
         "expected": "The profile export returns identity fields only, without the sensitive marker.",
         "potential_impact": "Sensitive customer data could leak through a routine profile export.",
@@ -289,6 +301,9 @@ RULES = (
         "reason": "hygiene_reason",
         "finding_id": "finding-restricted-ledger-exposed",
         "title": "Restricted synthetic agency ledger exposed",
+        "severity": "high",
+        "severity_reason": "Cross-agency access could disclose restricted financial records; no modification is demonstrated.",
+        "owner_team": "Finance API team",
         "business_rule": "A restricted agency ledger is readable only by its own agency.",
         "expected": "Another agency's ledger read is denied (HTTP 403) and returns no ledger data.",
         "potential_impact": "Another agency could read restricted agency financial ledger data.",
@@ -303,6 +318,9 @@ RULES = (
         "reason": "injection_reason",
         "finding_id": "finding-search-filter-accepted",
         "title": "Invalid synthetic search filter accepted",
+        "severity": "medium",
+        "severity_reason": "A crafted filter widens search results, but the lab does not demonstrate database injection or a direct payment impact.",
+        "owner_team": "Search team",
         "business_rule": "Search accepts only supported filter expressions.",
         "expected": "An unsupported filter expression is rejected (HTTP 400) instead of widening results.",
         "potential_impact": "A crafted filter could widen search results beyond what the user may see.",
@@ -317,6 +335,9 @@ RULES = (
         "reason": "server_reason",
         "finding_id": "finding-internal-resource-exposed",
         "title": "Internal synthetic resource exposed",
+        "severity": "high",
+        "severity_reason": "A public selector returns an internal configuration resource; the lab does not demonstrate code execution.",
+        "owner_team": "Platform team",
         "business_rule": "The resource selector may return only approved public assets.",
         "expected": "A request for an internal resource is denied (HTTP 403).",
         "potential_impact": "Internal configuration resources could be exposed through a public selector.",
@@ -511,7 +532,9 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                     "finding_id": finding_id,
                     "category": category,
                     "title": rule["title"],
-                    "severity": "high",
+                    "severity": rule["severity"],
+                    "severity_reason": rule["severity_reason"],
+                    "owner_team": rule["owner_team"],
                     "status": "open",
                     "revision": revision,
                     "run_id": run_id,
@@ -682,6 +705,12 @@ async def capabilities():
 async def session(authorization: str = Header(default="")):
     require_reader(authorization)
     return wire({"authenticated": True})
+
+
+@app.get("/v1/auth/session")
+async def auth_session(authorization: str = Header(default="")):
+    require_reader(authorization)
+    return wire({"authenticated": True, "mode": "lab"})
 
 
 @app.post("/deploy")

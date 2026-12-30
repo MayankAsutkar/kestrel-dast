@@ -52,12 +52,18 @@ def test_every_rule_has_reviewed_text_and_known_checks(controller):
             "business_rule",
             "expected",
             "potential_impact",
+            "severity_reason",
+            "owner_team",
             "remediation",
             "title",
         ):
             assert rule[key].strip()
+        assert rule["severity"] in {"critical", "high", "medium", "low"}
         assert set(rule["checks"]) | set(rule["controls"]) <= names
         assert rule["evidence"] == ORIGINAL_EVIDENCE[rule["category"]]
+    by_category = {rule["category"]: rule for rule in controller.RULES}
+    assert by_category["business_logic"]["severity"] == "critical"
+    assert by_category["injection"]["severity"] == "medium"
 
 
 def test_rule_verdicts_record_secure_and_violation_outcomes_with_evidence(controller):

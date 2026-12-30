@@ -387,10 +387,7 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
             raise ValueError(
                 f"bound run {run_id} is not a completed approved laboratory evaluation"
             )
-        if (
-            run_id in selection["historical_run_ids"]
-            or run["revision"] in selection["historical_revisions"]
-        ):
+        if run_id in selection["historical_run_ids"]:
             raise ValueError(
                 f"bound run {run_id} belongs to the historical source trial"
             )
