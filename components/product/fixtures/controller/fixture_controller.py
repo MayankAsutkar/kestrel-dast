@@ -119,10 +119,15 @@ def create_fixture_app(
     step_seconds: float = 1.5,
     delay: float = 2.0,
     retest_outcome: str = "fixed",
-    reported_mode: str = "standalone_fixture",
+    *,
+    admission_mode: str = "standalone_fixture",
 ) -> FastAPI:
     if retest_outcome not in {"fixed", "still_present", "inconclusive"}:
         raise ValueError("unknown synthetic retest outcome")
+    # Tests of a lab-mode Product use "lab" so the double speaks the live-lab admission
+    # contract. The fixture can never claim an integrated or production mode.
+    if admission_mode not in {"standalone_fixture", "lab"}:
+        raise ValueError("unknown fixture admission mode")
     state = FixtureState(scenario, tokens or {}, step_seconds, delay)
     app = FastAPI(title="Kestrel fixture controller (NOT LIVE)", docs_url=None, redoc_url=None)
     app.state.fixture = state
@@ -573,7 +578,7 @@ def create_fixture_app(
         return ok(
             request,
             {
-                "mode": reported_mode,
+                "mode": "standalone_fixture",
                 "revision": "fixture",
                 "contract_version": "1.0",
                 "ready": state.scenario != "not_ready",
@@ -587,7 +592,7 @@ def create_fixture_app(
         return ok(
             request,
             {
-                "mode": reported_mode,
+                "mode": "standalone_fixture",
                 "revision": "fixture",
                 "contract_version": "1.0",
                 "ready": state.scenario != "not_ready",
@@ -616,7 +621,7 @@ def create_fixture_app(
             return fail(request, 401, "unauthenticated", "Authentication required")
         data = {"authenticated": True}
         if request.url.path == "/v1/auth/session":
-            data["mode"] = reported_mode
+            data["mode"] = admission_mode
         response = ok(request, data)
         response.headers["Cache-Control"] = "no-store"
         return response

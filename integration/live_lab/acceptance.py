@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import statistics
 import subprocess
@@ -9,6 +10,13 @@ import subprocess
 import httpx
 
 from .docker_cli import SESSION_ROOT, active_session
+from .evidence_contract import (
+    a23_review_entry,
+    evaluate_a13,
+    evaluate_a14,
+    evaluate_a24,
+    load_session_provenance,
+)
 
 
 def inside(service: str, source: str, timeout: int = 30) -> dict:
@@ -90,8 +98,16 @@ print(json.dumps(r.json()))"""
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--predecessor-session", default=None)
+    args = parser.parse_args()
     session = active_session()
     folder = SESSION_ROOT / session
+    provenance = load_session_provenance(folder, expected_session=session)
+    impl = provenance["implementation"]
+    predecessor_session = args.predecessor_session or provenance.get(
+        "predecessor_session"
+    )
     tokens = json.loads((folder / "operator.json").read_text())
     auth = {"Authorization": f"Bearer {tokens['operator']}"}
     with httpx.Client(trust_env=False, timeout=5) as client:
@@ -255,7 +271,6 @@ def main() -> None:
         )
         and "/api/legacy/search"
         in by_revision["lab-rev-2"]["detail"].get("affected_resources", []),
-        "A23": True,
         "A25": health["production_activation"] is False,
     }
     regression_file = folder / "regression.json"
@@ -285,43 +300,39 @@ def main() -> None:
         and (folder / "heldout.labels.json").exists()
         and (folder / "heldout.observations.json").exists()
     )
-    ui_file = folder / "ui-probe.json"
-    rendered_ui = (
-        json.loads(ui_file.read_text(encoding="utf-8")) if ui_file.exists() else {}
+    expected_revision = runs[0]["revision"] if runs else None
+    verified_at = (
+        runs[0]["detail"].get("verification", {}).get("verified_at") if runs else None
     )
-    if ui_file.exists():
-        checks["A14"] = (
-            rendered_ui.get("kind") == "developer_performed_rendered_ui"
-            and len(rendered_ui.get("checks", {})) == 8
-            and all(rendered_ui["checks"].values())
-            and (folder / rendered_ui.get("screenshot", "missing")).exists()
-        )
+    a14_status, rendered_ui, a14_reasons = evaluate_a14(
+        folder,
+        expected_session=session,
+        expected_revision=expected_revision,
+        expected_implementation_sha=impl["implementation_sha"],
+        expected_image_digest=impl["image_digest"],
+        expected_dirty=impl["implementation_dirty"],
+        expected_diff_sha256=impl.get("diff_sha256"),
+        min_recorded_at=verified_at,
+    )
+    a13_status, a13_reasons = evaluate_a13(
+        folder,
+        expected_session=session,
+        expected_implementation_sha=impl["implementation_sha"],
+        expected_image_digest=impl["image_digest"],
+        expected_dirty=impl["implementation_dirty"],
+        expected_diff_sha256=impl.get("diff_sha256"),
+    )
+    a24_status, a24_reasons = evaluate_a24(
+        SESSION_ROOT,
+        current_session=session,
+        predecessor_session=predecessor_session,
+    )
     gaps = {
         "A01": "Controller, Discovery and Verification are separate lab adapters, not the original service implementations"
     }
     if not checks["A20"]:
         gaps["A20"] = "developer-run held-out evaluation not completed or invalid"
-    prior_shutdowns = [
-        json.loads(path.read_text()) for path in SESSION_ROOT.glob("*/shutdown.json")
-    ]
-    checks["A24"] = any(
-        item.get("containers_remaining") == 0
-        and item.get("controller_state_retained") is True
-        for item in prior_shutdowns
-    )
-    failure_results = [
-        json.loads(path.read_text()) for path in SESSION_ROOT.glob("*/failure.json")
-    ]
-    checks["A13"] = any(
-        item.get("state") == "incomplete"
-        and item.get("error")
-        and item.get("health_restored") is True
-        and item.get("tests_dispatched") == 0
-        for item in failure_results
-    )
     unassessed = {"A21": "live Google OAuth not configured"}
-    if not ui_file.exists():
-        unassessed["A14"] = "rendered browser view not checked in this session"
     matrix = {code: {"status": "PASS" if ok else "FAIL"} for code, ok in checks.items()}
     matrix.update(
         {code: {"status": "FAIL", "reason": reason} for code, reason in gaps.items()}
@@ -332,9 +343,21 @@ def main() -> None:
             for code, reason in unassessed.items()
         }
     )
+    matrix["A13"] = {"status": a13_status}
+    if a13_reasons:
+        matrix["A13"]["reason"] = "; ".join(a13_reasons)
+    matrix["A14"] = {"status": a14_status}
+    if a14_reasons:
+        matrix["A14"]["reason"] = "; ".join(a14_reasons)
+    matrix["A23"] = a23_review_entry()
+    matrix["A24"] = {"status": a24_status}
+    if a24_reasons:
+        matrix["A24"]["reason"] = "; ".join(a24_reasons)
     report = {
         "kind": "developer_performed_live_lab",
         "session": session,
+        "implementation": impl,
+        "predecessor_session": predecessor_session,
         "runs": [
             {
                 "run_id": item["run_id"],

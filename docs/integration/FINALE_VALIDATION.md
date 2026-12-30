@@ -13,19 +13,18 @@
 
 ## Test results
 
-- Benchmark/integration: 155 passed, one skipped.
-- Product Python: 262 passed.
+- Benchmark/integration after merging newer GitHub fixes: 230 passed, one skipped.
+- Product Python after merging newer GitHub fixes: 288 passed.
 - Controller: 80 passed, seven subtests passed.
 - Discovery: 13 passed.
 - Verification: 157 passed.
 - Warden: suite succeeded, two skipped.
-- UI Node: 30 passed.
-- Browser E2E: 16 passed when excluding the existing failing test below.
+- UI Node after merging newer GitHub fixes: 31 passed.
+- Browser E2E after merging newer GitHub fixes: all 17 passed, including the previously failing login navigation test.
 - Scoped Ruff checks passed.
 
 ## Remaining
 
-- `components/product/tests/e2e/mission_control.spec.mjs`: "login and dashboard links open the public pages" waits for `.loginBrand` after visiting `/`, which now redirects to the landing page. This legacy test remains failing; the full browser suite is not green.
 - Rehearse the team handoff and verify the backup video on the presentation laptop.
 - Confirm the organisers' demo target yourselves. No organiser message was sent.
 - External staging integration and live Google OAuth were not validated by this rehearsal.

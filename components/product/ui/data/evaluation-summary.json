@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-23T10:20:36.262109+00:00",
+  "generated_at": "2026-12-24T06:31:37.385183+00:00",
   "label": "CONTROLLED LABORATORY EVALUATION",
   "qualifiers": [
     "Developer-run evaluation",
@@ -131,7 +131,7 @@
     "A20": "PASS",
     "A21": "NOT ASSESSED",
     "A22": "PASS",
-    "A23": "PASS",
+    "A23": "NOT ASSESSED",
     "A24": "PASS",
     "A25": "PASS"
   },
@@ -176,6 +176,19 @@
       "Review + integration",
       "One-service staging pilot"
     ]
+  },
+  "acceptance_source": {
+    "file": "6c6ee0eb97f14a3eb07ae6c396164a2e/acceptance.json",
+    "sha256": "a876b7610d4037f6a07a3074370bf1c9a51211c0ac09352cd8a1131ef3a7b4e6",
+    "modified": "2026-12-23T17:57:09.481440+00:00",
+    "session": "6c6ee0eb97f14a3eb07ae6c396164a2e",
+    "implementation_sha": "dafe88a4ecad41fafb9eb4a6a0001fc983612698",
+    "implementation_dirty": false,
+    "counts": {
+      "PASS": 22,
+      "FAIL": 1,
+      "NOT ASSESSED": 2
+    }
   },
   "challenge": {
     "challenge_id": "cfa14fff2dcf7857",

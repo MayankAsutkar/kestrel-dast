@@ -9,10 +9,16 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import UTC, datetime
 
 import httpx
 
 from .cli import ROOT, STATE, private
+from .evidence_contract import (
+    capture_implementation_provenance,
+    load_session_provenance,
+    write_session_provenance,
+)
 
 SESSION_ROOT = STATE / "docker" / "sessions"
 ACTIVE = STATE / "docker" / "active.json"
@@ -222,7 +228,7 @@ def event(session: str, revision: str) -> dict:
     return response.json()
 
 
-def start() -> None:
+def start(predecessor_session: str | None = None) -> None:
     if ACTIVE.exists():
         raise RuntimeError("Docker lab already has an active session; stop it first")
     (STATE / "challenges" / "public").mkdir(parents=True, exist_ok=True)
@@ -247,6 +253,27 @@ def start() -> None:
             ],
             cwd=ROOT,
             check=True,
+        )
+        image_digest = subprocess.run(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "kestrel-live-v5:local",
+                "--format",
+                "{{.Id}}",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        implementation = capture_implementation_provenance(ROOT, image_digest)
+        write_session_provenance(
+            SESSION_ROOT / session,
+            session,
+            implementation,
+            predecessor_session=predecessor_session,
         )
         compose(session, "up", "-d", "--no-build")
         wait_ready("http://127.0.0.1:8112/health", ready=True)
@@ -322,8 +349,19 @@ def stop() -> None:
     retained = (SESSION_ROOT / session / "controller" / "controller.sqlite3").exists()
     if remaining or not retained:
         raise RuntimeError("shutdown verification failed; inspect this lab session")
+    shutdown_record = {
+        "session": session,
+        "recorded_at": datetime.now(UTC).isoformat(),
+        "containers_remaining": 0,
+        "controller_state_retained": retained,
+    }
+    prov_path = SESSION_ROOT / session / "provenance.json"
+    if prov_path.is_file():
+        shutdown_record["implementation"] = load_session_provenance(
+            SESSION_ROOT / session, expected_session=session
+        )["implementation"]
     (SESSION_ROOT / session / "shutdown.json").write_text(
-        json.dumps({"containers_remaining": 0, "controller_state_retained": retained})
+        json.dumps(shutdown_record, indent=2), encoding="utf-8"
     )
     ACTIVE.unlink()
     print("stopped; session evidence and audit retained")
@@ -332,14 +370,15 @@ def stop() -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("start", "v2", "v3", "status", "stop"))
-    action = parser.parse_args().action
+    parser.add_argument("--predecessor-session", default=None)
+    args = parser.parse_args()
     {
-        "start": start,
+        "start": lambda: start(predecessor_session=args.predecessor_session),
         "v2": lambda: deploy("v2"),
         "v3": lambda: deploy("v3"),
         "status": status,
         "stop": stop,
-    }[action]()
+    }[args.action]()
 
 
 if __name__ == "__main__":

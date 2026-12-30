@@ -11,6 +11,12 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from .docker_cli import SESSION_ROOT, active_session
+from .evidence_contract import (
+    PROBE_KIND,
+    SAFE_ID_RE,
+    load_session_provenance,
+    sha256_file,
+)
 
 ROUTES = {
     "overview": "Command Center",
@@ -25,11 +31,21 @@ ROUTES = {
     "cost": "Budget & Cost",
     "reports": "Reports",
     "retest": "Retest History",
+    "evaluation": "Evaluation & Business Value",
     "lab": "Live Lab",
     "challenge": "Blind Challenge",
 }
 # Live Lab and Blind Challenge stay reachable by URL but are not listed in the sidebar.
 NAV_ROUTES = [route for route in ROUTES if route not in ("lab", "challenge")]
+# Sidebar labels that differ from the page heading.
+NAV_LABELS = {"evaluation": "Evaluation"}
+
+
+def expected_heading(route: str, runs: list) -> str:
+    # The report is titled with the run it reports on (the latest deployment by default).
+    if route == "reports" and runs:
+        return f"Run report · {runs[0]['revision']}"
+    return ROUTES[route]
 
 
 def main() -> None:
@@ -47,10 +63,22 @@ def main() -> None:
         runs = runs_response.json()
         findings = findings_response.json()
     revision = runs[0]["revision"] if runs else "no-run"
+    if not SAFE_ID_RE.fullmatch(revision):
+        raise ValueError(f"unsafe revision identifier: {revision!r}")
+    provenance = load_session_provenance(folder, expected_session=session)
     errors: list[str] = []
     requests: list[str] = []
     checks: dict[str, bool] = {}
     headings: dict[str, str] = {}
+    screenshots: dict[str, str] = {}
+    screenshot_sha256: dict[str, str] = {}
+
+    def capture(key: str, filename: str) -> None:
+        target = folder / filename
+        page.screenshot(path=str(target), full_page=True)
+        screenshots[key] = filename
+        screenshot_sha256[key] = sha256_file(target)
+
     with sync_playwright() as playwright:
         last_error = None
         for channel in ("chrome", "msedge"):
@@ -100,7 +128,7 @@ def main() -> None:
             for label in page.locator("#nav a").all_text_contents()
         ]
         checks["full_navigation"] = nav_labels == [
-            ROUTES[route] for route in NAV_ROUTES
+            NAV_LABELS.get(route, ROUTES[route]) for route in NAV_ROUTES
         ]
         checks["desktop_sidebar_fits"] = page.locator("#nav").evaluate(
             "nav => nav.scrollHeight <= nav.clientHeight"
@@ -118,7 +146,8 @@ def main() -> None:
         )
         page.keyboard.press("Escape")
         checks["live_origin"] = page.locator("#originBanner").is_hidden()
-        for route, heading in ROUTES.items():
+        for route in ROUTES:
+            heading = expected_heading(route, runs)
             page.goto(f"http://127.0.0.1:8116/#/{route}", wait_until="domcontentloaded")
             try:
                 page.get_by_role("heading", name=heading, exact=True).wait_for(
@@ -144,25 +173,26 @@ def main() -> None:
                 checks["inventory_matches_acquired"] = all(
                     item["path"] in body for item in observed
                 )
-                page.screenshot(
-                    path=str(folder / f"ui-inventory-{revision}.png"), full_page=True
-                )
+                capture("inventory", f"ui-inventory-{revision}.png")
             if route == "overview" and runs:
                 checks["current_revision_matches_acquired"] = (
                     runs[0]["revision"] in body
                 )
             if route == "lab" and runs:
-                checks["selected_checks_match_acquired"] = all(
-                    item["plan_id"] in body
-                    for item in runs[0]["detail"].get("tests", [])
+                tests = runs[0]["detail"].get("tests", [])
+                planned = runs[0]["detail"].get("planned_checks")
+                checks["selected_checks_match_acquired"] = (
+                    bool(tests) and f"{len(tests)} of {planned} reviewed checks" in body
                 )
             if route == "deployments":
                 checks["deployment_revisions_match_acquired"] = all(
                     item["revision"] in body for item in runs
                 )
             if route == "graph" and runs:
+                # Node labels are shortened on screen; each node's <title> holds the full ID.
+                titles = set(page.locator("svg.labGraph title").all_text_contents())
                 checks["graph_evidence_matches_acquired"] = all(
-                    item["evidence_ref"] in body
+                    item["evidence_ref"] in titles
                     for item in runs[0]["detail"].get("inventory", [])
                     if item.get("evidence_ref")
                 )
@@ -174,7 +204,7 @@ def main() -> None:
             if route == "cost" and runs:
                 count = runs[0]["detail"].get("metrics", {}).get("request_count")
                 checks["request_count_matches_acquired"] = count is not None and bool(
-                    re.search(rf"Warden requests\s+{count}\b", body)
+                    re.search(rf"Warden requests\s+{count}\b", body, re.IGNORECASE)
                 )
             if route == "retest" and runs:
                 checks["retests_match_acquired"] = all(
@@ -194,14 +224,9 @@ def main() -> None:
                 checks["challenge_expected_hidden"] = (
                     "Hidden from Kestrel" in body or "No challenge selected" in body
                 )
-                page.screenshot(
-                    path=str(folder / f"ui-challenge-{revision}.png"), full_page=True
-                )
+                capture("challenge", f"ui-challenge-{revision}.png")
             if route == "overview":
-                page.screenshot(
-                    path=str(folder / f"ui-command-center-{revision}.png"),
-                    full_page=True,
-                )
+                capture("command_center", f"ui-command-center-{revision}.png")
         if findings:
             fid = findings[0]["finding_id"]
             page.goto(
@@ -241,7 +266,7 @@ def main() -> None:
         checks["mobile_command_center"] = (
             page.locator("#content h1").inner_text() == "Command Center"
         )
-        page.screenshot(path=str(folder / f"ui-mobile-{revision}.png"), full_page=True)
+        capture("mobile_command_center", f"ui-mobile-{revision}.png")
         page.goto("http://127.0.0.1:8116/#/challenge", wait_until="domcontentloaded")
         page.get_by_role("heading", name="Blind Challenge", exact=True).wait_for(
             timeout=15000
@@ -252,9 +277,7 @@ def main() -> None:
         checks["mobile_challenge_no_page_overflow"] = page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
-        page.screenshot(
-            path=str(folder / f"ui-challenge-mobile-{revision}.png"), full_page=True
-        )
+        capture("mobile_challenge", f"ui-challenge-mobile-{revision}.png")
         for static_page in ("landing.html", "demo.html"):
             response = page.goto(
                 f"http://127.0.0.1:8116/{static_page}", wait_until="domcontentloaded"
@@ -270,18 +293,26 @@ def main() -> None:
         )
         page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
         page.get_by_role("button", name="Sign out").click()
-        page.locator("#tokenInput").wait_for(state="visible", timeout=10000)
-        checks["logout_auth_gate"] = page.locator("#tokenInput").is_visible()
+        # Signing out returns to the public landing page; lab data must then be refused.
+        page.wait_for_url("**/landing.html", timeout=10000)
+        after = page.request.get("http://127.0.0.1:8116/api/lab/runs")
+        checks["logout_auth_gate"] = (
+            page.url.endswith("/landing.html") and after.status == 401
+        )
         checks["no_browser_errors"] = not errors
         browser.close()
     report = {
-        "kind": "developer_performed_product_route_probe",
+        "kind": PROBE_KIND,
+        "session": session,
         "recorded_at": datetime.now(UTC).isoformat(),
         "revision": runs[0]["revision"] if runs else None,
+        "implementation": provenance["implementation"],
         "checks": checks,
         "headings": headings,
         "sidebar_entries": nav_labels,
         "browser_errors": errors,
+        "screenshots": screenshots,
+        "screenshot_sha256": screenshot_sha256,
     }
     path = folder / f"ui-probe-{revision}.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sqlite3
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -13,16 +15,27 @@ import pytest
 
 from tests.conftest import body, idem, plan, req
 
-EVIDENCE = Path(__file__).resolve().parents[2] / "evidence"
+TRACKED_EVIDENCE = Path(__file__).resolve().parents[2] / "evidence"
+
+
+def evidence_dir() -> Path:
+    # The tracked folder is refreshed only on request (KESTREL_WARDEN_WRITE_EVIDENCE=1).
+    # Otherwise every write gets its own new temporary folder, so concurrent test runs never
+    # collide and ordinary runs never modify the repository.
+    if os.environ.get("KESTREL_WARDEN_WRITE_EVIDENCE") == "1":
+        TRACKED_EVIDENCE.mkdir(exist_ok=True)
+        return TRACKED_EVIDENCE
+    return Path(tempfile.mkdtemp(prefix="kestrel-warden-evidence-"))
 
 
 def gw(lab, run_id) -> int:
     return lab.observer("/__lab/observer/count", run_id=run_id)["gateway_requests"]
 
 
-def write_evidence(name: str, data: dict) -> None:
-    EVIDENCE.mkdir(exist_ok=True)
-    (EVIDENCE / name).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+def write_evidence(name: str, data: dict) -> Path:
+    path = evidence_dir() / name
+    path.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    return path
 
 
 async def fire(env, run_id, n, capability="cap.read_booking", fixture="fx-bob-booking"):

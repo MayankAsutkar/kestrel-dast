@@ -62,7 +62,8 @@ jobs:
           ruff check .
           ruff format --check .
           python -m pip check
-          node --test tests/ui/logic.test.mjs tests/ui/dom_safety.test.mjs
+          # package.json lists every UI unit test file, including the lab lifecycle tests.
+          npm test
 
   verification-and-benchmarks:
     runs-on: ubuntu-latest
@@ -102,6 +103,8 @@ jobs:
           ruff check .
           ruff format --check .
           python -m pip check
+          # Tests must never rewrite tracked evidence.
+          git diff --exit-code -- evidence
 
   discovery-suite:
     runs-on: ubuntu-latest
