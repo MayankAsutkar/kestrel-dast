@@ -9,9 +9,11 @@ must be enforced by the deployment (see compose.lab.yaml) and verified by an ind
 from __future__ import annotations
 
 import asyncio
+import functools
 import ipaddress
 import os
 import socket
+import ssl
 from dataclasses import dataclass
 
 import httpx
@@ -64,6 +66,12 @@ async def resolve_validated(origin: Origin) -> str:
     return str(addrs[0])
 
 
+@functools.lru_cache(maxsize=1)
+def tls_context() -> ssl.SSLContext:
+    """httpx's own verifying context, built once: loading the CA bundle per request is slow."""
+    return httpx.create_ssl_context()
+
+
 class Gateway:
     async def fetch(
         self,
@@ -98,7 +106,7 @@ class Gateway:
         timeout = httpx.Timeout(lim.request_timeout_s)
         try:
             async with httpx.AsyncClient(
-                follow_redirects=False, trust_env=False, timeout=timeout, verify=True
+                follow_redirects=False, trust_env=False, timeout=timeout, verify=tls_context()
             ) as client:
                 ext = {"sni_hostname": origin.host} if origin.scheme == "https" else {}
                 async with client.stream("GET", url, headers=headers, extensions=ext) as resp:

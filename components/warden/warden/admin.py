@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .contracts import iso, utcnow
+from .evidence import MAX_DISCOVERED_VIEWS
 
 TARGET = "tgt-synthetic-lab"
 POLICY_REF = "pol-lab"
@@ -400,12 +401,116 @@ def build_lab_policy(
     policy["oracles"].append(
         {"oracle_ref": "orc-input-reject", "secure_status": [400], "insecure_status": [200]}
     )
+    add_release_checks(policy, cap_common)
     if limits_over:
         policy["limits"][0].update(limits_over)
     if origin_cidrs is not None:
         policy["origins"][0]["allowed_cidrs"] = origin_cidrs
     policy.update(over)
     return policy
+
+
+def add_release_checks(policy: dict[str, Any], cap_common: dict[str, Any]) -> None:
+    """General checks for pages that did not exist when this policy was reviewed. The page name is
+    always a slot that Warden fills from its own observation; no caller can name a path."""
+    view_fixtures = []
+    for user in ("alice", "bob"):
+        for slot in range(1, MAX_DISCOVERED_VIEWS + 1):
+            ref = f"fx-{user}-view-{slot}"
+            view_fixtures.append(ref)
+            policy["fixtures"].append(
+                {
+                    "fixture_ref": ref,
+                    "params": {"booking_id": f"bk-{user}-001", "view": f"discovered-{slot}"},
+                }
+            )
+    probe = {
+        **cap_common,
+        "kind": "probe",
+        "method": "GET",
+        "effect_class": "read_only",
+        "risk": "low",
+        "requires_approval": False,
+    }
+    policy["capabilities"].extend(
+        [
+            {
+                **cap_common,
+                "capability_ref": "cap.observe_release",
+                "kind": "observe",
+                "method": "GET",
+                "route_template": "/",
+                "params": [],
+                "effect_class": "read_only",
+                "risk": "low",
+                "requires_approval": False,
+                "observation_routes": [
+                    {"endpoint_ref": "ep-entry", "route_template": "/"},
+                    {"endpoint_ref": "ep-script", "route_template": "/assets/travel.js"},
+                ],
+            },
+            {
+                **probe,
+                "capability_ref": "cap.read_booking_view",
+                "route_template": "/api/bookings/{booking_id}/{view}",
+                "params": ["booking_id", "view"],
+                "discovered_param": "view",
+                "allowed_fixture_refs": view_fixtures,
+                "evidence_fields": ["booking_id", "owner_ref", "agency_ref"],
+            },
+            {
+                **probe,
+                "capability_ref": "cap.read_admin",
+                "route_template": "/api/admin/agencies",
+                "params": [],
+                "allowed_fixture_refs": ["fx-empty"],
+                "evidence_fields": ["admin_marker"],
+            },
+        ]
+    )
+    # Reviewed read-only pages that the three must-be-refused logins may try to open.
+    login_probes = [
+        "cap.read_profile",
+        "cap.read_booking",
+        "cap.read_booking_summary",
+        "cap.read_fare",
+        "cap.read_payment_record",
+        "cap.read_refund_record",
+    ]
+    extra = {
+        "id-alice": ["cap.observe_release", "cap.read_booking_view", "cap.read_admin"],
+        "id-bob": ["cap.read_booking_view"],
+        "id-expired": ["cap.read_booking_view", *login_probes],
+    }
+    for identity in policy["identities"]:
+        identity["capabilities"].extend(extra.get(identity["identity_ref"], []))
+    policy["identities"].extend(
+        [
+            {
+                "identity_ref": "id-admin",
+                "secret_env": "WARDEN_SECRET_ADMIN",
+                "header": "Authorization",
+                "scheme": "Bearer",
+                "capabilities": ["cap.read_admin"],
+            },
+            {
+                # An unsigned token naming a real user; a correct target must reject it.
+                "identity_ref": "id-forged",
+                "secret_env": "WARDEN_SECRET_FORGED",
+                "header": "Authorization",
+                "scheme": "Bearer",
+                "capabilities": ["cap.read_me", "cap.read_booking_view", *login_probes],
+            },
+            {
+                # Sends no Authorization header at all: the target sees an unauthenticated visitor.
+                "identity_ref": "id-anonymous",
+                "secret_env": "WARDEN_SECRET_ANONYMOUS",
+                "header": "X-Kestrel-Anonymous",
+                "scheme": None,
+                "capabilities": ["cap.read_booking_view", *login_probes],
+            },
+        ]
+    )
 
 
 def principal_entry(principal_id: str, roles: list[str], targets: list[str]) -> tuple[str, dict]:

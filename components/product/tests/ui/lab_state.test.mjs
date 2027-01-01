@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  classificationHistory, deploymentStages, findingTotals, formatDuration, historicalResolutions, refundExposure, runFindings, selectRun,
+  approvalStatus, classificationHistory, deploymentStages, findingTotals, formatDuration, historicalResolutions, overallOutcome, refundExposure, ruleRecord,
+  runFindings, safeHref, selectRun, trafficText,
 } from '../../ui/js/logic.js';
 
 const run = (n, status = 'completed', extra = {}) => ({ run_id: `run-${n}`, revision: `lab-rev-${n}`, status,
@@ -55,6 +56,8 @@ test('deployment stages advance only on recorded boundaries', () => {
   const complete = deploymentStages(run(2, 'completed', { timestamps: { T0: 'a', T2: 'b', T3: 'c', verification_completed: 'd', completed_at: 'e' }, verification: { outcome: 'violation' } }));
   assert.ok(complete.every((s) => s.status === 'done'));
   assert.equal(complete[4].detail, 'violation');
+  const leakyNewPage = run(3, 'completed', { timestamps: { verification_completed: 'd' }, verification: { outcome: 'secure' }, findings: [{ status: 'open', run_id: 'run-3' }] });
+  assert.equal(deploymentStages(leakyNewPage)[4].detail, 'violation', 'the progress list agrees with the headline');
   const incomplete = deploymentStages(run(4, 'incomplete', { timestamps: { T0: 'a' } }));
   assert.deepEqual(incomplete.map((s) => s.status), ['done', 'not_reached', 'not_reached', 'not_reached', 'not_reached', 'not_reached']);
 });
@@ -107,4 +110,42 @@ test('durations render readable seconds and missing values stay missing', () => 
   assert.equal(formatDuration(450), '450 ms');
   assert.equal(formatDuration(null), null);
   assert.equal(formatDuration(undefined), null);
+});
+
+test('a version is secure only when new-page and AI-suggested tests agree', () => {
+  const detail = (extra) => ({ run_id: 'run-1', verification: { outcome: 'secure' }, findings: [], ...extra });
+  assert.equal(overallOutcome({}), undefined);
+  assert.equal(overallOutcome(detail()), 'secure', 'runs recorded before these checks keep their result');
+  assert.equal(overallOutcome(detail({ release_checks: { status: 'completed', rules: [{ outcome: 'secure' }] }, extra_tests: { status: 'none' } })), 'secure');
+  assert.equal(overallOutcome(detail({ findings: [{ status: 'open', run_id: 'run-1' }] })), 'violation');
+  assert.equal(overallOutcome(detail({ release_checks: { status: 'incomplete' } })), 'inconclusive');
+  assert.equal(overallOutcome(detail({ extra_tests: { status: 'completed', rules: [{ outcome: 'inconclusive' }] } })), 'inconclusive');
+  assert.equal(overallOutcome(detail({ follow_up_tests: { status: 'incomplete' } })), 'inconclusive');
+  assert.equal(overallOutcome({ ...detail(), verification: { outcome: 'violation' }, release_checks: { status: 'incomplete' } }), 'violation');
+});
+
+test('proof is found by finding, not by category', () => {
+  const detail = { rules: [{ finding_id: 'a', category: 'x' }], release_checks: { rules: [{ finding_id: 'b', category: 'x' }] }, extra_tests: { rules: [{ finding_id: 'c' }] } };
+  assert.deepEqual(['a', 'b', 'c'].map((id) => ruleRecord(detail, id)?.finding_id), ['a', 'b', 'c']);
+  assert.equal(ruleRecord(detail, 'd'), null);
+  assert.equal(ruleRecord(undefined, 'a'), null);
+});
+
+test('tickets are offered only after approval, and never for a dismissed finding', () => {
+  const at = (status, state = 'open') => approvalStatus({ status: state, review: { status } });
+  assert.deepEqual([at('waiting').waiting, at('waiting').ticket], [true, false]);
+  assert.equal(at('confirmed').ticket, true);
+  assert.equal(at('dismissed').ticket, false);
+  assert.equal(at('not_required').ticket, true);
+  assert.equal(at('waiting', 'resolved').waiting, false);
+  assert.equal(approvalStatus({}).ticket, false);
+  assert.equal(safeHref('/api/lab/findings/finding-a/ticket.md'), '/api/lab/findings/finding-a/ticket.md');
+  assert.equal(safeHref('/api/lab/findings/../ticket.md'), '#/');
+  assert.equal(safeHref('/api/lab/runs/run-1/halt'), '#/');
+});
+
+test('traffic text separates unused from unknown', () => {
+  assert.equal(trafficText(undefined).last, 'unknown');
+  assert.equal(trafficText({ note: 'x' }).use, 'None in 90 days');
+  assert.deepEqual(trafficText({ last_seen_days_ago: 41, requests_30d: 0, requests_90d: 1200 }), { last: '41 days ago', use: '0 in 30 days · 1,200 in 90 days' });
 });

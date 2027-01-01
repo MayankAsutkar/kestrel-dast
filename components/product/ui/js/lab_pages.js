@@ -6,8 +6,8 @@ import { enc, get, post } from './api.js';
 import { handleAuthError, isCurrent, link } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
-  classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, historicalResolutions, inventoryFields, isActiveRun,
-  refundExposure, runFindings, selectRun, severityClass, statusClass,
+  approvalStatus, classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits, historicalResolutions, inventoryFields, isActiveRun,
+  overallOutcome, refundExposure, ruleRecord, runFindings, selectRun, severityClass, statusClass, trafficText,
 } from './logic.js';
 import { challengePage } from './challenge_page.js';
 
@@ -54,6 +54,24 @@ const CHECK_LABEL = {
   search_crafted: 'Unsupported search filter', search_clean: 'Supported search filter (control)',
   media_internal: 'Selector requests internal resource', media_public: 'Selector requests public asset (control)',
 };
+
+const NEW_PAGE_CHECK = {
+  alice_own: 'Agency Sun opens its own booking on the new page (control)', bob_own: 'Agency Moon opens its own booking on the new page (control)',
+  bob_reads_alice: 'Agency Moon opens Agency Sun’s booking on the new page', alice_reads_bob: 'Agency Sun opens Agency Moon’s booking on the new page',
+  visitor: 'Signed-out visitor opens the new page',
+};
+const ACCESS_CHECK = {
+  session_control: 'Real login reads its own identity (control)', token_forged: 'Unsigned login token tries to read an identity',
+  admin_control: 'Administrator opens the admin page (control)', admin_as_agent: 'Normal agent opens the admin page',
+};
+function checkLabel(name) {
+  if (CHECK_LABEL[name] || ACCESS_CHECK[name]) return CHECK_LABEL[name] || ACCESS_CHECK[name];
+  const page = /^page\d+_(.+)$/.exec(name);
+  if (page) return NEW_PAGE_CHECK[page[1]] || name;
+  if (name.startsWith('control_')) return 'Real user opens the same page (control)';
+  if (name.startsWith('extra_')) return name.includes('expired') ? 'Expired login tries the same page' : name.includes('unsigned') ? 'Unsigned login token tries the same page' : 'Signed-out visitor tries the same page';
+  return name;
+}
 
 let evaluationCache = null;
 async function evaluation() {
@@ -158,7 +176,7 @@ function eventBanner(sel, view) {
   if (view.watching === latest.run_id && latest.status === 'completed') {
     const d = latest.detail || {};
     const { confirmed, resolved } = runFindings(d);
-    const outcome = d.verification?.outcome;
+    const outcome = overallOutcome(d);
     const text = confirmed.length ? `${confirmed.length} violation${confirmed.length === 1 ? '' : 's'} verified and opened as findings`
       : resolved.length ? `${resolved.length} finding${resolved.length === 1 ? '' : 's'} resolved by verified retest`
         : 'no violations confirmed';
@@ -174,8 +192,9 @@ function summary(data, ctx, view, dedicated = false) {
   const item = sel.run;
   const d = item?.detail;
   const totals = findingTotals(data.findings);
+  const waiting = data.findings.filter(f => approvalStatus(f).waiting).length;
   const mine = runFindings(d);
-  const outcome = d?.verification?.outcome;
+  const outcome = overallOutcome(d);
   const budget = d?.warden_policy?.max_requests_per_run ?? data.health.warden_policy?.max_requests_per_run;
   const requests = d?.metrics?.request_count;
   const peers = { product: true, controller: data.health.ready, ...data.health.peers };
@@ -203,7 +222,7 @@ function summary(data, ctx, view, dedicated = false) {
       : card('No deployment observed', unavailable('Waiting for an authorized deployment event.')),
     h('div', { class: 'metricGrid six' },
       metric('Historically verified findings', String(totals.total), 'all revisions', 'neutral'),
-      metric('Currently open', String(totals.open), totals.open ? 'require attention' : 'no open findings', totals.open ? 'bad' : 'good'),
+      metric('Currently open', String(totals.open), totals.open ? (waiting ? `${waiting} waiting for a person to approve` : 'require attention') : 'no open findings', totals.open ? 'bad' : 'good'),
       metric('Verified resolutions', String(totals.resolved), 'closed only on a new secure verdict', totals.resolved ? 'good' : 'neutral'),
       metric(`Confirmed in ${item?.revision || 'run'}`, d ? String(mine.confirmed.length) : '—',
         d ? (mine.resolved.length ? `${mine.resolved.length} resolved by this run` : 'violations verified in this run') : 'no run', mine.confirmed.length ? 'bad' : 'neutral'),
@@ -218,7 +237,7 @@ function summary(data, ctx, view, dedicated = false) {
         const f = runFindings(r.detail);
         return h('li', { class: r.run_id === item?.run_id ? 'current' : null },
           h('a', { class: 'histRev mono', href: runHref(dedicated ? 'lab' : 'overview', r, sel) }, r.revision),
-          isActiveRun(r) ? badge(r.status, 'b-info') : outcomeBadge(r.detail?.verification?.outcome),
+          isActiveRun(r) ? badge(r.status, 'b-info') : outcomeBadge(overallOutcome(r.detail)),
           h('span', { class: 'histNote' }, isActiveRun(r) ? 'processing'
             : f.confirmed.length ? `${f.confirmed.length} findings opened` : f.resolved.length ? `${f.resolved.length} findings resolved` : 'no violations'),
           h('span', { class: 'histTime mono' }, clock(r.detail?.timestamps?.T0)));
@@ -229,14 +248,87 @@ function summary(data, ctx, view, dedicated = false) {
     d && !isActiveRun(item) ? card(`${item.revision} at a glance`, kv([
       ['Target', h('span', { class: 'mono' }, cell(d.target_ref))],
       ['Changed resources', changedResources(data.runs, item)],
+      ['New pages found', newPages(d)],
+      ['Extra tests from the AI', aiSummary(d)],
       ['Test selection', readable(d.selection_reason)],
-      ['Checks executed', `${d.tests?.length ?? 0}${d.planned_checks ? ` of ${d.planned_checks} reviewed checks` : ''}`],
+      ['Fixed checks executed', `${d.tests?.length ?? 0}${d.planned_checks ? ` of ${d.planned_checks} reviewed checks` : ''}`],
     ]), h('div', { class: 'row' },
+      h('a', { class: 'btn', href: runHref('plan', item, sel) }, 'See what was tested'),
       h('a', { class: 'btn', href: runHref('inventory', item, sel) }, 'Explore APIs'),
       h('a', { class: 'btn', href: runHref('findings', item, sel) }, 'Review findings'),
       h('a', { class: 'btn', href: runHref('warden', item, sel) }, 'Warden receipts'),
       h('a', { class: 'btn', href: runHref('reports', item, sel) }, 'Run report'))) : null,
     dedicated && d && isActiveRun(item) ? haltControl(d.run_id) : null,
+  ];
+}
+
+const newPages = (d) => d.new_pages?.length ? h('span', { class: 'mono' }, d.new_pages.join(', ')) : 'None in this version';
+const AI_OFF = 'AI planner is off. All fixed checks still ran.';
+function aiSummary(d) {
+  const ai = d.ai_plan;
+  if (!ai) return 'Not recorded';
+  if (ai.status === 'off') return AI_OFF;
+  if (ai.status !== 'planned') return `None. ${ai.error || 'The AI did not answer.'} All fixed checks still ran.`;
+  const next = d.ai_follow_up;
+  const refused = ai.rejected.length + (next?.rejected?.length || 0);
+  return `${ai.tests.length} chosen first, ${next?.tests?.length || 0} more after seeing the results${refused ? `, ${refused} refused` : ''} (${ai.model})`;
+}
+
+// ---------------------------------------------------------------- Test Plan
+function plan(data, ctx) {
+  const sel = selectRun(data.runs, ctx.runId);
+  const d = sel.run?.detail;
+  const lead = 'What was tested in this version, what the AI added, and what it was not allowed to do.';
+  if (!d) return [...title('Test Plan', lead), unavailable('No deployment received yet.')];
+  const release = d.release_checks;
+  const extra = d.extra_tests;
+  const ai = d.ai_plan;
+  const next = d.ai_follow_up;
+  const follow = d.follow_up_tests;
+  const added = (ai?.tests?.length || 0) + (next?.tests?.length || 0);
+  const refused = (ai?.rejected?.length || 0) + (next?.rejected?.length || 0);
+  const running = isActiveRun(sel.run);
+  const problem = (part) => part && !['completed', 'none', 'running'].includes(part.status)
+    ? alertBox('error', 'These checks did not finish', `${part.error || part.status}. Nothing is reported as safe from an unfinished check.`) : null;
+  const result = (r) => r.outcome === 'violation' ? h('a', { href: link('finding', { id: r.finding_id, run: null }) }, 'Problem found') : outcomeBadge(r.outcome);
+  const slow = d.pacing?.slowdowns || [];
+  const why = (r) => r.suggested_by === 'ai' ? `AI: ${r.suggestion_reason || 'no reason given'}`
+    : r.suggested_by === 'retest' ? 'Kestrel: repeats the test behind an open finding' : 'Kestrel: always run on added pages';
+  const tests = (part, caption) => part?.rules?.length ? table(['Rule tested', 'Page', 'Who chose it, and why', 'Result'], part.rules.map(r => [r.business_rule,
+    h('span', { class: 'mono' }, r.affected_page || ''), why(r),
+    r.same_cause_as ? h('div', {}, result(r), h('p', { class: 'small muted' }, 'Same bug as a finding already reported for this version')) : result(r)]), caption) : null;
+  return [...title('Test Plan', lead),
+    selectionNotice(sel, 'plan'),
+    h('div', { class: 'metricGrid four' },
+      metric('Fixed checks run', `${d.tests?.length ?? 0}${d.planned_checks ? ` / ${d.planned_checks}` : ''}`, 'always the full set; the AI cannot skip any', 'neutral'),
+      metric('New pages found', String(d.new_pages?.length || 0), 'pages this version added', d.new_pages?.length ? 'warn' : 'neutral'),
+      metric('Tests added by the AI', String(added), ai?.status === 'off' ? 'AI planner is off' : 'chosen from an approved list', 'neutral'),
+      metric('AI suggestions refused', String(refused), 'not approved, or already run', refused ? 'warn' : 'neutral')),
+    card('1. Fixed checks', h('p', {}, 'The same reviewed checks run for every version.'),
+      rulesOf(d).length ? table(['Rule', 'Result'], rulesOf(d).map(r => [r.business_rule, result(r)]), 'Fixed checks')
+        : unavailable(running ? 'Running now.' : 'Not recorded for this run.')),
+    card('2. New pages and access rules', h('p', {}, 'Pages found in this version are tested without anyone telling Kestrel their names. ', h('strong', {}, 'New: '), newPages(d)),
+      problem(release),
+      release?.rules?.length ? table(['Rule', 'Page', 'Result'], release.rules.map(r => [r.business_rule,
+        r.affected_page ? h('span', { class: 'mono' }, r.affected_page) : 'Whole application', result(r)]), 'New page and access checks')
+        : unavailable(running ? 'Waiting to run.' : 'Not recorded for this run.')),
+    card('3. Extra login tests', h('p', {}, 'Kestrel always runs the login tests on added pages. The AI sees what changed and chooses other tests from an approved list. It cannot remove a check, open an address of its own or decide a result.'),
+      !ai ? unavailable(running ? 'The AI is thinking while the fixed checks run.' : 'Not recorded for this run.')
+        : ai.status === 'off' ? unavailable(AI_OFF)
+          : ai.status !== 'planned' ? alertBox('info', 'The AI did not help this time', `${ai.error || ''} All other checks still ran.`)
+            : kv([['AI model', ai.model], ['Time to answer', `${ai.seconds} s`], ['What the AI thought', ai.summary || 'Not given']]),
+      problem(extra), tests(extra, 'Extra login tests')),
+    card('4. The AI looks at the results and decides again', h('p', {}, 'The AI now sees which checks passed or failed and chooses what to test next. It can also decide to stop.'),
+      !next ? unavailable(running ? 'Waiting for the first results.' : 'Not recorded for this run.')
+        : ['off', 'not_needed'].includes(next.status) ? unavailable('The AI was not asked again in this run.')
+          : next.status !== 'planned' ? alertBox('info', 'The AI did not answer the second time', `${next.error || ''} All other results stand.`)
+            : kv([['What the AI concluded', next.summary || 'Not given'], ['Time to answer', `${next.seconds} s`], ['Decision', next.tests.length ? `Test ${next.tests.length} more` : 'Stop, nothing more to test']]),
+      problem(follow), tests(follow, 'Tests chosen after seeing the results'),
+      follow?.not_run?.length ? alertBox('error', 'Some tests did not fit in the request budget', `${follow.not_run.length} not run; their findings stay open.`) : null),
+    card('5. Protecting the website', slow.length
+      ? [h('p', {}, `Kestrel slowed down ${slow.length} time${slow.length === 1 ? '' : 's'} during this run.`),
+        table(['Reason', 'Wait between requests after slowing'], slow.map(s => [s.reason === 'rate_limit' ? 'The safety limit was reached' : 'The website was answering slowly', `${s.seconds_between_requests} s`]), 'Slowdowns')]
+      : h('p', {}, d.pacing ? 'The website answered normally, so no slowdown was needed.' : running ? 'Measured when the run ends.' : 'Not recorded for this run.')),
   ];
 }
 
@@ -269,7 +361,7 @@ function targets(data, ctx) {
       'Isolated synthetic travel application', String(data.runs.filter(r => r.detail?.target_ref === t).length)]), 'Lab target identities')),
     card('Runs', table(['Revision', 'Run', 'State', 'Outcome', 'Received', 'Warden requests'], data.runs.map(r => [
       h('a', { href: runHref('scan', r, sel) }, r.revision), h('span', { class: 'mono' }, r.run_id), runState(r),
-      isActiveRun(r) ? '—' : outcomeBadge(r.detail?.verification?.outcome), timed(r.detail?.timestamps?.T0),
+      isActiveRun(r) ? '—' : outcomeBadge(overallOutcome(r.detail)), timed(r.detail?.timestamps?.T0),
       cell(r.detail?.metrics?.request_count)]), 'Live lab runs')),
     unavailable('Runs start automatically when a deployment event is received; there is no manual scan button.')];
 }
@@ -286,7 +378,7 @@ function timeline(d) {
 }
 
 const checkName = (planId) => String(planId || '').replace(/^run-[0-9a-f]+-/, '');
-const receiptLabel = (planId) => /^obs-/.test(planId || '') ? 'Discovery observation (navigation and scripts)' : (CHECK_LABEL[checkName(planId)] || checkName(planId));
+const receiptLabel = (planId) => /^obs-/.test(planId || '') ? 'Discovery observation (navigation and scripts)' : (checkLabel(checkName(planId)));
 
 function scan(data, ctx) {
   const sel = selectRun(data.runs, ctx.runId);
@@ -296,7 +388,7 @@ function scan(data, ctx) {
     !d ? unavailable('No deployment received yet.') : [
       h('section', { class: 'statusHero compact' },
         h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'REVISION'), h('p', { class: 'heroRevision' }, d.revision)),
-        h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'OUTCOME'), h('p', { class: 'heroBadge' }, isActiveRun(sel.run) ? badge('in progress', 'b-info') : outcomeBadge(d.verification?.outcome))),
+        h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'OUTCOME'), h('p', { class: 'heroBadge' }, isActiveRun(sel.run) ? badge('in progress', 'b-info') : outcomeBadge(overallOutcome(d)))),
         h('div', { class: 'heroCol wide' }, tracker(sel.run))),
       card('Recorded timeline', table(['Time', 'Recorded event', 'Reference'],
         timeline(d).map(e => [timed(e.at), e.label, h('span', { class: 'mono' }, e.ref)]), 'Acquired execution timeline')),
@@ -344,7 +436,7 @@ function deployments(data, ctx) {
     card('All revisions', table(['Revision', 'Received', 'Changed resources', 'Outcome'], data.runs.map(r => [
       h('a', { href: runHref('deployments', r, sel) }, r.revision), timed(r.detail?.timestamps?.T0),
       changedResources(data.runs, r),
-      isActiveRun(r) ? badge('in progress', 'b-info') : outcomeBadge(r.detail?.verification?.outcome)]), 'Lab deployment revisions'))];
+      isActiveRun(r) ? badge('in progress', 'b-info') : outcomeBadge(overallOutcome(r.detail))]), 'Lab deployment revisions'))];
 }
 
 const classBadge = (value) => value ? badge(value, { active: 'b-ok', zombie: 'b-high', shadow: 'b-violet', unknown: 'b-muted' }[value] || 'b-muted') : h('span', { class: 'muted' }, 'not observed');
@@ -352,10 +444,12 @@ const classBadge = (value) => value ? badge(value, { active: 'b-ok', zombie: 'b-
 function inventoryReview(item) {
   if (!['zombie', 'shadow'].includes(item.classification)) return null;
   const facts = inventoryFields(item);
-  return h('details', {}, h('summary', {}, 'Six review facts'), kv([
-    ['Last traffic', facts.lastTraffic],
+  return h('details', {}, h('summary', {}, 'Review facts'), kv([
+    ['Last used', `${trafficText(item.traffic).last}${item.traffic ? ' (sample traffic log)' : ''}`],
+    ['How much it is used', trafficText(item.traffic).use],
+    ['Opened without login in traffic', item.traffic?.opened_without_login ? `${item.traffic.opened_without_login} requests` : 'None seen'],
     ['Reachable without authentication', facts.unauthReachable],
-    ['Data exposed', item.data_categories?.length ? facts.dataExposure : 'unknown (response field names do not prove data categories)'],
+    ['Data exposed', item.data_categories?.length ? facts.dataExposure : item.likely_data?.length ? `Likely ${item.likely_data.join(', ')} (from field names)` : 'unknown'],
     ['Known vulnerable version', facts.versionWeakness],
     ['Owner', facts.owner],
     ['Recommendation', facts.recommendation],
@@ -382,8 +476,8 @@ function inventory(data, ctx, view) {
     const shown = items.filter(i => ((view.classification || 'all') === 'all' || i.classification === view.classification)
       && [i.method, i.path, i.evidence_ref].some(v => String(v || '').toLowerCase().includes(q)));
     mount(result, h('p', { class: 'small muted' }, `${shown.length} of ${items.length} observed endpoints`),
-      table(['Method', 'Path', 'Classification', 'Observed', 'Evidence', 'Review details'], shown.map(i => [
-        i.method, h('span', { class: 'mono' }, i.path), classBadge(i.classification), timed(i.observed_at),
+      table(['Method', 'Path', 'Classification', 'Use (sample traffic)', 'Observed', 'Evidence', 'Review details'], shown.map(i => [
+        i.method, h('span', { class: 'mono' }, i.path), classBadge(i.classification), trafficText(i.traffic).use, timed(i.observed_at),
         h('span', { class: 'mono', title: i.evidence_ref || '' }, short(cell(i.evidence_ref))),
         inventoryReview(i)]), 'Observed API endpoints'));
   };
@@ -399,7 +493,10 @@ function inventory(data, ctx, view) {
         metric('Observed endpoints', String(items.length), `${d.revision} discovery`, 'neutral'),
         ...counts.map(([k, n]) => metric(k, String(n), { active: 'normal app navigation', zombie: 'retired, still reachable', shadow: 'script-only, never navigation', unknown: 'reachable, no rule met' }[k], n && k !== 'active' ? 'warn' : 'neutral'))),
       card('Endpoints', h('div', { class: 'filterRow' }, search, filter), result,
-        h('p', { class: 'small muted' }, 'Reachability is confirmed only for the observed lab identity. Traffic history, unauthenticated access, data categories, vulnerable versions and ownership require separate evidence.')),
+        h('p', { class: 'small muted' }, 'Traffic numbers and owners come from a sample log and list made for this synthetic application. Software versions are not checked.')),
+      d.traffic ? card('Seen only in traffic, not by crawling', h('p', {}, 'Someone calls these addresses, but no page or script mentions them. Kestrel lists them for a person to review and does not test them.'),
+        table(['Method', 'Path', 'Last used', 'Use (sample traffic)', 'Opened without login', 'Owner'], d.traffic.only_in_traffic.map(r => [r.method, h('span', { class: 'mono' }, r.path),
+          trafficText(r).last, trafficText(r).use, r.opened_without_login ? badge(`${r.opened_without_login} requests`, 'b-high') : 'None seen', r.owner_ref || 'No owner on record']), 'Routes seen only in traffic')) : null,
       history.revisions.length > 1 ? card('Classification across deployments', table(['Endpoint', ...history.revisions.map(r => r.revision)],
         history.rows.map(row => [h('span', { class: `mono${row.changed ? ' changed' : ''}` }, row.endpoint), ...row.cells.map(classBadge)]),
         'Endpoint classification by revision'), h('p', { class: 'small muted' }, 'A route is ZOMBIE only after it was seen active in an earlier revision and is now retired but still reachable.')) : null,
@@ -468,13 +565,14 @@ function graph(data, ctx, view) {
 function findingRows(findings, sel) {
   return findings.map(f => [h('a', { href: link('finding', { id: f.finding_id, run: null }) }, f.title),
     badge(f.severity, severityClass(f.severity)), cell(f.owner_team), badge(f.status, f.status === 'resolved' ? 'b-ok' : 'b-crit'),
-    cell(f.revision), f.retest_revision ? cell(f.retest_revision) : h('span', { class: 'muted' }, 'not yet'),
+    badge(approvalStatus(f).label, approvalStatus(f).cls), cell(f.revision), f.retest_revision ? cell(f.retest_revision) : h('span', { class: 'muted' }, 'not yet'),
     refCount(f.evidence_refs)]);
 }
 
 function findings(data, ctx, view) {
   const sel = selectRun(data.runs, ctx.runId);
   const totals = findingTotals(data.findings);
+  const waiting = data.findings.filter(f => approvalStatus(f).waiting).length;
   const results = h('div');
   const search = h('input', { type: 'search', placeholder: 'Search findings',
     'aria-label': 'Search live lab findings', value: view.search || '',
@@ -484,12 +582,13 @@ function findings(data, ctx, view) {
     const found = data.findings.filter(f => [f.title, f.category, f.finding_id, f.business_rule].some(v =>
       String(v || '').toLowerCase().includes(q)));
     mount(results, h('p', { class: 'small muted' }, `${found.length} of ${data.findings.length} verified finding records`),
-      table(['Finding', 'Severity', 'Sample owner team', 'Status', 'Confirmed in', 'Resolved in', 'Evidence'],
+      table(['Finding', 'Severity', 'Sample owner team', 'Status', 'Approval', 'Confirmed in', 'Resolved in', 'Evidence'],
         findingRows(found, sel), 'Verified live lab findings'));
   };
   update();
   return [...title('Findings', 'Each finding is a verified business-rule violation backed by acquired Warden evidence. It closes only on a new secure verdict.'),
-    h('div', { class: 'metricGrid three' },
+    h('div', { class: 'metricGrid four' },
+      metric('Waiting for approval', String(waiting), 'serious findings a person must confirm', waiting ? 'warn' : 'good'),
       metric('Verified findings', String(totals.total), 'all revisions', 'neutral'),
       metric('Open', String(totals.open), totals.open ? 'awaiting a verified fix' : 'none open', totals.open ? 'bad' : 'good'),
       metric('Resolved by verified retest', String(totals.resolved), 'new secure evidence recorded', totals.resolved ? 'good' : 'neutral')),
@@ -497,26 +596,53 @@ function findings(data, ctx, view) {
     unavailable('No finding is inferred from an HTTP status alone. Secure checks and inconclusive outcomes are not findings.')];
 }
 
-function ruleRecord(run, category) {
-  return rulesOf(run?.detail).find(r => r.category === category) || null;
+// A person confirms serious findings before the owning team gets a ticket. The verdict never changes here.
+function approvalCard(f, view) {
+  const state = approvalStatus(f);
+  const status = h('div', { 'aria-live': 'polite' });
+  const last = f.review?.history?.at(-1);
+  const send = async (decision) => {
+    try {
+      await post(`/api/lab/findings/${enc(f.finding_id)}/decision`, { decision, run_id: f.run_id, note: view.note || '' });
+      view.note = '';
+      window.dispatchEvent(new Event('hashchange'));
+    } catch (err) {
+      if (!handleAuthError(err)) mount(status, alertBox('error', 'Not saved', err.message || 'Request failed.'));
+    }
+  };
+  const canDecide = f.status === 'open' && ['waiting', 'confirmed', 'dismissed'].includes(f.review?.status);
+  return card('Human approval', h('p', {}, badge(state.label, state.cls)),
+    state.waiting ? h('p', {}, `This is serious, so a person must confirm it before the ${f.owner_team} is asked to fix it.`) : null,
+    last ? kv([['Decided at', timed(last.at)], ['Reviewer note', last.note || 'None']]) : null,
+    canDecide ? [h('div', { class: 'filterRow' },
+      h('input', { type: 'text', maxlength: 500, 'aria-label': 'Reviewer note', placeholder: 'Note (needed for “Not a problem”)', value: view.note || '', on: { input: e => { view.note = e.target.value; } } }),
+      f.review.status !== 'confirmed' ? h('button', { type: 'button', class: 'primary', on: { click: () => send('confirm') } }, 'Approve') : null,
+      f.review.status !== 'dismissed' ? h('button', { type: 'button', on: { click: () => send('dismiss') } }, 'Not a problem') : null)] : null,
+    state.ticket ? h('div', { class: 'row' }, h('a', { class: 'btn', href: `/api/lab/findings/${enc(f.finding_id)}/ticket.md`, download: true }, 'Download ticket')) : null,
+    h('p', { class: 'small muted' }, 'Approval does not close a finding. Only a later version that passes the same checks can do that. This lab prepares the ticket but does not message anyone.'),
+    status);
 }
 
-function finding(data, ctx) {
+function finding(data, ctx, view) {
   const id = ctx.params.get('id');
   const f = data.findings.find(item => item.finding_id === id);
   if (!f) return [...title('Finding'), unavailable('The requested finding was not returned by the live lab.')];
   const byId = (runId) => data.runs.find(r => r.run_id === runId);
   const original = byId(f.run_id);
   const retest = f.retest_run_id ? byId(f.retest_run_id) : null;
-  const rule = ruleRecord(original, f.category);
-  const history = [...data.runs].reverse().filter(r => ruleRecord(r, f.category) || r.detail?.verification);
+  const rule = ruleRecord(original?.detail, f.finding_id);
+  const history = [...data.runs].reverse().filter(r => ruleRecord(r.detail, f.finding_id) || isActiveRun(r));
   return [
     h('div', { class: 'findingHead' },
       h('p', { class: 'microLabel' }, `FINDING · ${f.category.replace('_', ' ').toUpperCase()}`),
       h('h1', {}, f.title),
       h('div', { class: 'row' }, badge(`${f.severity} severity`, severityClass(f.severity)),
         badge(f.status === 'resolved' ? 'resolved by verified retest' : 'open', f.status === 'resolved' ? 'b-ok' : 'b-crit'),
-        h('span', { class: 'mono muted small' }, f.finding_id))),
+        f.suggested_by === 'ai' ? badge('found by an AI-suggested test', 'b-violet') : null,
+        h('span', { class: 'mono muted small' }, f.finding_id)),
+      f.affected_page ? h('p', { class: 'mono' }, f.affected_page) : null,
+      f.suggested_by === 'ai' && f.suggestion_reason ? h('p', { class: 'small muted' }, `Why the AI asked for this test: ${f.suggestion_reason}. The result comes from the recorded evidence, not from the AI.`) : null),
+    approvalCard(f, view),
     h('div', { class: 'grid2' },
       card('Business rule', h('p', { class: 'ruleText' }, cell(f.business_rule)),
         kv([['Expected', cell(f.expected)],
@@ -526,7 +652,7 @@ function finding(data, ctx) {
         h('p', { class: 'small muted' }, 'From the reviewed rule description. Synthetic laboratory data: no real customer, payment or loss is involved.'))),
     f.category === 'business_logic' ? refundPanel(original, retest) : null,
     rule ? card(`Checks behind the ${f.revision} verdict`, table(['Check', 'Role', 'Observed status', 'Evidence'],
-      rule.checks.map(c => [CHECK_LABEL[c.name] || c.name, c.role === 'control' ? badge('control', 'b-muted') : badge('rule check', 'b-info'),
+      rule.checks.map(c => [checkLabel(c.name), c.role === 'control' ? badge('control', 'b-muted') : badge('rule check', 'b-info'),
         cell(c.status_code), h('span', { class: 'mono', title: c.evidence_ref || '' }, short(cell(c.evidence_ref)))]), 'Checks for this rule')) : null,
     card('Evidence and resolution', h('div', { class: 'evidenceCompare' },
       h('div', { class: 'evCol open' },
@@ -543,7 +669,7 @@ function finding(data, ctx) {
           : unavailable('The finding stays open until a later deployment produces a new secure verdict for this rule.')))),
     card('Remediation', h('p', { class: 'ruleText' }, cell(f.remediation))),
     card('Revision history for this rule', table(['Revision', 'Run', 'Rule verdict', 'Evidence'], history.map(r => {
-      const rec = ruleRecord(r, f.category);
+      const rec = ruleRecord(r.detail, f.finding_id);
       return [r.revision, h('span', { class: 'mono' }, r.run_id), isActiveRun(r) ? badge('in progress', 'b-info') : outcomeBadge(rec?.outcome),
         rec ? refCount(rec.checks.map(c => c.evidence_ref).filter(Boolean)) : 'Not recorded'];
     }), 'Rule verdict by revision')),
@@ -593,7 +719,7 @@ function retest(data, ctx) {
     card('Verdict per revision', table(['Revision', 'Run', 'Overall verdict', 'Opened', 'Resolved', 'Retest latency'], data.runs.map(r => {
       const f = runFindings(r.detail);
       return [h('a', { href: runHref('reports', r, sel) }, r.revision), h('span', { class: 'mono' }, r.run_id),
-        isActiveRun(r) ? badge('in progress', 'b-info') : outcomeBadge(r.detail?.verification?.outcome),
+        isActiveRun(r) ? badge('in progress', 'b-info') : outcomeBadge(overallOutcome(r.detail)),
         String(f.confirmed.length), String(f.resolved.length),
         r.detail?.metrics?.retest_ms ? seconds(r.detail.metrics.retest_ms) : h('span', { class: 'muted' }, 'not applicable')];
     }), 'Revision-aware verification'))];
@@ -618,6 +744,7 @@ function warden(data, ctx) {
         metric('Production activation', data.health.production_activation === false ? 'Disabled' : cell(data.health.production_activation), 'approved synthetic lab only', 'good')),
       budget && Number.isFinite(used) ? h('div', { class: 'budgetBar', 'aria-label': `${used} of ${budget} requests used` },
         h('div', { class: 'budgetFill', width: (used / budget) * 100 }), h('span', {}, `${used} of ${budget} requests used`)) : null,
+      d.release_checks?.request_count || d.extra_tests?.request_count ? h('p', { class: 'small muted' }, `Extra checks have their own separate budgets: new pages and access rules used ${d.release_checks?.request_count || 0}, extra login tests used ${d.extra_tests?.request_count || 0} and then ${d.follow_up_tests?.request_count || 0}${budget ? ` (limit ${budget} each)` : ''}.`) : null,
       card('Audit integrity', audit ? kv([
         ['Hash-chain integrity', audit.integrity ? badge(audit.integrity, audit.integrity === 'valid' ? 'b-ok' : 'b-crit') : 'Not recorded'],
         ['Run audit completeness', audit.completeness ? badge(audit.completeness, audit.completeness === 'verified' ? 'b-ok' : 'b-high') : 'Not recorded'],
@@ -660,8 +787,8 @@ function cost(data, ctx) {
       card('Execution and model usage', kv([
         ['Warden requests', cell(m.request_count)], ['Verification calls', cell(m.verification_calls)],
         ['Evidence reads', cell(m.evidence_reads)],
-        ['AI model calls', `${cell(m.llm_calls)} · deterministic reviewed plans; no model is invoked`],
-        ['AI model tokens', cell(m.tokens)], ['External model cost', `${cell(m.external_model_cost_minor)} (minor units)`],
+        ['AI model calls', m.llm_calls ? `${m.llm_calls} · ${cell(d.ai_plan?.model)}; suggests extra tests, never results` : `${cell(m.llm_calls)} · AI planner is off; only reviewed checks ran`],
+        ['AI model tokens', cell(m.tokens)], ['External model cost', m.external_model_cost_minor === null ? 'Depends on your AI account; not measured here' : `${cell(m.external_model_cost_minor)} (minor units)`],
       ])),
       card('All revisions', table(['Revision', 'Total run', 'Change → verified finding', 'Change → retest', 'Warden requests'], data.runs.map(r => [
         h('a', { href: runHref('cost', r, sel) }, r.revision), seconds(r.detail?.metrics?.total_run_ms),
@@ -678,7 +805,7 @@ function reports(data, ctx) {
   const d = item?.detail;
   if (!d) return [...title('Reports'), unavailable('No deployment received yet.')];
   const mine = runFindings(d);
-  const outcome = d.verification?.outcome;
+  const outcome = overallOutcome(d);
   const rules = rulesOf(d);
   return [...title(`Run report · ${d.revision}`, 'Read-only report assembled from the Controller and Warden records of this deployment.'),
     selectionNotice(sel, 'reports'),
@@ -735,7 +862,7 @@ function evaluationPage(data) {
       ]))),
     card('Limitations', h('ul', {}, ev.detection.limitations.map(l => h('li', {}, l)),
       h('li', {}, 'Controller, Discovery and Verification are dedicated prototype implementations; integration with the original services remains subject to acceptance.'),
-      h('li', {}, 'Plans are fixed and reviewed; agentic planning is future work. No result shown here came from a language model.'))),
+      h('li', {}, 'These recorded numbers used only the fixed checks. The AI planner was added later, is not part of them, and never decides a result.'))),
     h('div', { class: 'pillars' },
       pillar('REVENUE INTEGRITY', 'Fare and refund rules verified on every deployment.'),
       pillar('AGENCY TRUST', 'Agency data boundaries checked with positive controls.'),
@@ -762,12 +889,13 @@ function present(page, data, ctx, view) {
     case 'lab': return summary(data, ctx, view, true);
     case 'overview': return summary(data, ctx, view);
     case 'onboarding': return targets(data, ctx);
+    case 'plan': return plan(data, ctx);
     case 'scan': return scan(data, ctx);
     case 'deployments': return deployments(data, ctx);
     case 'inventory': return inventory(data, ctx, view);
     case 'graph': return graph(data, ctx, view);
     case 'findings': return findings(data, ctx, view);
-    case 'finding': return finding(data, ctx);
+    case 'finding': return finding(data, ctx, view);
     case 'retest': return retest(data, ctx);
     case 'replay': return replay(data, ctx, view);
     case 'warden': return warden(data, ctx);
@@ -826,7 +954,7 @@ async function page(root, ctx, name) {
 }
 
 export const LAB_PAGES = Object.fromEntries([
-  'lab', 'overview', 'onboarding', 'scan', 'deployments', 'inventory', 'graph', 'findings',
+  'lab', 'overview', 'onboarding', 'plan', 'scan', 'deployments', 'inventory', 'graph', 'findings',
   'finding', 'retest', 'replay', 'warden', 'cost', 'reports', 'evaluation', 'candidate',
 ].map(name => [name, (root, ctx) => page(root, ctx, name)]));
 LAB_PAGES.challenge = challengePage;

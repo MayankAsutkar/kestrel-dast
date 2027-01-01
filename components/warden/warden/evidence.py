@@ -66,6 +66,7 @@ def synthetic_identifiers(res: GatewayResult) -> dict[str, str]:
         "result_marker": {"LAB-FLIGHT-BOM", "LAB-SEARCH-ALL"},
         "resource_ref": {"public_logo", "internal_config"},
         "resource_marker": {"LAB-PUBLIC-LOGO", "LAB-INTERNAL-CONFIG"},
+        "admin_marker": {"LAB-ADMIN-AGENCIES"},
     }
     try:
         data = json.loads(res.body)
@@ -139,6 +140,24 @@ def synthetic_script_routes(res: GatewayResult) -> list[str]:
     )[:16]
 
 
+MAX_DISCOVERED_VIEWS = 4
+BOOKING_VIEW_RE = re.compile(
+    r"""fetch\(`/api/bookings/\$\{[A-Za-z]{1,20}\}/([a-z][a-z0-9-]{1,30})`\)"""
+)
+
+
+def synthetic_booking_views(res: GatewayResult) -> list[str]:
+    """Names of per-booking pages referenced by the lab script. Only one lowercase path segment
+    below /api/bookings/{id}/ is representable: no host, extra path, query or encoding."""
+    if res.truncated or res.redirect_blocked or res.status_code != 200 or len(res.body) > 65536:
+        return []
+    try:
+        source = res.body.decode("utf-8")
+    except UnicodeDecodeError:
+        return []
+    return sorted(set(BOOKING_VIEW_RE.findall(source)))[:MAX_DISCOVERED_VIEWS]
+
+
 def judge(oracle: Oracle, status_code: int) -> str:
     """Reviewed, declarative oracle: never derived from prose or model output."""
     if status_code in oracle.insecure_status:
@@ -202,6 +221,19 @@ class EvidenceStore:
         if row is None:
             return None
         return json.loads(row["record_json"]), json.loads(row["measurements_json"])
+
+    def discovered_views(self, run_id: str, target_ref: str) -> list[str]:
+        """Page names Warden itself observed in this run; never taken from another run."""
+        rows = self.store.query(
+            "SELECT measurements_json FROM evidence WHERE run_id=? AND target_ref=? "
+            "ORDER BY created_at DESC, rowid DESC",
+            (run_id, target_ref),
+        )
+        for row in rows:
+            measurement = json.loads(row["measurements_json"])
+            if "lab_booking_views" in measurement:
+                return list(measurement["lab_booking_views"])
+        return []
 
     def purge_older_than(self, days: int) -> int:
         cutoff = iso(utcnow() - timedelta(days=days))

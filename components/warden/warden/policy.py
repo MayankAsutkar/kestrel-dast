@@ -151,6 +151,10 @@ def parse_policy(raw: dict[str, Any], mode: str, now: datetime) -> Policy:
             raise PolicyError("capability route matches a prohibited pattern")
         if sorted(c.template_params()) != sorted(c.params):
             raise PolicyError("capability params do not match template")
+        if c.discovered_param is not None and (
+            c.discovered_param not in c.params or c.kind != "probe" or c.risk != "low"
+        ):
+            raise PolicyError("discovered parameter is only valid on low-risk probes")
         if c.kind == "observe":
             for r in c.observation_routes:
                 if matches_prohibited(r.route_template, patterns):

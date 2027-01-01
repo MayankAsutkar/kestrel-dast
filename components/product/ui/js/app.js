@@ -33,8 +33,8 @@ const NAV = [
   ['Security operations', [['scan', 'Activity Timeline'], ['replay', 'Mission Replay'], ['findings', 'Findings']]],
   ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports'], ['retest', 'Retest History']]],
 ];
-// The live lab adds its recorded evaluation summary; standalone fixture mode has no such page.
-const LAB_NAV = [...NAV.slice(0, -1), ['Governance', [...NAV.at(-1)[1], ['evaluation', 'Evaluation']]]];
+// The live lab adds its test plan and recorded evaluation; standalone fixture mode has no such pages.
+const LAB_NAV = [...NAV.slice(0, 2), ['Security operations', [['plan', 'Test Plan'], ...NAV[2][1]]], ['Governance', [...NAV.at(-1)[1], ['evaluation', 'Evaluation']]]];
 
 function navigationGroups() { return state.meta?.product_mode === 'lab' ? LAB_NAV : NAV; }
 

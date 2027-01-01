@@ -52,6 +52,7 @@ from server.schemas import (
     HaltRequest,
     HaltResult,
     Health,
+    LabDecision,
     Page,
     RetestRequest,
     Run,
@@ -433,7 +434,7 @@ def create_app(
             },
         )
 
-    async def lab_read(request: Request, path: str):
+    async def lab_fetch(request: Request, path: str):
         if settings.mode != "lab":
             raise ProductError(404, "not_found", "Live lab is unavailable")
         session = session_for(request)
@@ -447,11 +448,14 @@ def create_app(
                 sessions.destroy(session.session_id)
                 raise ProductError(401, "unauthenticated", "Controller rejected the session")
             response.raise_for_status()
-            return envelope(request, response.json())
+            return response.json()
         except httpx.HTTPError as exc:
             raise ProductError(
                 503, "dependency_unavailable", "Live lab Controller unavailable", True
             ) from exc
+
+    async def lab_read(request: Request, path: str):
+        return envelope(request, await lab_fetch(request, path))
 
     @app.get("/api/lab/runs")
     async def lab_runs(request: Request):
@@ -502,6 +506,45 @@ def create_app(
             return envelope(request, response.json())
         except httpx.HTTPError as exc:
             raise ProductError(503, "dependency_unavailable", "Live lab halt unavailable", True) from exc
+
+    @app.post("/api/lab/findings/{finding_id}/decision")
+    async def lab_decision(finding_id: Id, request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Live lab is unavailable")
+        session, _ = mutation_guard(request)
+        data = await body(request, LabDecision)
+        await require_compatible()
+        try:
+            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                response = await client.post(
+                    f"{settings.controller_url}/findings/{finding_id}/decision",
+                    json=data,
+                    headers={"Authorization": f"Bearer {session.token}"},
+                )
+            if response.status_code in (401, 403):
+                raise ProductError(403, "forbidden", "Only the operator can approve or dismiss findings")
+            if response.status_code in (404, 409, 422):
+                detail = response.json().get("detail")
+                message = detail if isinstance(detail, str) else "The decision was not accepted"
+                raise ProductError(response.status_code, "decision_refused", message[:200])
+            response.raise_for_status()
+            return envelope(request, response.json())
+        except (httpx.HTTPError, ValueError) as exc:
+            raise ProductError(503, "dependency_unavailable", "Live lab approval unavailable", True) from exc
+
+    @app.get("/api/lab/findings/{finding_id}/ticket.md")
+    async def lab_ticket(finding_id: Id, request: Request):
+        records = await lab_fetch(request, "/findings")
+        finding = next((f for f in records if f.get("finding_id") == finding_id), None)
+        if finding is None:
+            raise ProductError(404, "not_found", "Finding not found")
+        if (finding.get("review") or {}).get("status") in ("waiting", "dismissed"):
+            raise ProductError(409, "approval_required", "A person must confirm this finding first")
+        return download(
+            reports.lab_ticket_markdown(finding, revision=settings.revision),
+            "text/markdown; charset=utf-8",
+            f"kestrel-ticket-{finding_id}.md",
+        )
 
     # ------------------------------------------------------------ session
 

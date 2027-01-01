@@ -287,6 +287,12 @@ class HaltRequest(Strict):
     reason_code: Annotated[str, Field(min_length=1, max_length=128)]
 
 
+class LabDecision(Strict):
+    decision: Literal["confirm", "dismiss"]
+    run_id: Ref
+    note: Annotated[str, Field(max_length=500)] = ""
+
+
 class RetestRequest(Strict):
     revision: Ref
     limits_ref: Ref
