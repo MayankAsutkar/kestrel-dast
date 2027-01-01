@@ -15,11 +15,23 @@ from pathlib import Path
 
 import httpx
 
+from .run_review import peer_ready, run_status_lines
+
 ROOT = Path(__file__).resolve().parents[2]
+RUN_REQUEST_BUDGET = 25
 STATE = ROOT / ".live-lab-local"
 CONFIG = STATE / "private.json"
 PIDS = STATE / "pids.json"
 TARGET = "tgt-synthetic-lab"
+HEALTH_URLS = {
+    "sentinel": "http://127.0.0.1:8198/__count",
+    "target": "http://127.0.0.1:8199/health",
+    "warden": "http://127.0.0.1:8104/v1/health",
+    "discovery": "http://127.0.0.1:8102/health",
+    "verification": "http://127.0.0.1:8103/health",
+    "controller": "http://127.0.0.1:8111/health",
+    "product": "http://127.0.0.1:8115/v1/health",
+}
 
 
 def private() -> dict:
@@ -59,12 +71,15 @@ def available(port: int) -> bool:
 
 
 def wait(url: str, headers: dict | None = None):
+    name = next((key for key, value in HEALTH_URLS.items() if value == url), None)
+    if name is None:
+        raise ValueError("unknown laboratory service")
     for _ in range(80):
         try:
             response = httpx.get(url, headers=headers, timeout=0.5, trust_env=False)
-            if response.status_code == 200:
+            if peer_ready(name, response):
                 return
-        except httpx.HTTPError:
+        except (httpx.HTTPError, ValueError, TypeError, OSError):
             pass
         time.sleep(0.15)
     raise RuntimeError(f"service did not become healthy: {url}")
@@ -82,7 +97,12 @@ def start():
     cfg = private()
     if not (STATE / "policy.json").exists():
         policy = build_lab_policy(
-            8199, rate=12, limits_over={"max_requests": 25, "max_steps": 25}
+            8199,
+            rate=12,
+            limits_over={
+                "max_requests": RUN_REQUEST_BUDGET,
+                "max_steps": RUN_REQUEST_BUDGET,
+            },
         )
         (STATE / "policy.json").write_text(json.dumps(policy))
     if not (STATE / "principals.json").exists():
@@ -149,6 +169,7 @@ def start():
         },
         "controller": {
             "LAB_CONTROLLER_TOKEN": cfg["controller"],
+            "LAB_RUN_REQUEST_BUDGET": str(RUN_REQUEST_BUDGET),
             "LAB_OPERATOR_TOKEN": cfg["operator"],
             "LAB_VIEWER_TOKEN": cfg["viewer"],
             "LAB_PEER_TOKEN": cfg["peer"],
@@ -212,17 +233,8 @@ def start():
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
             processes[name] = process.pid
-            endpoint = {
-                "sentinel": "http://127.0.0.1:8198/__count",
-                "target": "http://127.0.0.1:8199/health",
-                "warden": "http://127.0.0.1:8104/v1/health",
-                "discovery": "http://127.0.0.1:8102/health",
-                "verification": "http://127.0.0.1:8103/health",
-                "controller": "http://127.0.0.1:8111/health",
-                "product": "http://127.0.0.1:8115/v1/health",
-            }[name]
             wait(
-                endpoint,
+                HEALTH_URLS[name],
                 {"X-Gateway-Key": cfg["gateway"]} if name == "target" else None,
             )
         PIDS.write_text(json.dumps(processes))
@@ -282,35 +294,41 @@ def status():
         print("stopped")
         return
     cfg = private()
-    for name, port, path in (
-        ("sentinel", 8198, "/__count"),
-        ("target", 8199, "/health"),
-        ("warden", 8104, "/v1/health"),
-        ("discovery", 8102, "/health"),
-        ("verification", 8103, "/health"),
-        ("controller", 8111, "/health"),
-        ("product", 8115, "/v1/health"),
-    ):
+    for name, url in HEALTH_URLS.items():
         try:
             response = httpx.get(
-                f"http://127.0.0.1:{port}{path}",
+                url,
                 headers={"X-Gateway-Key": cfg["gateway"]} if name == "target" else None,
                 timeout=2,
                 trust_env=False,
             )
-            print(f"{name}: {response.status_code}")
-        except httpx.HTTPError:
-            print(f"{name}: unavailable")
-    response = httpx.get(
-        "http://127.0.0.1:8111/runs",
-        headers={"Authorization": f"Bearer {cfg['operator']}"},
-        trust_env=False,
-    )
-    if response.status_code == 200:
-        for item in response.json():
+            ready = peer_ready(name, response)
             print(
-                f"{item['run_id']} {item['revision']} {item['status']} {item['detail'].get('verification', {}).get('outcome', '-')}"
+                f"{name}: {'ready' if ready else 'degraded'} (HTTP {response.status_code})"
             )
+            if name == "controller" and ready:
+                policy = response.json().get("warden_policy")
+                if (
+                    isinstance(policy, dict)
+                    and policy.get("budget_insufficient") is True
+                ):
+                    print(
+                        "The configured request budget cannot cover the full laboratory suite."
+                    )
+        except (httpx.HTTPError, ValueError, TypeError, OSError):
+            print(f"{name}: unavailable")
+    try:
+        response = httpx.get(
+            "http://127.0.0.1:8111/runs",
+            headers={"Authorization": f"Bearer {cfg['operator']}"},
+            timeout=3,
+            trust_env=False,
+        )
+        response.raise_for_status()
+        for line in run_status_lines(response.json()):
+            print(line)
+    except (httpx.HTTPError, ValueError, TypeError, OSError):
+        print("Controller run records unavailable")
 
 
 def stop():

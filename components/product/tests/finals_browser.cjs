@@ -1,0 +1,215 @@
+// Real Product assets, intercepted local records. No server, DNS, target or account needed.
+'use strict';
+const { chromium } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const ui = path.resolve(process.env.KESTREL_UI_ROOT || path.join(__dirname, '../ui'));
+const out = path.resolve(process.env.KESTREL_UI_OUTPUT || path.join(__dirname, '../test-results/finals'));
+const origin = 'https://kestrel.invalid';
+const channel = process.env.KESTREL_UI_BROWSER || 'chrome';
+const dimensions = [[1920,1080],[1536,864],[1366,768],[1280,720],[1024,768],[768,1024],[390,844],[360,800],
+  ...[1.25,1.5,2].map(scale => [Math.floor(1366 / scale), Math.floor(768 / scale), scale])];
+const at = '2026-05-01T12:00:00Z';
+const names = ['access_control','business_logic','authentication','data_exposure','api_hygiene','injection','server_side'];
+const keys = ['outcome','business_outcome','auth_outcome','exposure_outcome','hygiene_outcome','injection_outcome','server_outcome'];
+const item = { method:'GET', path:'/items/{id}', evidence_ref:'ev-' + 'b'.repeat(32), classification:'shadow',
+  observed_at:at, observed_fields:['name'], reachable:true, recommendation:'Reconcile with the approved registry.' };
+const id = 'run-' + 'a'.repeat(32);
+const revision = 'lab-rev-2';
+const caseId = 'finding-payment';
+const finding = { finding_id:caseId, title:'Cumulative refund above payment', category:'business_logic',
+  severity:'critical', status:'open', lifecycle:'repeated', run_id:id, revision, evidence_refs:[item.evidence_ref],
+  business_rule:'Total refund must stay within the payment.', owner_team:'Fixture review team',
+  remediation:'Reconcile the cumulative payments.', potential_impact:'Synthetic example only.',
+  history_count:2, first_run_id:'run-early', occurrences:[{id:3, run_id:id, revision, observed_at:at, lifecycle:'repeated', outcome:'violation'}] };
+function run(state='completed') {
+  const detail = { run_id:id, state, revision, target_ref:'tgt-synthetic-lab', timestamps:{T0:at},
+    receipts:[], inventory:[item], metrics:{}, tests:[], findings:[], inferred_openapi:{openapi:'3.1.0',
+      'x-inferred':true, paths:{[item.path]:{ get:{'x-evidence-refs':[item.evidence_ref]} }} } };
+  if (state === 'completed') {
+    detail.timestamps.completed_at = '2026-05-01T12:00:04Z';
+    detail.verification = { financial_records:{alice:{ fare_minor:12000, paid_minor:12000, refunded_minor:15000 },
+      bob:{fare_minor:12000,paid_minor:12000,refunded_minor:0} } };
+    detail.rules = names.map((category,i) => {
+      const outcome = i === 1 ? 'violation' : 'secure';
+      detail.verification[keys[i]] = outcome;
+      return { category, title:category.replaceAll('_',' '), business_rule:'Synthetic check', outcome, checks:[] };
+    });
+    detail.findings = [finding];
+  } else Object.assign(detail, { accepted:false, execution_complete:false, audit_integrity:'unknown' });
+  return { run_id:id, revision, status:state, detail };
+}
+const health = { ready:true, production_activation:false, peers:{ discovery:true,verification:true,warden:true } };
+const records = {
+  '/api/meta':{ product_mode:'lab', controller:{ compatible:true, reachable:true, ready:true, health:{ready:true} } },
+  '/api/session':{ authenticated:true, run_ids:[], csrf_token:'synthetic' },
+  '/api/lab/role':{ role:'operator' }, '/api/lab/health':health, '/api/lab/runs':[run()],
+  '/api/lab/findings':[finding], '/api/challenge':{status:'unavailable'},
+  '/api/lab/runs/run-early':{...run().detail, revision:'earlier',run_id:'run-early'},
+  ['/api/lab/findings/'+caseId+'/history']:{items:[{id:2,revision:'earlier',run_id:'run-early',lifecycle:'new',outcome:'violation'}],next_before:null},
+};
+const errors = [], calls = {}, failures = [];
+let sequence = 0, posts = 0, tested = 0;
+async function intercepted(route) {
+  const u = new URL(route.request().url()), p = u.pathname;
+  if (u.origin === origin && route.request().method() === 'GET') {
+    if (Object.hasOwn(records,p)) {
+      calls[p] = (calls[p] || 0) + 1;
+      return route.fulfill({json:{schema_version:'1.0',request_id:'fixture',data:records[p]}});
+    }
+    if (p==='/' || /^\/(?:js\/[\w.-]+\.js|css\/[\w.-]+\.css|fonts\/[\w.-]+\.woff2|data\/(?:evaluation-summary|inventory-review)\.json|favicon\.svg)$/.test(p)) {
+      return route.fulfill({path:path.join(ui,p==='/'?'index.html':p.slice(1))});
+    }
+  }
+  if (u.origin === origin && p==='/api/lab/runs/'+id+'/halt' && route.request().method()==='POST') {
+    posts++;
+    return route.fulfill({json:{schema_version:'1.0',request_id:'fixture',data:{status:'halted'}}});
+  }
+  errors.push('Unexpected request '+p);
+  return route.abort();
+}
+async function create(browser,width,height,scale=1) {
+  const context=await browser.newContext({viewport:{width,height}, deviceScaleFactor:scale, serviceWorkers:'block'});
+  await context.route('**/*',intercepted);
+  const page=await context.newPage();
+  page.setDefaultTimeout(5500);
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('console',m=>{if (m.type()==='error') errors.push(m.text().slice(0,120));});
+  return page;
+}
+async function render(page,route) {
+  await page.goto(origin+'/?view='+(++sequence)+'#/'+route,{waitUntil:'domcontentloaded'});
+  await page.locator('#content h1, #content .alert').first().waitFor();
+  const title = await page.locator('#content h1').first().textContent({timeout:2500});
+  assert.doesNotMatch(title,/Live lab unavailable|Page failed/);
+}
+async function layout(page,route,label) {
+  await render(page,route);
+  await page.evaluate(()=>document.fonts.ready);
+  const issues=await page.evaluate(()=>{
+    const issues=[];
+    const root=document.documentElement;
+    if(root.scrollWidth > root.clientWidth+1) issues.push('page width '+root.scrollWidth+' / '+root.clientWidth);
+    for (const el of document.querySelectorAll('#content button, #content a, #content summary, #nav a, #content .metricTile, #content .heroCol, #content .tableWrap')) {
+      if(!el.getClientRects().length) continue;
+      if(el.classList.contains('tableWrap')) {
+        if(el.scrollWidth>el.clientWidth && (el.tabIndex<0 || !el.getAttribute('aria-label'))) issues.push('unlabelled scroll region');
+        continue;
+      }
+      if(el.scrollHeight>el.clientHeight+3 && getComputedStyle(el).overflowY==='hidden') issues.push('clipped '+el.textContent.slice(0,26));
+      if(el.clientWidth && el.scrollWidth>el.clientWidth+3 && !el.closest('.tableWrap')) issues.push('overflow '+el.className+' '+el.textContent.slice(0,24));
+      if(el.matches('a,button,summary') && !el.textContent.trim() && !el.getAttribute('aria-label')) issues.push('unnamed control');
+    }
+    return issues;
+  });
+  if (issues.length) failures.push([label,route,...issues]);
+  if (['overview','reports','inventory','finding?id='+caseId].includes(route)) {
+    await page.screenshot({path:path.join(out,label+'-'+route.split('?')[0]+'.png'), fullPage:true, animations:'disabled'});
+  }
+  tested++;
+}
+async function checks(page) {
+  await page.setViewportSize({width:1440,height:900});
+  await render(page,'overview');
+  assert.equal(await page.locator('#nav').evaluate(nav => nav.scrollHeight <= nav.clientHeight),true);
+  assert.match(await page.locator('#originBanner').innerText(),/LIVE LAB.*Production disabled/i);
+  assert.match(await page.locator('#ctlPill').innerText(),/lab ready/i);
+  await page.locator('#paletteButton').click();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(()=>!!document.activeElement.closest('#commandPalette')),true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'paletteButton');
+  const nav = await page.locator('#nav a').evaluateAll(links=>links.map(a=>a.hash.slice(2)));
+  assert.equal(nav.length,15);
+  for(const dest of nav) {
+    await page.locator('#nav a[href="#/'+dest+'"]').click();
+    await page.locator('#content h1').first().waitFor();
+    await page.locator('#nav a[aria-current=page][href="#/'+dest+'"]').waitFor();
+  }
+  await render(page,'inventory');
+  await page.getByRole('button',{name:'Compare synthetic registry records'}).click();
+  await page.getByText('Complete fixture window').waitFor();
+  const input = page.locator('input[type=file]');
+  await input.setInputFiles({name:'sample.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+    revision:'offline-test',endpoints:[{method:'GET',route_template:'/historical',first_seen:at,last_seen:at,
+      sources:['traffic'],classification:'active',evidence_refs:['offline-1']}] }))});
+  await page.getByText('/historical',{exact:true}).waitFor();
+  const download=page.waitForEvent('download');
+  await page.getByRole('button',{name:'Download inferred OpenAPI JSON'}).click();
+  const downloaded = await download;
+  const projection = JSON.parse(fs.readFileSync(await downloaded.path(),'utf8'));
+  assert.deepEqual(Object.keys(projection.paths),[item.path]);
+  const graph = 'graph';
+  await render(page,graph);
+  const node=page.getByRole('button',{name:'Inspect GET /items/{id}'});
+  await node.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.graphNodeInspector').getByText(item.evidence_ref).waitFor();
+  await render(page,'finding?id='+caseId);
+  await page.getByRole('button',{name:'Load older observations'}).click();
+  await page.locator('a[href="#/reports?run=run-early"]').last().click();
+  await page.getByText('HISTORICAL SELECTION',{exact:true}).waitFor();
+  await page.locator('h1').filter({hasText:'earlier'}).waitFor();
+  assert.ok(calls['/api/lab/runs/run-early']>=2);
+  records['/api/lab/health']={...health,peers:{...health.peers,warden:false}};
+  records['/api/lab/runs']=[run('running')];
+  records['/api/lab/role']={role:'viewer'};
+  await render(page,'overview');
+  assert.match(await page.locator('#ctlPill').innerText(),/degraded/i);
+  const bar=page.locator('.haltBar');
+  assert.match(await bar.innerText(),/read only/i);
+  assert.equal(await bar.locator('button').count(),0);
+  records['/api/lab/role']={role:'operator'};
+  await render(page,'overview');
+  assert.match(await page.locator('.integrity').innerText(),/pending/i);
+  await bar.locator('button').evaluate(el=>{el.click();el.click();});
+  await bar.getByText(/Halt requested/).waitFor();
+  assert.equal(posts,1);
+  const stopped=run('halted');
+  stopped.detail.stop={requested_at:at,acknowledged_at:at,final_receipt_count:1,in_flight:0,unfinished_checks:20};
+  records['/api/lab/runs']=[stopped];
+  await page.locator('#content[data-latest-status=halted]').waitFor();
+  assert.match(await page.locator('.integrity').innerText(),/stop requested/i);
+  assert.equal(await bar.count(),0);
+  records['/api/lab/runs']=[];
+  records['/api/lab/findings']=[];
+  await render(page,'overview');
+  await page.getByText('No deployment observed').waitFor();
+  records['/api/lab/runs']=[{...run(),detail:null}];
+  await page.goto(origin+'/?invalid#/overview');
+  await page.getByText('Live lab unavailable',{exact:true}).waitFor();
+}
+(async()=>{
+  fs.mkdirSync(out,{recursive:true});
+  const browser=await chromium.launch({headless:true,...(channel==='chromium'?{}:{channel})});
+  try {
+    console.log('Browser',browser.version());
+    const probe=await create(browser,1366,768);
+    const elapsed=[], requests=[];
+    for(let i=0;i<7;i++){
+      const before=calls['/api/lab/runs']||0, start=performance.now();
+      await render(probe,'overview');
+      elapsed.push(Math.round(performance.now()-start));
+      requests.push(calls['/api/lab/runs']-before);
+    }
+    console.log('Overview render (ms)',elapsed,'median',elapsed.slice().sort((a,b)=>a-b)[3], 'run list requests',requests);
+    if(process.argv.includes('--measure')) return;
+    assert.ok(requests.every(n=>n===1),'duplicate run list requests');
+    const routes = await probe.locator('#nav a').evaluateAll(links=>links.map(a=>a.hash.slice(2)));
+    assert.equal(routes.length,15);
+    routes.push('finding?id='+caseId,'candidate');
+    for(const [width,height,scale=1] of dimensions) {
+      const page=await create(browser,width,height,scale);
+      const label=width+'x'+height+'-'+Math.round(100*scale);
+      for(const route of routes) await layout(page,route,label);
+      console.log(label,routes.length,'routes',failures.filter(r=>r[0]===label).length,'layout failures');
+      await page.context().close();
+    }
+    await checks(probe);
+    console.log('Layouts:',tested,'Console/page/request errors:',errors.length,'Mismatches:',failures.length);
+    assert.deepEqual(errors,[]);
+    assert.deepEqual(failures,[]);
+    console.log('PASS navigation, older history, permissions, halt, empty/error states, keyboard graph, offline inventory and OpenAPI');
+  } finally { await browser.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

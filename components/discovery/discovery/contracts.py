@@ -1,7 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 
 def utc(value: str) -> str:
@@ -17,7 +24,11 @@ Refs = Annotated[list[Ref], Field(max_length=256)]
 Count = Annotated[int, Field(ge=0)]
 Method = Literal["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 Route = Annotated[
-    str, StringConstraints(max_length=256, pattern=r"^(/|(/[A-Za-z][A-Za-z0-9_-]*|/\{[A-Za-z][A-Za-z0-9_]*\})+)$")
+    str,
+    StringConstraints(
+        max_length=256,
+        pattern=r"^(/|(/[A-Za-z][A-Za-z0-9_-]*|/\{[A-Za-z][A-Za-z0-9_]*\})+)$",
+    ),
 ]
 
 
@@ -91,7 +102,9 @@ class TrafficWindow(Strict):
 
     @model_validator(mode="after")
     def ordered_bounds(self):
-        if datetime.fromisoformat(self.starts_at) >= datetime.fromisoformat(self.ends_at):
+        if datetime.fromisoformat(self.starts_at) >= datetime.fromisoformat(
+            self.ends_at
+        ):
             raise ValueError("Traffic window must end after it starts")
         return self
 
@@ -113,8 +126,11 @@ class InventoryReview(Strict):
         if self.registry_status != "unknown" and self.registry_evidence_ref is None:
             raise ValueError("Registry status requires authoritative registry evidence")
         has_details = (
-            self.reachable is not None or self.auth_exposure != "unknown"
-            or bool(self.data_categories) or self.version_risk != "unknown" or self.owner_ref is not None
+            self.reachable is not None
+            or self.auth_exposure != "unknown"
+            or bool(self.data_categories)
+            or self.version_risk != "unknown"
+            or self.owner_ref is not None
         )
         if has_details and self.detail_evidence_ref is None:
             raise ValueError("Inventory details require reviewed evidence")
@@ -123,7 +139,9 @@ class InventoryReview(Strict):
 
 class InventoryContext(Strict):
     window: TrafficWindow
-    reviews: Annotated[list[InventoryReview], Field(max_length=256)] = Field(default_factory=list)
+    reviews: Annotated[list[InventoryReview], Field(max_length=256)] = Field(
+        default_factory=list
+    )
 
 
 class Corpus(Strict):
@@ -137,7 +155,11 @@ class Corpus(Strict):
         if self.inventory_context is None:
             return self
         observed = {(row.method, row.route_template) for row in self.observations}
-        reviewed = [(row.method, row.route_template) for row in self.inventory_context.reviews]
+        reviewed = [
+            (row.method, row.route_template) for row in self.inventory_context.reviews
+        ]
         if len(set(reviewed)) != len(reviewed) or not set(reviewed) <= observed:
-            raise ValueError("Inventory reviews must identify distinct observed endpoints")
+            raise ValueError(
+                "Inventory reviews must identify distinct observed endpoints"
+            )
         return self

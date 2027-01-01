@@ -1,7 +1,7 @@
 """Build the Product's read-only historical evaluation summary from recorded lab artifacts.
 
 Copies figures verbatim from a completed session's acceptance.json and heldout.summary.json and the
-public challenge record, with SHA-256 provenance. It computes nothing new and never runs a test.
+public challenge record, with SHA-256 provenance. New trial records require exact offline replay.
 
     python -m integration.live_lab.evidence_summary <session-dir> [--challenge <public.json>]
         [--acceptance <acceptance.json>] [--out <file>]
@@ -17,6 +17,8 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+
+from benchmarks.evaluation_v5 import validate
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUT = (
@@ -40,7 +42,7 @@ PILOT_ESTIMATE = {
     },
     "proposed_kpis": [
         "Verified finding <= 5 min",
-        "Precision, recall >= 95% (blind)",
+        "Precision, recall >= 95% (proposed independent review)",
         "0 out-of-scope effects",
         "Cost per deployment tracked",
     ],
@@ -72,18 +74,36 @@ def build(
     heldout_path = session_dir / "heldout.summary.json"
     acceptance = json.loads(acceptance_path.read_text())
     heldout = json.loads(heldout_path.read_text())
+    if (
+        acceptance["session"] != session_dir.name
+        or heldout.get("session", session_dir.name) != session_dir.name
+    ):
+        raise ValueError("cannot combine results from different sessions")
+    if "evaluation_id" in heldout:
+        heldout = validate(session_dir, session_dir.name, acceptance["implementation"])
+        if acceptance.get("heldout") != heldout:
+            raise ValueError("acceptance and evaluation are from different trials")
     safety, network = acceptance["safety"], acceptance["network"]
     others = {name: reach for name, reach in network.items() if name != "warden"}
     budget = safety["budget_statuses"]
     summary = {
         "schema_version": 1,
         "generated_at": datetime.now(UTC).isoformat(),
-        "label": "CONTROLLED LABORATORY EVALUATION",
+        "label": "HISTORICAL SYNTHETIC LAB EVALUATION",
         "qualifiers": ["Developer-run evaluation", "Team-owned labels", "Frozen build"],
+        "historical_benchmark": True,
+        "independently_reviewed": False,
+        "dataset": "synthetic_lab",
         "session": acceptance["session"],
         "implementation_sha": heldout["implementation_sha"],
         "detection": {
             "kind": heldout["kind"],
+            "evaluation_id": heldout.get("evaluation_id"),
+            "duration_ms": heldout.get("duration_ms"),
+            "coverage_pct": heldout.get("coverage_pct"),
+            "completion_pct": heldout.get("completion_pct"),
+            "verification_latency_ms": heldout.get("verification_latency_ms"),
+            "presentation_latency_ms": heldout.get("presentation_latency_ms"),
             "cases": heldout["cases"],
             "configurations": heldout["configurations"],
             "counts": heldout["counts"],
@@ -149,14 +169,34 @@ def build(
         }
     if challenge is not None:
         public = json.loads(challenge.read_text())
+        score = public.get("scorecard")
+        scored = (
+            public.get("status") == "finalized"
+            and isinstance(score, dict)
+            and score.get("total_selected")
+            == score.get("submitted_cases")
+            == len(public["selected_cases"])
+            > 0
+            and all(
+                score.get(field) == 0
+                for field in ("inconclusive", "unsupported", "missing")
+            )
+            and all(
+                score.get(field) is not None for field in ("precision", "recall", "f1")
+            )
+        )
         summary["challenge"] = {
+            "label": "Judge-seeded lab challenge",
+            "independently_reviewed": False,
             "challenge_id": public["challenge_id"],
             "cases": len(public["selected_cases"]),
             "mode": public["evaluation_mode"],
-            "scored": public["scorecard"] is not None,
-            "status": "scored"
-            if public["scorecard"] is not None
-            else "independent score pending",
+            "scored": scored,
+            "status": "developer scored"
+            if scored
+            else "score withheld"
+            if score is not None
+            else "pending",
         }
         summary["sources"].append(source(challenge))
     return summary

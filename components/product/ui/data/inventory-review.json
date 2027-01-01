@@ -1,0 +1,68 @@
+{
+  "window": {
+    "starts_at": "2026-09-01T00:00:00Z",
+    "ends_at": "2026-12-01T00:00:00Z",
+    "complete": true,
+    "evidence_ref": "window1"
+  },
+  "samples": [
+    {
+      "registry": "listed",
+      "endpoint": {
+        "endpoint_ref": "endpoint-3fbc527c2329f2c91f30f25a8329ba7e006894eb0996dfee9208e120cef0d553",
+        "method": "GET",
+        "route_template": "/items",
+        "roles": [
+          "reader"
+        ],
+        "first_seen": "2026-11-01T00:00:00Z",
+        "last_seen": "2026-11-01T00:00:00Z",
+        "sources": [
+          "traffic"
+        ],
+        "classification": "active",
+        "evidence_refs": [
+          "ev1",
+          "registry1",
+          "window1"
+        ],
+        "traffic_window_days": 91,
+        "reachable": null,
+        "auth_exposure": "unknown",
+        "data_categories": [],
+        "version_risk": "unknown",
+        "owner_ref": null,
+        "recommendation": "Review the endpoint in the next inventory cycle."
+      }
+    },
+    {
+      "registry": "unlisted",
+      "endpoint": {
+        "endpoint_ref": "endpoint-3fbc527c2329f2c91f30f25a8329ba7e006894eb0996dfee9208e120cef0d553",
+        "method": "GET",
+        "route_template": "/items",
+        "roles": [
+          "reader"
+        ],
+        "first_seen": "2026-11-01T00:00:00Z",
+        "last_seen": "2026-11-01T00:00:00Z",
+        "sources": [
+          "traffic"
+        ],
+        "classification": "shadow",
+        "evidence_refs": [
+          "ev1",
+          "registry1",
+          "window1"
+        ],
+        "traffic_window_days": 91,
+        "reachable": null,
+        "auth_exposure": "unknown",
+        "data_categories": [],
+        "version_risk": "unknown",
+        "owner_ref": null,
+        "recommendation": "Reconcile observed traffic with the reviewed endpoint registry."
+      }
+    }
+  ]
+}

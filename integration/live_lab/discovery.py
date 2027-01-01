@@ -29,6 +29,19 @@ def review_details(classification: str, observed_fields: list[str]) -> dict:
     }.get(classification, "Review this route against the approved API inventory.")
     return {
         "last_seen": None,
+        "last_legitimate_at": None,
+        "api_version": None,
+        "classification_basis": "inferred",
+        "classification_reason": {
+            "active": "observed_navigation",
+            "shadow": "script_reference_only",
+            "zombie": "previously_active_retired_still_reachable",
+        }.get(classification, "insufficient_evidence"),
+        "confidence": "limited_to_lab"
+        if classification in ("active", "zombie")
+        else "limited"
+        if classification == "shadow"
+        else "unknown",
         "reachable": True,
         "auth_exposure": "unknown",
         "data_categories": [],

@@ -648,3 +648,57 @@ svg.labGraph { width: 100%; height: auto; background: #0b0b0b; border-radius: 16
 @media(max-width:1100px){.overviewWelcome{grid-template-columns:1fr}.overviewDiagram{min-height:190px}.overviewSummary{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.overviewWelcome{margin-top:22px;padding:22px}.overviewWelcome h2{font-size:clamp(31px,8vw,42px)}.overviewDiagram{min-height:175px;padding:16px}.overviewSummary{grid-template-columns:1fr}.overviewSummaryCard{min-height:0}.overviewActions .btn{width:100%}}
 @media(max-width:600px){.topbar{gap:12px}.topIdentity{display:grid;width:100%;gap:8px}.runPicker{display:grid;width:100%;grid-template-columns:minmax(0,1fr) auto;gap:8px}.runPicker label{display:none}.runPicker input{width:100%;min-width:0}.runPicker button{white-space:nowrap}.topRight{display:flex;align-items:center;gap:8px 10px}.ctlPill{max-width:100%;font-size:9px;letter-spacing:0}.topRight #authBox{display:flex;width:100%;justify-content:space-between;align-items:center;gap:10px}.topRight #authBox .small{font-size:12px}}
+
+/* Keep long run IDs and evidence inside the console at narrower widths. */
+.content, .content :is(.card, .metricTile, .heroCol, .history, .history li, .tableWrap, .kv, .row > *) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.content :is(.muted, .stageMeta, .microLabel, .histNote) { color: #b7b7b7; }
+.content .tableWrap { max-width: 100%; overscroll-behavior-inline: contain; }
+.content .tableWrap td { min-width: 7rem; max-width: 34rem; white-space: normal; }
+.content .tableWrap td:has(details[open]) { min-width: min(25rem, 72vw); }
+.content .tableWrap summary { cursor: pointer; color: #dbf6a8; padding-block: 6px; }
+.content .history li { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+.content .filterRow, .content .integrity .row { flex-wrap: wrap; }
+.content :is(select, input, button, .badge, .btn, .filterRow > *) { max-width: 100%; min-width: 0; }
+.content :is(button, .badge, .btn) { white-space: normal; overflow-wrap: anywhere; }
+.content :is(.integrity, .haltBar) { margin-block: 0 18px; }
+.haltBar { padding: 14px; border: 1px solid #da7e52; border-radius: 12px; background: #281c17; flex-wrap: wrap; }
+.haltBar button { background: #ffb998; color: #20150f; min-height: 44px; font-weight: 700; }
+.haltBar button:disabled { opacity: .8; cursor: wait; }
+.content .labGraph { min-width: 660px; }
+.content .graphView { max-width: 100%; min-width: 0; }
+:where(.content, .nav, .topbar) :focus-visible { outline: 2px solid #ccff00; outline-offset: 2px; }
+@media (max-width: 1160px) {
+  .content .statusHero, .content .statusHero.compact { grid-template-columns: minmax(0,1fr); }
+  .content .grid2 { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 640px) {
+  .content .tracker .stage { grid-template-columns: 16px minmax(0,1fr); gap: 4px 10px; }
+  .content .tracker .stageMeta { grid-column: 2; white-space: normal; }
+  .content :is(.metricGrid, .finNums) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .content .kv { grid-template-columns: minmax(0,1fr); gap: 5px; }
+  .content .kv dd { padding-bottom: 9px; }
+  .content .history li { grid-template-columns: minmax(0,1fr); }
+  .content .statusHero, .content .card { padding: 16px; }
+  .nav a, .content button, .content .btn { min-height: 40px; }
+}
+
+@media (min-width: 901px) and (max-height: 920px) {
+  .sidebar .brand { padding-block: 15px; }
+  .sidebar .navGroup { padding-block: 7px 3px; color: #aaa; }
+  .sidebar .nav a { padding-block: 5px; }
+  .sidebar .sideFoot { padding-block: 10px; }
+}
+@media (min-width: 901px) and (max-height: 780px) {
+  .sidebar .sideFoot { display: none; }
+  .sidebar .nav a { padding-block: 4px; }
+}
+@media (min-height: 640px) {
+  .content .haltBar { position: sticky; top: 0; z-index: 5; }
+}
+@media (max-width: 900px) {
+  .sidebar .nav { scroll-padding-inline: 10px; }
+  .sidebar .nav a { flex: none; }
+}
