@@ -53,6 +53,9 @@ class Capability(Strict):
     allowed_fixture_refs: list[str] = []
     observation_routes: list[ObservationRoute] = []
     evidence_fields: list[str] = []
+    # Names one path parameter whose value is a slot (discovered-N). Warden resolves the slot only
+    # from its own observation in the same run, so a caller can never supply a path segment.
+    discovered_param: str | None = None
 
     @field_validator("capability_ref", "origin_ref", "evidence_schema_id")
     @classmethod

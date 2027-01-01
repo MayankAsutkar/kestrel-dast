@@ -38,7 +38,7 @@
 
 KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype designed for business integrity and application security in B2B travel platforms. The final hackathon submission demonstrates its end-to-end verification lifecycle in a controlled synthetic laboratory.
 
-KESTREL brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. The demonstrated workflow uses fixed, reviewed plans as the foundation for governed agentic security verification.
+KESTREL brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. The full set of fixed, reviewed checks runs for every version. An optional AI planner can add tests from an approved list; it cannot remove a check, choose an address or decide a result.
 
 ### The problem
 
@@ -145,7 +145,7 @@ The integrated engineering profile enforces deny-all execution controls. Product
 | Recall | 100% |
 | F1 score | 100% |
 | Median time to verified finding | 6.54 s (3 positive runs) |
-| External model calls | 0 |
+| External model calls (recorded before the optional AI planner was added) | 0 |
 | External model API cost | 0 |
 
 **Evaluation scope:** Measured results from the developer-controlled synthetic evaluation at frozen implementation `6504ef1`, across four configurations using developer-owned ground-truth labels. The reported median uses three positive runs. Performance and accuracy figures apply to these evaluated laboratory scenarios.
@@ -227,7 +227,7 @@ The repository includes backend unit tests, contract and integration tests, fron
 
 KESTREL is designed to reduce exposure to business-rule violations, increase visibility into deployment regressions and improve traceability from findings through remediation. These are intended outcomes of the project design.
 
-The laboratory submission connects deployment intelligence, reviewed verification, evidence-backed findings and fresh retesting in one governed workflow. Future expansion opportunities include broader travel-domain coverage and governed autonomous planning; independent evaluation and production readiness remain separate acceptance tracks.
+The laboratory submission connects deployment intelligence, reviewed verification, evidence-backed findings and fresh retesting in one governed workflow. Future expansion opportunities include broader travel-domain coverage and a wider approved test list for the AI planner; independent evaluation and production readiness remain separate acceptance tracks.
 
 ## Team
 

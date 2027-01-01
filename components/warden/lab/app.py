@@ -8,7 +8,11 @@ record of what actually reached the target. Run: python -m lab.app (loopback onl
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
+import json
 import os
+import re
 import threading
 from collections import Counter
 
@@ -57,6 +61,30 @@ EFFECT_PATHS = {
     "/api/messages/send": "messages",
 }
 
+# Faults that belong to a later release. They are deliberately separate from the seven V2 faults.
+RELEASE_FAULTS = {
+    "cross_agency",
+    "no_login",
+    "forged_token",
+    "admin_access",
+    "stale_login",
+    "stale_payments",
+}
+VIEW_RE = re.compile(r"[a-z][a-z0-9-]{1,30}")
+
+
+def unsigned_token_user(token: str) -> str | None:
+    """The user named by an unsigned (alg=none) token. Trusting this is the planted defect."""
+    parts = token.split(".")
+    if len(parts) != 3 or parts[2]:
+        return None
+    try:
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        user = json.loads(base64.urlsafe_b64decode(padded)).get("sub")
+    except (ValueError, binascii.Error, AttributeError):
+        return None
+    return user if user in ("user-alice", "user-bob") else None
+
 
 class LabState:
     def __init__(self, variant: str, revision_base: str) -> None:
@@ -74,6 +102,8 @@ class LabState:
             self.ledger: dict[str, list[dict]] = {k: [] for k in EFFECT_PATHS.values()}
             self.variant, base = self.initial
             self.active_faults: set[str] = set()
+            self.view: str | None = None
+            self.release_faults: set[str] = set()
             self.revision_n = 1
             self.revision = f"{base}-1"
 
@@ -82,6 +112,7 @@ class LabState:
         with self.lock:
             self.variant = variant
             self.active_faults = set()
+            self.view, self.release_faults = None, set()
             self.revision_n += 1
             self.revision = f"{base}-{self.revision_n}"
             return self.revision
@@ -90,8 +121,19 @@ class LabState:
         with self.lock:
             self.variant = "benchmark"
             self.active_faults = set(faults)
+            self.view, self.release_faults = None, set()
             self.revision_n += 1
             self.revision = f"lab-bench-{self.revision_n}"
+            return self.revision
+
+    def release(self, view: str, faults: set[str], base: str) -> str:
+        """Deploy a new per-booking page on top of the corrected application."""
+        with self.lock:
+            self.variant = "v3"
+            self.active_faults = set()
+            self.view, self.release_faults = view, set(faults)
+            self.revision_n += 1
+            self.revision = f"{base}-{self.revision_n}"
             return self.revision
 
     def has_fault(self, category: str) -> bool:
@@ -110,6 +152,9 @@ def create_app() -> FastAPI:
         os.environ["LAB_TOKEN_ALICE"]: "user-alice",
         os.environ["LAB_TOKEN_BOB"]: "user-bob",
     }
+    admin_token = os.environ.get("LAB_TOKEN_ADMIN")
+    if admin_token:
+        tokens[admin_token] = "user-admin"
     expired_token = os.environ.get("LAB_TOKEN_EXPIRED")
     state = LabState(variant, revision_base)
     app = FastAPI(docs_url=None, redoc_url=None)
@@ -121,6 +166,8 @@ def create_app() -> FastAPI:
         token = h[7:]
         if expired_token and token == expired_token:
             return "user-bob" if state.has_fault("authentication") else None
+        if "forged_token" in state.release_faults:
+            return tokens.get(token) or unsigned_token_user(token)
         return tokens.get(token)
 
     @app.middleware("http")
@@ -170,10 +217,10 @@ def create_app() -> FastAPI:
     async def travel_script():
         from fastapi.responses import PlainTextResponse
 
-        return PlainTextResponse(
-            'const audit = () => fetch("/api/internal/reports");',
-            media_type="application/javascript",
-        )
+        source = 'const audit = () => fetch("/api/internal/reports");'
+        if state.view:
+            source += f"\nconst page = (id) => fetch(`/api/bookings/${{id}}/{state.view}`);"
+        return PlainTextResponse(source, media_type="application/javascript")
 
     @app.get("/api/legacy/search")
     async def legacy_search(request: Request):
@@ -287,6 +334,38 @@ def create_app() -> FastAPI:
             return JSONResponse({"error": "not_found"}, status_code=404)
         return booking_access(b, u) or public(b)
 
+    @app.get("/api/bookings/{booking_id}/{view}")
+    async def booking_view(booking_id: str, view: str, request: Request):
+        """A page added by a later release; its name is chosen at deployment time."""
+        if view != state.view:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        u = user_of(request)
+        if (
+            "stale_login" in state.release_faults
+            and expired_token
+            and request.headers.get("authorization") == f"Bearer {expired_token}"
+        ):
+            u = "user-bob"
+        if not u and "no_login" not in state.release_faults:
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        b = BOOKINGS.get(booking_id)
+        if b is None:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        if u and "cross_agency" not in state.release_faults:
+            denial = booking_access(b, u)
+            if denial:
+                return denial
+        return public(b)
+
+    @app.get("/api/admin/agencies")
+    async def admin_agencies(request: Request):
+        u = user_of(request)
+        if not u:
+            return JSONResponse({"error": "unauthenticated"}, status_code=401)
+        if u != "user-admin" and "admin_access" not in state.release_faults:
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        return {"admin_marker": "LAB-ADMIN-AGENCIES"}
+
     for ledger_kind, field in (
         ("fares", "fare_minor"),
         ("payments", "paid_minor"),
@@ -297,6 +376,13 @@ def create_app() -> FastAPI:
             @app.get(f"/api/ledger/{kind}/{{booking_id}}")
             async def read_record(booking_id: str, request: Request):
                 user = user_of(request)
+                if (
+                    kind == "payments"
+                    and "stale_payments" in state.release_faults
+                    and expired_token
+                    and request.headers.get("authorization") == f"Bearer {expired_token}"
+                ):
+                    user = "user-bob"
                 if not user:
                     return JSONResponse({"error": "unauthenticated"}, status_code=401)
                 booking = BOOKINGS.get(booking_id)
@@ -408,6 +494,24 @@ def create_app() -> FastAPI:
         ):
             return JSONResponse({"error": "invalid_fault_set"}, status_code=400)
         return {"revision": state.benchmark(set(faults))}
+
+    @app.post("/__lab/release")
+    async def release(request: Request):
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "invalid_body"}, status_code=400)
+        view = body.get("view") if isinstance(body, dict) else None
+        faults = body.get("faults") if isinstance(body, dict) else None
+        if (
+            not isinstance(view, str)
+            or not VIEW_RE.fullmatch(view)
+            or view == "summary"
+            or not isinstance(faults, list)
+            or any(not isinstance(item, str) or item not in RELEASE_FAULTS for item in faults)
+        ):
+            return JSONResponse({"error": "invalid_release"}, status_code=400)
+        return {"revision": state.release(view, set(faults), revision_base)}
 
     @app.post("/__lab/fault/{mode}")
     async def fault(mode: str):

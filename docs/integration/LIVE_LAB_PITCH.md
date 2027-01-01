@@ -10,11 +10,11 @@ KESTREL watches a synthetic travel API across deployments. When Version 2 introd
 2. Open API Inventory and explain observed, shadow, and zombie routes. Unknown ownership or exposure stays unknown.
 3. Deploy Version 2, wait for completion, and open Findings. Explain the Critical refund invariant and Medium search-filter case; show the synthetic owner labels and Warden evidence references.
 4. Deploy Version 3, wait for the new secure run, and show all seven findings resolved by retest.
-5. State the limits: the seven categories are known synthetic flaws, fixed rules decide verdicts, no model calls occur, and original Controller/Discovery/Verification services are not yet integrated with this lab.
+5. State the limits: the seven categories are known synthetic flaws, fixed rules decide verdicts, the optional AI planner only adds tests from an approved list, and original Controller/Discovery/Verification services are not yet integrated with this lab.
 
 ## Hard questions
 
-**Where is the AI?** The problem statement names agentic DAST, but this live lab's plan selection and verdicts are deterministic. Do not claim model-assisted reasoning for this run.
+**Where is the AI?** The AI planner looks at what changed and chooses extra tests from an approved list, with a reason for each. Kestrel runs them, the AI sees the results, and it chooses what to test next or stops. Example: an expired login works on the new page, so it tries expired logins on payment records. The login tests on added pages always run and do not need the AI, so do not say the AI found those. The fixed checks always run, Warden authorizes every request, and recorded evidence decides every result. Claim this only for runs where the Test Plan page shows an AI model name. The recorded benchmark numbers were made without AI.
 
 **Did you plant the bugs?** Yes. The app and labels are developer-controlled. The demonstration proves this workflow on the synthetic fixture, not blind generalization.
 

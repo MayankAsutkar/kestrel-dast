@@ -33,8 +33,13 @@ def run_selected(challenge_id: str, *, score: bool = True) -> dict:
         for config in selection["configurations"]:
             changed = subprocess.run(
                 [
-                    "docker", "exec", "kestrel-live-v5-target-1", "python", "-c",
-                    PATCH, json.dumps(config["faults"]),
+                    "docker",
+                    "exec",
+                    "kestrel-live-v5-target-1",
+                    "python",
+                    "-c",
+                    PATCH,
+                    json.dumps(config["faults"]),
                 ],
                 capture_output=True,
                 text=True,
@@ -55,16 +60,23 @@ def run_selected(challenge_id: str, *, score: bool = True) -> dict:
             run_id = response.json()["run_id"]
             deadline = time.monotonic() + 90
             while time.monotonic() < deadline:
-                runs_response = client.get("http://127.0.0.1:8112/runs", headers=headers)
+                runs_response = client.get(
+                    "http://127.0.0.1:8112/runs", headers=headers
+                )
                 runs_response.raise_for_status()
-                run = next((item for item in runs_response.json() if item["run_id"] == run_id), None)
+                run = next(
+                    (item for item in runs_response.json() if item["run_id"] == run_id),
+                    None,
+                )
                 if run is not None and run["status"] not in {"queued", "running"}:
                     break
                 time.sleep(0.5)
             else:
                 raise RuntimeError(f"challenge run {run_id} did not finish")
             if run["status"] != "completed" or run["revision"] != revision:
-                raise RuntimeError(f"challenge run {run_id} is not completed at {revision}")
+                raise RuntimeError(
+                    f"challenge run {run_id} is not completed at {revision}"
+                )
             bind(challenge_id, config["ordinal"], run_id)
             operator_rows.append(
                 {
@@ -84,8 +96,10 @@ def run_selected(challenge_id: str, *, score: bool = True) -> dict:
         json.dumps(operator_rows, indent=2), encoding="utf-8"
     )
     record(challenge_id, runs_path)
-    return finalize(challenge_id) if score else json.loads(
-        (BASE / "public" / f"{challenge_id}.json").read_text()
+    return (
+        finalize(challenge_id)
+        if score
+        else json.loads((BASE / "public" / f"{challenge_id}.json").read_text())
     )
 
 
@@ -95,12 +109,17 @@ def main() -> None:
     parser.add_argument("--no-finalize", action="store_true")
     args = parser.parse_args()
     result = run_selected(args.challenge_id, score=not args.no_finalize)
-    print(json.dumps({
-        "challenge_id": result["challenge_id"],
-        "status": result["status"],
-        "run_ids": result["run_ids"],
-        "scorecard": result["scorecard"],
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "challenge_id": result["challenge_id"],
+                "status": result["status"],
+                "run_ids": result["run_ids"],
+                "scorecard": result["scorecard"],
+            },
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 class DiscoverRequest(BaseModel):
     run_id: str
     revision: str
-    fixture: Literal["main", "secondary"] = "main"
+    fixture: Literal["main", "secondary", "release"] = "main"
     previous_active_paths: list[str] = Field(default_factory=list, max_length=32)
 
 
@@ -84,9 +84,11 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
             "run_id": req.run_id,
             "target_ref": TARGET,
             "identity_ref": "id-alice",
-            "approved_observation_capability_ref": "cap.observe_secondary"
-            if req.fixture == "secondary"
-            else "cap.observe_dynamic",
+            "approved_observation_capability_ref": {
+                "main": "cap.observe_dynamic",
+                "secondary": "cap.observe_secondary",
+                "release": "cap.observe_release",
+            }[req.fixture],
             "limits_ref": LIMITS,
         },
     )
@@ -167,9 +169,30 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
                 **review_details(classification, item["field_names"]),
             }
         )
+    # Per-booking pages named only in the deployed script. They are listed as found, not yet
+    # opened: reachability and login requirements come from the checks that follow.
+    views = []
+    for item, rec, measurement in validated:
+        for view in measurement.get("lab_booking_views", []):
+            views.append(view)
+            inventory.append(
+                {
+                    "method": "GET",
+                    "path": f"/api/bookings/{{booking_id}}/{view}",
+                    "classification": "shadow",
+                    "identity_ref": item["identity_ref"],
+                    "revision": rec["revision"],
+                    "field_names": [],
+                    "observed_at": item["observed_at"],
+                    "evidence_ref": item["evidence_ref"],
+                    **review_details("shadow", []),
+                    "reachable": None,
+                }
+            )
     return {
         "run_id": req.run_id,
         "revision": req.revision,
+        "booking_views": views,
         "inventory": inventory,
         "inferred_openapi": inferred_openapi(inventory, req.revision),
         "evidence_refs": [i["evidence_ref"] for i in items],

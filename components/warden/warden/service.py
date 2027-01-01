@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -28,7 +29,7 @@ from .auth import (
     Principal,
     require,
 )
-from .capabilities import FIELD_NAME_RE, Capability, Limits
+from .capabilities import FIELD_NAME_RE, Capability, Limits, matches_prohibited
 from .contracts import (
     AuthorizeRequest,
     ObserveRequest,
@@ -42,18 +43,22 @@ from .evidence import (
     judge,
     measure,
     synthetic_amounts,
+    synthetic_booking_views,
     synthetic_identifiers,
     synthetic_navigation_links,
     synthetic_path_field,
     synthetic_script_routes,
 )
-from .gateway import Gateway, GatewayError, GatewayResult
+from .gateway import Gateway, GatewayError, GatewayResult, tls_context
 from .halt import GLOBAL, HaltRegistry
 from .limits import Dispatcher
 from .policy import Policy, PolicyError, PolicyStore, evaluate_plan
 from .storage import Storage
 
 log = logging.getLogger("warden")
+
+# Reviewed observations that follow links found on the lab entry page and in its script.
+LINK_FOLLOWING = ("cap.observe_dynamic", "cap.observe_secondary", "cap.observe_release")
 
 STATUS_HTTP = {
     "completed": 200,
@@ -468,6 +473,12 @@ class WardenService:
         lim = policy.limits[plan.limits_ref]
         params = dict(policy.fixtures[plan.fixture_ref].params)
         oracle = policy.oracles[plan.oracle_ref]
+        template = cap.route_template
+        if cap.discovered_param is not None:
+            resolved = self._resolve_discovered(policy, cap, req.run_id, plan.target_ref, params)
+            if resolved is None:
+                return refuse("denied", "route_not_discovered", cap)
+            template = resolved
         return await self._dispatch(
             principal,
             req.run_id,
@@ -475,7 +486,7 @@ class WardenService:
             plan.target_ref,
             policy,
             cap,
-            cap.route_template,
+            template,
             params,
             req.identity_ref,
             lim,
@@ -487,6 +498,29 @@ class WardenService:
             op_key=ev.digest,
             fixture_ref=plan.fixture_ref,
         )
+
+    def _resolve_discovered(
+        self,
+        policy: Policy,
+        cap: Capability,
+        run_id: str,
+        target_ref: str,
+        params: dict[str, str],
+    ) -> str | None:
+        """Turn a slot such as discovered-1 into the page Warden observed in this same run.
+
+        Pages nobody reviewed may be opened only on the disposable synthetic lab."""
+        if policy.bundle.environment != "synthetic_lab":
+            return None
+        slot = re.fullmatch(r"discovered-([1-9])", params.pop(cap.discovered_param or "", ""))
+        views = self.evidence.discovered_views(run_id, target_ref)
+        if slot is None or int(slot[1]) > len(views):
+            return None
+        template = cap.route_template.replace(
+            "{" + str(cap.discovered_param) + "}", views[int(slot[1]) - 1]
+        )
+        patterns = [p.pattern for p in policy.bundle.prohibited_route_patterns]
+        return None if matches_prohibited(template, patterns) else template
 
     async def _dispatch(
         self,
@@ -565,19 +599,14 @@ class WardenService:
         if env == "synthetic_lab" and os.environ.get("WARDEN_LIVE_LAB_EVIDENCE") == "1":
             m["synthetic_identifiers"] = synthetic_identifiers(result)
             m["synthetic_amounts"] = synthetic_amounts(result)
-            if (
-                cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary")
-                and template == "/"
-            ):
+            if cap.capability_ref in LINK_FOLLOWING and template == "/":
                 m["lab_navigation_links"] = synthetic_navigation_links(result)
                 m["lab_retired_links"] = synthetic_path_field(result, "retired")
                 m["lab_script_assets"] = synthetic_path_field(result, "scripts")
-            if cap.capability_ref in (
-                "cap.observe_dynamic",
-                "cap.observe_secondary",
-            ) and template.startswith("/assets/"):
+            if cap.capability_ref in LINK_FOLLOWING and template.startswith("/assets/"):
                 m["lab_script_routes"] = synthetic_script_routes(result)
-            if cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary"):
+                m["lab_booking_views"] = synthetic_booking_views(result)
+            if cap.capability_ref in LINK_FOLLOWING:
                 m["lab_deprecated"] = result.deprecated
             m["execution_binding"] = {
                 "identity_ref": identity_ref,
@@ -587,6 +616,8 @@ class WardenService:
                 "policy_revision": policy.bundle.revision,
                 "capability_ref": cap.capability_ref,
             }
+            if cap.discovered_param is not None:
+                m["execution_binding"]["route_template"] = template
         try:
             ev_ref = self.evidence.save(
                 run_id,
@@ -652,14 +683,14 @@ class WardenService:
         approved_links: set[str] | None = None
         for route in cap.observation_routes:
             if (
-                cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary")
+                cap.capability_ref in LINK_FOLLOWING
                 and approved_links is not None
                 and route.route_template not in approved_links
             ):
                 continue
             if (
                 policy.bundle.environment == "synthetic_lab"
-                and cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary")
+                and cap.capability_ref in LINK_FOLLOWING
                 and evidence_refs
             ):
                 await asyncio.sleep(1.1 / lim.rate_per_second)
@@ -685,19 +716,13 @@ class WardenService:
                 return Outcome(out.status, out.reason_code, evidence_refs, audit_refs), observations
             evidence_refs += out.evidence_refs
             rec, meas = self.evidence.get(out.evidence_refs[0]) or ({}, {})
-            if (
-                cap.capability_ref in ("cap.observe_dynamic", "cap.observe_secondary")
-                and route.route_template == "/"
-            ):
+            if cap.capability_ref in LINK_FOLLOWING and route.route_template == "/":
                 approved_links = (
                     set(meas.get("lab_navigation_links", []))
                     | set(meas.get("lab_retired_links", []))
                     | set(meas.get("lab_script_assets", []))
                 )
-            if cap.capability_ref in (
-                "cap.observe_dynamic",
-                "cap.observe_secondary",
-            ) and route.route_template.startswith("/assets/"):
+            if cap.capability_ref in LINK_FOLLOWING and route.route_template.startswith("/assets/"):
                 approved_links = (approved_links or set()) | set(meas.get("lab_script_routes", []))
             observations.append(observation_item(req, route, cap, rec, meas, out.evidence_refs[0]))
         last = Outcome(
@@ -812,7 +837,7 @@ class WardenService:
         if not (self.s.observer_url and self.s.observer_token):
             return None
         try:
-            async with httpx.AsyncClient(trust_env=False, timeout=3.0) as c:
+            async with httpx.AsyncClient(trust_env=False, timeout=3.0, verify=tls_context()) as c:
                 r = await c.get(
                     f"{self.s.observer_url}/__lab/observer/count",
                     params={"run_id": run_id},

@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
+import base64
+import getpass
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -23,6 +27,7 @@ from .evidence_contract import (
 SESSION_ROOT = STATE / "docker" / "sessions"
 ACTIVE = STATE / "docker" / "active.json"
 COMPOSE = ROOT / "compose.live-lab.yaml"
+AI_CONFIG = STATE / "ai.json"  # ignored by Git and excluded from the Docker image
 TARGET = "tgt-synthetic-lab"
 # Per-run Warden request budget; the same value is written to the policy and reported by the Controller.
 RUN_REQUEST_BUDGET = 30
@@ -53,7 +58,52 @@ def active_session() -> str:
     return json.loads(ACTIVE.read_text())["session"]
 
 
+def unsigned_token(user: str) -> str:
+    """A token nobody signed. The target must refuse it; it is worthless outside the lab."""
+    parts = ({"alg": "none", "typ": "JWT"}, {"sub": user})
+    return (
+        ".".join(
+            base64.urlsafe_b64encode(json.dumps(part).encode()).decode().rstrip("=")
+            for part in parts
+        )
+        + "."
+    )
+
+
+def ai_settings() -> dict[str, str]:
+    """Optional AI planner settings. Only the Controller container receives them."""
+    if not AI_CONFIG.is_file():
+        return {}
+    saved = json.loads(AI_CONFIG.read_text(encoding="utf-8"))
+    names = {"key": "LAB_AI_API_KEY", "url": "LAB_AI_URL", "model": "LAB_AI_MODEL"}
+    return {names[k]: str(saved[k]) for k in names if saved.get(k)}
+
+
+def ai_key() -> None:
+    """Save a Gemini key without showing it, then ask the model one harmless question."""
+    key = getpass.getpass("Paste your Gemini API key (it stays hidden), then Enter: ")
+    if not key.strip():
+        raise SystemExit("No key entered; nothing was saved.")
+    STATE.mkdir(exist_ok=True)
+    AI_CONFIG.write_text(json.dumps({"key": key.strip()}), encoding="utf-8")
+    ai_check()
+
+
+def ai_check() -> None:
+    from .planner import suggest
+
+    os.environ.update(ai_settings())
+    page = "/api/bookings/{booking_id}/invoice"
+    result = asyncio.run(suggest({"new_pages": [page]}))
+    if result["status"] != "planned":
+        raise SystemExit(f"AI is not working: {result.get('error', 'no key is saved')}")
+    print(f"AI is working ({result['model']}, {result['seconds']} s).")
+    for item in result["tests"]:
+        print(f"- {item['test']}: {item['reason']}")
+
+
 def write_session(session: str, config: dict) -> None:
+    config.setdefault("admin", secrets.token_urlsafe(32))
     sys.path.insert(0, str(ROOT / "components" / "warden"))
     from warden.admin import build_lab_policy, principal_entry
 
@@ -129,6 +179,7 @@ def write_session(session: str, config: dict) -> None:
             "LAB_TOKEN_ALICE": config["alice"],
             "LAB_TOKEN_BOB": config["bob"],
             "LAB_TOKEN_EXPIRED": config["expired"],
+            "LAB_TOKEN_ADMIN": config["admin"],
             "LAB_VARIANT": "v1",
             "LAB_REVISION": "lab-rev",
             "LAB_BIND": "0.0.0.0",
@@ -147,6 +198,9 @@ def write_session(session: str, config: dict) -> None:
             "WARDEN_SECRET_ALICE": config["alice"],
             "WARDEN_SECRET_BOB": config["bob"],
             "WARDEN_SECRET_EXPIRED": config["expired"],
+            "WARDEN_SECRET_ADMIN": config["admin"],
+            "WARDEN_SECRET_FORGED": unsigned_token("user-alice"),
+            "WARDEN_SECRET_ANONYMOUS": "anonymous-visitor-no-credential",
             "WARDEN_LIVE_LAB_EVIDENCE": "1",
             "KESTREL_MODE": "standalone",
             "KESTREL_BIND": "0.0.0.0",
@@ -179,6 +233,7 @@ def write_session(session: str, config: dict) -> None:
             "LAB_DISCOVERY_URL": "http://discovery:8102",
             "LAB_VERIFICATION_URL": "http://verification:8103",
             "LAB_RUN_REQUEST_BUDGET": str(RUN_REQUEST_BUDGET),
+            **ai_settings(),
         },
         "product": {
             "KESTREL_MODE": "lab",
@@ -290,8 +345,64 @@ def start(predecessor_session: str | None = None) -> None:
     print(f"Session credentials: {SESSION_ROOT / session / 'operator.json'}")
 
 
-def deploy(variant: str) -> None:
+RELEASE_BUGS = (
+    "cross_agency",
+    "no_login",
+    "forged_token",
+    "admin_access",
+    "stale_login",
+    "stale_payments",
+)
+
+
+def release(page: str, bugs: list[str], *, secret: bool = False) -> None:
+    """Deploy a new booking page. In secret mode the choice is saved, not shown."""
     session = active_session()
+    if secret:
+        bugs = secrets.choice(
+            [[], ["cross_agency"], ["no_login"], ["cross_agency", "no_login"]]
+        )
+    if not set(bugs) <= set(RELEASE_BUGS):
+        raise ValueError(f"bugs must be chosen from {', '.join(RELEASE_BUGS)}")
+    deploy("release", page, *([",".join(bugs)] if bugs else []))
+    (SESSION_ROOT / session / "release-choice.json").write_text(
+        json.dumps({"page": page, "bugs": bugs}), encoding="utf-8"
+    )
+    print("Choice hidden; run 'reveal' after the scan." if secret else f"Bugs: {bugs}")
+
+
+def reveal() -> None:
+    path = SESSION_ROOT / active_session() / "release-choice.json"
+    if not path.is_file():
+        raise RuntimeError("no page has been released in this session")
+    choice = json.loads(path.read_text(encoding="utf-8"))
+    print(f"Page: {choice['page']}  Bugs: {', '.join(choice['bugs']) or 'none (safe)'}")
+
+
+def wait_for_scan(session: str, seconds: int = 90) -> None:
+    """Changing the application during a scan would leave that scan incomplete."""
+    config = json.loads((SESSION_ROOT / session / "operator.json").read_text())
+    told, deadline = False, time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        response = httpx.get(
+            "http://127.0.0.1:8112/runs",
+            headers={"Authorization": f"Bearer {config['operator']}"},
+            timeout=5,
+            trust_env=False,
+        )
+        response.raise_for_status()
+        if all(r["status"] not in ("queued", "running") for r in response.json()):
+            return
+        if not told:
+            print("Waiting for the current scan to finish...", flush=True)
+            told = True
+        time.sleep(0.5)
+    raise RuntimeError("the current scan is still running; nothing was changed")
+
+
+def deploy(*change: str) -> None:
+    session = active_session()
+    wait_for_scan(session)
     revision = compose(
         session,
         "exec",
@@ -300,7 +411,7 @@ def deploy(variant: str) -> None:
         "python",
         "-m",
         "integration.live_lab.switch",
-        variant,
+        *change,
         capture=True,
     ).splitlines()[-1]
     print(json.dumps({"revision": revision, **event(session, revision)}))
@@ -323,7 +434,8 @@ def status() -> None:
                 item["run_id"],
                 item["revision"],
                 item["status"],
-                item["detail"].get("verification", {}).get("outcome", "-"),
+                f"fixed checks: {item['detail'].get('verification', {}).get('outcome', '-')};",
+                f"open findings in this run: {sum(f['status'] == 'open' for f in item['detail'].get('findings', []))}",
             )
     except httpx.HTTPError as exc:
         print(f"controller unavailable: {type(exc).__name__}")
@@ -369,13 +481,39 @@ def stop() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=("start", "v2", "v3", "status", "stop"))
+    parser.add_argument(
+        "action",
+        choices=(
+            "start",
+            "v2",
+            "v3",
+            "release",
+            "reveal",
+            "ai-key",
+            "ai-check",
+            "status",
+            "stop",
+        ),
+    )
+    parser.add_argument("--page", default="invoice", help="name of the new page")
+    parser.add_argument(
+        "--bugs", default="", help=f"comma list: {','.join(RELEASE_BUGS)}"
+    )
+    parser.add_argument(
+        "--secret", action="store_true", help="pick safe or leaky at random"
+    )
     parser.add_argument("--predecessor-session", default=None)
     args = parser.parse_args()
     {
         "start": lambda: start(predecessor_session=args.predecessor_session),
         "v2": lambda: deploy("v2"),
         "v3": lambda: deploy("v3"),
+        "release": lambda: release(
+            args.page, args.bugs.replace(",", " ").split(), secret=args.secret
+        ),
+        "reveal": reveal,
+        "ai-key": ai_key,
+        "ai-check": ai_check,
         "status": status,
         "stop": stop,
     }[args.action]()

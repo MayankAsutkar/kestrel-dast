@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import functools
 import os
+import ssl
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,6 +11,12 @@ import httpx
 TARGET = "tgt-synthetic-lab"
 POLICY = "pol-lab"
 LIMITS = "lim-lab"
+
+
+@functools.lru_cache(maxsize=1)
+def tls_context() -> ssl.SSLContext:
+    """One verifying TLS context per service instead of reloading the CA bundle per call."""
+    return httpx.create_ssl_context()
 
 
 def timestamp() -> str:
@@ -43,6 +51,17 @@ def plan(run_id: str, name: str, capability: str, fixture: str, oracle: str) -> 
     }
 
 
+class WardenRefusal(RuntimeError):
+    def __init__(self, path: str, status: int, error: dict):
+        super().__init__(f"Warden {path}: {status} {error}")
+        self.status, self.error = status, error
+
+    @property
+    def rate_limited(self) -> bool:
+        """Refused by the rate limit before anything was sent, so trying again is safe."""
+        return self.status == 429 and "rate_limited" in str(self.error)
+
+
 async def warden_call(
     method: str, path: str, token: str, data: dict | None = None
 ) -> dict:
@@ -53,6 +72,7 @@ async def warden_call(
         base_url=os.getenv("LAB_WARDEN_URL", "http://127.0.0.1:8104"),
         timeout=12,
         trust_env=False,
+        verify=tls_context(),
     ) as client:
         response = await client.request(
             method,
@@ -62,7 +82,5 @@ async def warden_call(
         )
     body = response.json()
     if response.status_code >= 400 or "data" not in body:
-        raise RuntimeError(
-            f"Warden {path}: {response.status_code} {body.get('error', {})}"
-        )
+        raise WardenRefusal(path, response.status_code, body.get("error", {}))
     return body["data"]

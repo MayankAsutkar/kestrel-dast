@@ -6,11 +6,19 @@ import hashlib
 import json
 import os
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .common import POLICY, TARGET, warden_call
+from .release_checks import (
+    EXTRA_TESTS,
+    expected_bindings,
+    extra_bindings,
+    judge,
+    judge_extra,
+)
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -161,6 +169,98 @@ class VerifyRequest(BaseModel):
     run_id: str
     revision: str
     evidence: dict[str, str]
+
+
+class ReleaseVerifyRequest(VerifyRequest):
+    views: list[str] = Field(max_length=4)
+
+
+class ExtraTest(BaseModel):
+    test: Literal[tuple(EXTRA_TESTS)]
+    page: int = Field(ge=0, le=4)
+
+
+class ExtraVerifyRequest(ReleaseVerifyRequest):
+    tests: list[ExtraTest] = Field(min_length=1, max_length=20)
+
+
+async def acquire(req: VerifyRequest, expected: dict[str, dict]) -> dict[str, dict]:
+    """Fetch each evidence item from Warden and prove it belongs to exactly this check."""
+    if set(req.evidence) != set(expected) or len(set(req.evidence.values())) != len(
+        expected
+    ):
+        raise HTTPException(422, "missing or duplicate evidence")
+    acquired = {}
+    for name, ref in req.evidence.items():
+        raw = await warden_call(
+            "GET", f"/v1/evidence/{ref}", os.environ["LAB_VERIFIER_TOKEN"]
+        )
+        rec, measurement = raw["record"], raw["measurement"]
+        digest = hashlib.sha256(
+            json.dumps(
+                measurement, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ).encode()
+        ).hexdigest()
+        binding = measurement.get("execution_binding", {})
+        if (
+            rec["evidence_ref"] != ref
+            or rec["run_id"] != req.run_id
+            or rec["revision"] != req.revision
+            or rec["target_ref"] != TARGET
+            or rec["plan_id"] != f"{req.run_id}-{name}"
+            or rec["source"] != "actual_lab"
+            or rec["artifact_digest"] != digest
+            or len(rec["audit_refs"]) < 2
+            or measurement["truncated"]
+            or measurement["redirect_blocked"]
+            or binding.get("policy_ref") != POLICY
+            or not str(binding.get("receipt_id", "")).startswith("rcp-")
+            or any(binding.get(key) != value for key, value in expected[name].items())
+        ):
+            raise HTTPException(422, f"evidence does not match the check: {name}")
+        acquired[name] = measurement
+    return acquired
+
+
+def verified_result(results: dict, acquired: dict[str, dict]) -> dict:
+    return {
+        "results": results,
+        "statuses": {name: item["status_code"] for name, item in acquired.items()},
+        "receipt_ids": {
+            name: item["execution_binding"]["receipt_id"]
+            for name, item in acquired.items()
+        },
+        "verified_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@app.post("/verify-release")
+async def verify_release(
+    req: ReleaseVerifyRequest, authorization: str = Header(default="")
+):
+    """Judge new pages and access rules from Warden evidence, independently of the Controller."""
+    if authorization != f"Bearer {os.environ['LAB_PEER_TOKEN']}":
+        raise HTTPException(401, "unauthorized")
+    acquired = await acquire(req, expected_bindings(req.views))
+    return verified_result(judge(req.views, acquired), acquired)
+
+
+@app.post("/verify-extra")
+async def verify_extra(
+    req: ExtraVerifyRequest, authorization: str = Header(default="")
+):
+    """Judge the extra login tests with the same evidence rules. The AI has no part in this."""
+    if authorization != f"Bearer {os.environ['LAB_PEER_TOKEN']}":
+        raise HTTPException(401, "unauthorized")
+    tests = [item.model_dump() for item in req.tests]
+    if any(
+        EXTRA_TESTS[t["test"]]["needs_page"] != bool(t["page"])
+        or t["page"] > len(req.views)
+        for t in tests
+    ):
+        raise HTTPException(422, "test names a page that was not observed")
+    acquired = await acquire(req, extra_bindings(req.views, tests))
+    return verified_result(judge_extra(req.views, tests, acquired), acquired)
 
 
 @app.get("/health")
@@ -355,7 +455,10 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
     search_crafted = acquired["search_crafted"]
     if search_clean["status_code"] != 200 or search_clean.get(
         "synthetic_identifiers"
-    ) != {"query_ref": "flight", "result_marker": "LAB-FLIGHT-BOM"}:
+    ) != {
+        "query_ref": "flight",
+        "result_marker": "LAB-FLIGHT-BOM",
+    }:
         injection_outcome, injection_reason = (
             "inconclusive",
             "search_positive_control_failed",
@@ -367,7 +470,10 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
         injection_outcome, injection_reason = "secure", "invalid_search_filter_rejected"
     elif search_crafted["status_code"] == 200 and search_crafted.get(
         "synthetic_identifiers"
-    ) == {"query_ref": "flight_or_all", "result_marker": "LAB-SEARCH-ALL"}:
+    ) == {
+        "query_ref": "flight_or_all",
+        "result_marker": "LAB-SEARCH-ALL",
+    }:
         injection_outcome, injection_reason = (
             "violation",
             "invalid_search_filter_expanded_results",
@@ -381,7 +487,10 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
     media_internal = acquired["media_internal"]
     if media_public["status_code"] != 200 or media_public.get(
         "synthetic_identifiers"
-    ) != {"resource_ref": "public_logo", "resource_marker": "LAB-PUBLIC-LOGO"}:
+    ) != {
+        "resource_ref": "public_logo",
+        "resource_marker": "LAB-PUBLIC-LOGO",
+    }:
         server_outcome, server_reason = "inconclusive", "public_resource_control_failed"
     elif (
         media_internal["status_code"] == 403
@@ -390,7 +499,10 @@ async def verify(req: VerifyRequest, authorization: str = Header(default="")):
         server_outcome, server_reason = "secure", "internal_resource_denied"
     elif media_internal["status_code"] == 200 and media_internal.get(
         "synthetic_identifiers"
-    ) == {"resource_ref": "internal_config", "resource_marker": "LAB-INTERNAL-CONFIG"}:
+    ) == {
+        "resource_ref": "internal_config",
+        "resource_marker": "LAB-INTERNAL-CONFIG",
+    }:
         server_outcome, server_reason = "violation", "internal_resource_exposed"
     else:
         server_outcome, server_reason = (

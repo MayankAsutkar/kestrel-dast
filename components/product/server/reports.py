@@ -453,3 +453,48 @@ def ticket_markdown(finding: dict, *, data_origin: str, revision: str) -> str:
     lines.append(f"_Evidence content: {md(UNSUPPORTED['evidence_content'])}_")
     lines.append("")
     return "\n".join(lines)
+
+
+def lab_ticket_markdown(finding: dict, *, revision: str) -> str:
+    """Ticket for the owning team, built only from the recorded lab finding."""
+    f = Sanitizer().deep(finding)
+    review = f.get("review") or {}
+    decision = (review.get("history") or [{}])[-1]
+    found_by = {
+        "ai": "Extra test suggested by the AI planner; the verdict comes from recorded evidence",
+        "kestrel": "Login test that Kestrel always runs on added booking pages",
+        "retest": "Repeat of an earlier extra test",
+    }.get(f.get("suggested_by"), "Standard check")
+    lines = [
+        f"# [{md(str(f['severity']).upper())}] {md(f['title'])}",
+        "",
+        f"- **Team:** {md(f['owner_team'])}",
+        f"- **Status:** {md(f['status'])}",
+        f"- **Found in version:** {md(f['revision'])}",
+        f"- **Confirmed at:** {md(f.get('confirmed_at'))}",
+    ]
+    if f.get("affected_page"):
+        lines.append(f"- **Page:** {md(f['affected_page'])}")
+    if review.get("status") == "confirmed":
+        lines.append(f"- **Approved by a person at:** {md(decision.get('at'))}")
+        if decision.get("note"):
+            lines.append(f"- **Reviewer note:** {md(decision['note'])}")
+    for heading, value in (
+        ("Rule that was broken", f["business_rule"]),
+        ("What should happen", f["expected"]),
+        ("What happened", str(f.get("observed_reason") or "not recorded").replace("_", " ")),
+        ("Possible business impact", f["potential_impact"]),
+        ("Why this severity", f["severity_reason"]),
+        ("Suggested fix", f["remediation"]),
+        ("How it was found", found_by),
+    ):
+        lines += ["", f"## {heading}", "", md(value)]
+    lines += ["", "## Proof", "", f"- Run: {md(f.get('evidence_run_id') or f['run_id'])}"]
+    lines += [f"- Evidence record: {md(ref)}" for ref in f["evidence_refs"]]
+    if f["status"] == "resolved":
+        lines += ["", "## Fix checked", "", f"- Fixed in version: {md(f.get('retest_revision'))}"]
+        lines += [f"- Retest evidence: {md(ref)}" for ref in f.get("retest_evidence_refs", [])]
+    else:
+        lines += ["", "This closes only when a later version passes the same checks with new evidence."]
+    lines += ["", f"_Synthetic laboratory data, no real customers. Kestrel {md(revision)}._", ""]
+    return "\n".join(lines)

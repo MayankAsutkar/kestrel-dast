@@ -8,16 +8,40 @@ import json
 import os
 import re
 import sqlite3
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from .common import POLICY, TARGET, plan, timestamp, warden_call
+from .common import (
+    POLICY,
+    TARGET,
+    WardenRefusal,
+    plan,
+    timestamp,
+    tls_context,
+    warden_call,
+)
+from .pacing import Pacer
+from .planner import suggest
+from .release_checks import (
+    EXTRA_TESTS,
+    IDENTITY_CHECKS,
+    RELEASE_RULES,
+    added_page_tests,
+    extended_run_id,
+    extra_checks,
+    extra_finding_id,
+    split_batch,
+    view_checks,
+)
+from .traffic import compare
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 state = Path(os.environ.get("LAB_STATE_DIR", ".live-lab-local"))
@@ -51,6 +75,14 @@ class Deployment(BaseModel):
     event_id: str = Field(max_length=80)
     target_ref: str = Field(max_length=80)
     revision: str = Field(max_length=80)
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["confirm", "dismiss"]
+    # The run whose evidence the reviewer was looking at.
+    run_id: str = Field(max_length=80)
+    note: str = Field(default="", max_length=500)
 
 
 def bearer_matches(authorization: str, token: str) -> bool:
@@ -99,7 +131,9 @@ def save_run(run_id: str, revision: str, status: str, detail: dict):
 async def peer_call(port: int, path: str, body: dict) -> dict:
     name = {8102: "DISCOVERY", 8103: "VERIFICATION"}[port]
     url = os.getenv(f"LAB_{name}_URL", f"http://127.0.0.1:{port}")
-    async with httpx.AsyncClient(timeout=20, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        timeout=20, trust_env=False, verify=tls_context()
+    ) as client:
         response = await client.post(
             f"{url}{path}",
             json=body,
@@ -391,6 +425,434 @@ def rule_verdicts(verified: dict, evidence: dict[str, str]) -> list[dict]:
     ]
 
 
+async def execute_check(pacer: Pacer, run_id: str, test_plan: dict, identity: str):
+    """One Warden execution. Only a rate refusal, where nothing was sent, is tried again."""
+    for attempt in range(4):
+        await pacer.wait()
+        started = time.monotonic()
+        try:
+            result = await warden_call(
+                "POST",
+                "/v1/execute",
+                os.environ["LAB_CONTROLLER_TOKEN"],
+                {"run_id": run_id, "test_plan": test_plan, "identity_ref": identity},
+            )
+        except WardenRefusal as exc:
+            if not exc.rate_limited or attempt == 3:
+                raise
+            pacer.slow_down("rate_limit")
+            continue
+        pacer.observe(time.monotonic() - started)
+        return result
+    raise RuntimeError("rate limit retries exhausted")
+
+
+NEEDS_APPROVAL = ("high", "critical")
+
+
+def review_state(rule: dict, prior: dict | None) -> dict:
+    """High and critical findings wait for a person. A decision lasts while the finding is open;
+    a finding that comes back after a fix needs a new one."""
+    if rule["severity"] not in NEEDS_APPROVAL:
+        return {"status": "not_required", "history": []}
+    if prior and prior["status"] == "open" and prior.get("review"):
+        return prior["review"]
+    return {"status": "waiting", "history": []}
+
+
+def record_outcome(
+    detail: dict,
+    rule: dict,
+    finding_id: str,
+    outcome: str,
+    reason: str | None,
+    refs: list[str],
+    evidence_run_id: str,
+) -> None:
+    """Open a finding on a violation; resolve an open one only on fresh secure evidence."""
+    revision = detail["revision"]
+    if outcome == "violation":
+        detail["timestamps"].setdefault("T5", timestamp())
+        finding = {
+            "finding_id": finding_id,
+            "category": rule["category"],
+            "title": rule["title"],
+            "severity": rule["severity"],
+            "severity_reason": rule["severity_reason"],
+            "owner_team": rule["owner_team"],
+            "status": "open",
+            "revision": revision,
+            "run_id": detail["run_id"],
+            "evidence_refs": refs,
+            "remediation": rule["remediation"],
+            **{k: rule[k] for k in RULE_TEXT},
+            "observed_reason": reason,
+            "confirmed_at": detail["timestamps"]["T5"],
+        }
+        for key in (
+            "affected_page",
+            "extra_test",
+            "suggested_by",
+            "suggestion_reason",
+        ):
+            if rule.get(key):
+                finding[key] = rule[key]
+        if evidence_run_id != detail["run_id"]:
+            finding["evidence_run_id"] = evidence_run_id
+        with sqlite3.connect(database) as db:
+            prior = db.execute(
+                "SELECT first_revision,evidence FROM findings WHERE finding_id=?",
+                (finding_id,),
+            ).fetchone()
+            finding["review"] = review_state(
+                rule, json.loads(prior[1]) if prior else None
+            )
+            db.execute(
+                "INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
+                (
+                    finding_id,
+                    rule["category"],
+                    "open",
+                    prior[0] if prior else revision,
+                    revision,
+                    json.dumps(finding),
+                ),
+            )
+        detail["findings"].append(finding)
+        detail["finding"] = detail["finding"] or finding
+    elif outcome == "secure":
+        with sqlite3.connect(database) as db:
+            prior = db.execute(
+                "SELECT evidence FROM findings WHERE finding_id=? AND status='open'",
+                (finding_id,),
+            ).fetchone()
+            if prior:
+                resolved_at = timestamp()
+                finding = json.loads(prior[0])
+                finding.update(
+                    status="resolved",
+                    retest_run_id=detail["run_id"],
+                    retest_revision=revision,
+                    retest_evidence_refs=refs,
+                    retest_reason=reason,
+                    resolved_at=resolved_at,
+                )
+                db.execute(
+                    "UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
+                    (revision, json.dumps(finding), finding_id),
+                )
+                detail["findings"].append(finding)
+                detail["finding"] = detail["finding"] or finding
+                detail["timestamps"]["T7"] = resolved_at
+
+
+async def linked_checks(
+    run_id: str,
+    detail: dict,
+    record: dict,
+    pacer: Pacer,
+    select,
+    verify_path: str,
+) -> tuple[dict, dict[str, str]]:
+    """Run checks in a separate Warden run, so they have their own request budget."""
+    linked, revision = record["run_id"], detail["revision"]
+    await pacer.wait()
+    seen = await peer_call(
+        8102,
+        "/discover",
+        {"run_id": linked, "revision": revision, "fixture": "release"},
+    )
+    record["pages"] = seen["booking_views"]
+    checks, extra_body = select(record["pages"])
+    evidence = {}
+    for name, identity, capability, fixture, oracle in checks:
+        if run_id in halted_runs:
+            raise RuntimeError("run halted")
+        test_plan = plan(linked, name, capability, fixture, oracle)
+        result = await execute_check(pacer, linked, test_plan, identity)
+        if result["status"] != "completed" or len(result["evidence_refs"]) != 1:
+            raise RuntimeError(f"Warden incomplete: {name}: {result['status']}")
+        detail["timestamps"].setdefault("T4", timestamp())
+        evidence[name] = result["evidence_refs"][0]
+        record["tests"].append(
+            {
+                "name": name,
+                "plan_id": test_plan["plan_id"],
+                "evidence_ref": evidence[name],
+                "audit_refs": result["audit_refs"],
+            }
+        )
+        save_run(run_id, revision, "running", detail)
+    verified = await peer_call(
+        8103,
+        verify_path,
+        {
+            "run_id": linked,
+            "revision": revision,
+            "evidence": evidence,
+            "views": record["pages"],
+            **extra_body,
+        },
+    )
+    receipts = (
+        await warden_call(
+            "GET", f"/v1/runs/{linked}/receipts", os.environ["LAB_CONTROLLER_TOKEN"]
+        )
+    )["items"]
+    completed = {
+        r["receipt_id"]: r["plan_id"]
+        for r in receipts
+        if r["run_id"] == linked and r["outcome"] == "completed"
+    }
+    if len(receipts) != len(evidence) + len(seen["evidence_refs"]) or any(
+        completed.get(verified["receipt_ids"][name]) != f"{linked}-{name}"
+        for name in evidence
+    ):
+        raise RuntimeError("evidence receipt binding mismatch")
+    if run_id in halted_runs:
+        raise RuntimeError("run halted")
+    record["statuses"] = verified["statuses"]
+    record["request_count"] = len(receipts)
+    return verified["results"], evidence
+
+
+def note_rule(
+    record: dict, rule: dict, finding_id: str, result: dict, evidence: dict[str, str]
+) -> list[str]:
+    """Keep the verdict with the checks behind it; returns their evidence references."""
+    names = result["evidence_names"]
+    record["rules"].append(
+        {
+            "finding_id": finding_id,
+            "title": rule["title"],
+            "affected_page": rule.get("affected_page"),
+            "business_rule": rule["business_rule"],
+            "outcome": result["outcome"],
+            "suggested_by": rule.get("suggested_by"),
+            "suggestion_reason": rule.get("suggestion_reason"),
+            "same_cause_as": rule.get("same_cause_as"),
+            "checks": [
+                {
+                    "name": name,
+                    "role": "control"
+                    if "control" in name or name.endswith("_own")
+                    else "check",
+                    "status_code": record["statuses"].get(name),
+                    "evidence_ref": evidence[name],
+                }
+                for name in names
+            ],
+        }
+    )
+    return [evidence[name] for name in names]
+
+
+def unfinished(run_id: str, record: dict, exc: Exception) -> None:
+    """Fixed rules keep their own result; an interrupted linked part is reported as such."""
+    record["status"] = "halted" if run_id in halted_runs else "incomplete"
+    record["error"] = str(exc)[:250]
+
+
+LINKED_ERRORS = (RuntimeError, httpx.HTTPError, LookupError, ValueError)
+
+
+async def run_release_checks(run_id: str, detail: dict, pacer: Pacer) -> None:
+    """Check new pages and general access rules."""
+    ext = extended_run_id(run_id)
+    record = {"run_id": ext, "status": "running", "pages": [], "tests": [], "rules": []}
+    detail["release_checks"] = record
+
+    def select(views):
+        pages = [c for slot in range(1, len(views) + 1) for c in view_checks(slot)]
+        return [*pages, *IDENTITY_CHECKS], {}
+
+    try:
+        results, evidence = await linked_checks(
+            run_id, detail, record, pacer, select, "/verify-release"
+        )
+        for finding_id, result in results.items():
+            rule, outcome = dict(RELEASE_RULES[result["rule"]]), result["outcome"]
+            if result["view"]:
+                rule["affected_page"] = f"/api/bookings/{{booking_id}}/{result['view']}"
+                rule["title"] = f"{rule['title']}: {result['view']}"
+            refs = note_rule(record, rule, finding_id, result, evidence)
+            reason = rule["observed" if outcome == "violation" else "expected"]
+            record_outcome(detail, rule, finding_id, outcome, reason, refs, ext)
+            if result["rule"] == "new_page_login" and outcome in (
+                "secure",
+                "violation",
+            ):
+                for item in detail["inventory"]:
+                    if item["path"] == rule["affected_page"]:
+                        item["reachable"] = True
+                        item["auth_exposure"] = (
+                            "required" if outcome == "secure" else "not_required"
+                        )
+        if not record["pages"]:
+            record["new_page_note"] = (
+                "Not applicable: this version has no added booking page."
+            )
+        record["status"] = "completed"
+    except LINKED_ERRORS as exc:
+        unfinished(run_id, record, exc)
+        if run_id in halted_runs:
+            raise
+
+
+def open_extra_tests(views: list[str]) -> list[dict]:
+    """Extra tests behind findings that are still open. They are always repeated, whatever the
+    AI suggests, so a finding cannot be forgotten or stay open after a real fix."""
+    with sqlite3.connect(database) as db:
+        rows = db.execute("SELECT evidence FROM findings WHERE status='open'")
+        saved = [json.loads(row[0]).get("extra_test") for row in rows]
+    return [
+        {
+            "test": item["test"],
+            "page": views.index(item["view"]) + 1 if item["view"] else 0,
+            "reason": "Repeats the test behind an open finding.",
+            "source": "retest",
+        }
+        for item in saved
+        if item and (item["view"] is None or item["view"] in views)
+    ]
+
+
+def note_ai(detail: dict, plan_record: dict) -> None:
+    """Count model use. Cost depends on the user's own account, so no amount is claimed."""
+    if plan_record["status"] != "off":
+        detail["metrics"]["llm_calls"] += 1
+        detail["metrics"]["tokens"] += plan_record["tokens"]
+        detail["metrics"]["external_model_cost_minor"] = None
+
+
+def results_for_ai(detail: dict) -> list[dict]:
+    """Rule titles and verdicts only: no evidence, responses, logins or booking data."""
+    parts = (detail, detail["release_checks"], detail["extra_tests"])
+    return [
+        {
+            "check": rule["title"],
+            "page": rule.get("affected_page"),
+            "result": {"violation": "PROBLEM FOUND", "secure": "safe"}.get(
+                rule["outcome"], "unclear"
+            ),
+        }
+        for part in parts
+        for rule in part["rules"]
+    ]
+
+
+async def run_extra_tests(
+    run_id: str, detail: dict, pacer: Pacer, suggestion: asyncio.Task
+) -> None:
+    """Login tests on added pages, retests and the AI's choices; then the AI sees the results
+    and may choose once more. Warden still authorizes every request."""
+    views = detail["booking_views"]
+    ai = detail["ai_plan"] = await suggestion
+    note_ai(detail, ai)
+    wanted = {}
+    for item in [*open_extra_tests(views), *ai["tests"], *added_page_tests(views)]:
+        wanted.setdefault((item["test"], item["page"]), item)
+    # Tests that must run come first; anything over one run's budget moves to the second round.
+    order = sorted(wanted.values(), key=lambda item: item["source"] == "ai")
+    first, later = split_batch(order)
+    await run_batch(run_id, detail, pacer, "extra_tests", "ai", first)
+
+    done = frozenset(t["test"] for t in order if not t["page"])
+    follow = {"status": "not_needed", "tests": [], "rejected": []}
+    if ai["status"] == "planned" and detail["extra_tests"]["status"] != "incomplete":
+        change = {"new_pages": detail["new_pages"]}
+        follow = await suggest(change, results_for_ai(detail), done)
+        note_ai(detail, follow)
+    detail["ai_follow_up"] = follow
+    second, left = split_batch([*later, *follow["tests"]])
+    await run_batch(run_id, detail, pacer, "follow_up_tests", "ai2", second)
+    detail["follow_up_tests"]["not_run"] = [t["test"] for t in left]
+
+
+async def run_batch(
+    run_id: str, detail: dict, pacer: Pacer, key: str, kind: str, tests: list[dict]
+) -> None:
+    """Run one group of extra tests in its own Warden run and record each verdict."""
+    views, linked = detail["booking_views"], extended_run_id(run_id, kind)
+    record = {
+        "run_id": linked,
+        "status": "running" if tests else "none",
+        "suggested": tests,
+        "pages": [],
+        "tests": [],
+        "rules": [],
+    }
+    detail[key] = record
+    if not tests:
+        return
+
+    def select(seen):
+        if seen != views:
+            raise RuntimeError("the pages changed while the scan was running")
+        plain = [{"test": t["test"], "page": t["page"]} for t in tests]
+        return extra_checks(plain), {"tests": plain}
+
+    try:
+        results, evidence = await linked_checks(
+            run_id, detail, record, pacer, select, "/verify-extra"
+        )
+        by_id = {extra_finding_id(t, views): t for t in tests}
+        known = {
+            rule["finding_id"]
+            for rule in detail["release_checks"]["rules"]
+            if rule["outcome"] == "violation"
+        }
+        for finding_id, result in results.items():
+            info, source = EXTRA_TESTS[result["test"]], by_id[finding_id]
+            rule = {
+                "category": "authentication",
+                "title": info["title"],
+                "severity": "high",
+                "severity_reason": "Customer data can be read without a valid login.",
+                "owner_team": info["owner_team"],
+                "business_rule": info["business_rule"],
+                "expected": "Access is denied and no customer or booking data is returned.",
+                "observed": "Customer or booking data was returned to a login that must be refused.",
+                "potential_impact": "Someone without a valid login could read customer or booking data.",
+                "remediation": info["remediation"],
+                "affected_page": info["route"] + (result["view"] or ""),
+                "extra_test": {"test": result["test"], "view": result["view"]},
+                "suggested_by": source["source"],
+                "suggestion_reason": source["reason"],
+            }
+            if result["view"]:
+                rule["title"] = f"{rule['title']}: {result['view']}"
+            causes = {f"finding-page-{result['view']}-no-login"}
+            if result["test"] == "page_unsigned_token":
+                causes.add("finding-unsigned-token-accepted")
+            same = sorted(causes & known)
+            if (
+                source["source"] == "kestrel"
+                and result["outcome"] == "violation"
+                and same
+            ):
+                # One bug, one finding. This test runs again on every scan, so if it still
+                # fails after that bug is fixed, it opens its own finding then.
+                rule["same_cause_as"] = same[0]
+                note_rule(record, rule, finding_id, result, evidence)
+                continue
+            refs = note_rule(record, rule, finding_id, result, evidence)
+            record_outcome(
+                detail,
+                rule,
+                finding_id,
+                result["outcome"],
+                rule["observed" if result["outcome"] == "violation" else "expected"],
+                refs,
+                linked,
+            )
+        record["status"] = "completed"
+    except LINKED_ERRORS as exc:
+        unfinished(run_id, record, exc)
+        if run_id in halted_runs:
+            raise
+
+
 async def execute_run(run_id: str, revision: str, received_at: str):
     detail = {
         "run_id": run_id,
@@ -401,6 +863,7 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         "inventory": [],
         "tests": [],
         "finding": None,
+        "findings": [],
         "planned_checks": len(TESTS),
         "warden_policy": {
             "policy_ref": POLICY,
@@ -409,6 +872,8 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         "metrics": {"llm_calls": 0, "tokens": 0, "external_model_cost_minor": 0},
     }
     save_run(run_id, revision, "running", detail)
+    pacer = Pacer()
+    suggestion: asyncio.Task | None = None
     try:
         detail["timestamps"]["T1"] = timestamp()
         with sqlite3.connect(database) as db:
@@ -437,6 +902,7 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             },
         )
         detail["inventory"] = discovery["inventory"]
+        detail["traffic"] = compare(detail["inventory"])
         detail["inferred_openapi"] = discovery["inferred_openapi"]
         detail["discovery_evidence_refs"] = discovery["evidence_refs"]
         detail["timestamps"]["T2"] = timestamp()
@@ -467,21 +933,40 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             "bounded_full_suite_while_response_behavior_changes_are_unobservable_in_discovery"
         )
         detail["timestamps"]["T3"] = timestamp()
+        known_pages = {path for _, path in before}
+        new_pages = [
+            f"/api/bookings/{{booking_id}}/{view}"
+            for view in discovery.get("booking_views", [])
+            if f"/api/bookings/{{booking_id}}/{view}" not in known_pages
+        ]
+        detail["new_pages"] = new_pages
+        detail["booking_views"] = discovery.get("booking_views", [])
+        # The AI thinks while the fixed checks already run, so it can never delay them.
+        suggestion = asyncio.create_task(
+            suggest(
+                {
+                    "new_pages": new_pages,
+                    "changed_routes": changed,
+                    "routes": [
+                        {
+                            "path": item["path"],
+                            "status": item["classification"],
+                            "fields": item["field_names"],
+                        }
+                        for item in detail["inventory"]
+                    ],
+                }
+            )
+        )
+        # Order only: both groups always run.
+        if new_pages:
+            await run_release_checks(run_id, detail, pacer)
         evidence = {}
         for name, identity, capability, fixture, oracle in TESTS:
             if run_id in halted_runs:
                 raise RuntimeError("run halted")
             test_plan = plan(run_id, name, capability, fixture, oracle)
-            result = await warden_call(
-                "POST",
-                "/v1/execute",
-                os.environ["LAB_CONTROLLER_TOKEN"],
-                {
-                    "run_id": run_id,
-                    "test_plan": test_plan,
-                    "identity_ref": identity,
-                },
-            )
+            result = await execute_check(pacer, run_id, test_plan, identity)
             if result["status"] != "completed" or len(result["evidence_refs"]) != 1:
                 raise RuntimeError(f"Warden incomplete: {name}: {result['status']}")
             if "T4" not in detail["timestamps"]:
@@ -526,73 +1011,24 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             raise RuntimeError("run halted")
         detail["verification"] = verified
         detail["timestamps"]["verification_completed"] = timestamp()
-        detail["findings"] = []
         detail["rules"] = rule_verdicts(verified, evidence)
         for rule in RULES:
-            category, finding_id = rule["category"], rule["finding_id"]
             outcome, reason = verified[rule["verdict"]], verified.get(rule["reason"])
             # The evidence set each finding has always cited (unchanged by the catalogue).
             refs = [evidence[name] for name in rule["evidence"]]
-            if outcome == "violation":
-                detail["timestamps"].setdefault("T5", timestamp())
-                finding = {
-                    "finding_id": finding_id,
-                    "category": category,
-                    "title": rule["title"],
-                    "severity": rule["severity"],
-                    "severity_reason": rule["severity_reason"],
-                    "owner_team": rule["owner_team"],
-                    "status": "open",
-                    "revision": revision,
-                    "run_id": run_id,
-                    "evidence_refs": refs,
-                    "remediation": rule["remediation"],
-                    **{k: rule[k] for k in RULE_TEXT},
-                    "observed_reason": reason,
-                    "confirmed_at": detail["timestamps"]["T5"],
-                }
-                with sqlite3.connect(database) as db:
-                    prior = db.execute(
-                        "SELECT first_revision FROM findings WHERE finding_id=?",
-                        (finding_id,),
-                    ).fetchone()
-                    db.execute(
-                        "INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
-                        (
-                            finding_id,
-                            category,
-                            "open",
-                            prior[0] if prior else revision,
-                            revision,
-                            json.dumps(finding),
-                        ),
-                    )
-                detail["findings"].append(finding)
-                detail["finding"] = detail["finding"] or finding
-            elif outcome == "secure":
-                with sqlite3.connect(database) as db:
-                    prior = db.execute(
-                        "SELECT evidence FROM findings WHERE finding_id=? AND status='open'",
-                        (finding_id,),
-                    ).fetchone()
-                    if prior:
-                        resolved_at = timestamp()
-                        finding = json.loads(prior[0])
-                        finding.update(
-                            status="resolved",
-                            retest_run_id=run_id,
-                            retest_revision=revision,
-                            retest_evidence_refs=refs,
-                            retest_reason=reason,
-                            resolved_at=resolved_at,
-                        )
-                        db.execute(
-                            "UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
-                            (revision, json.dumps(finding), finding_id),
-                        )
-                        detail["findings"].append(finding)
-                        detail["finding"] = detail["finding"] or finding
-                        detail["timestamps"]["T7"] = resolved_at
+            record_outcome(
+                detail, rule, rule["finding_id"], outcome, reason, refs, run_id
+            )
+        if not new_pages:
+            await run_release_checks(run_id, detail, pacer)
+        await run_extra_tests(run_id, detail, pacer, suggestion)
+        detail["metrics"]["extra_request_count"] = sum(
+            detail.get(part, {}).get("request_count", 0)
+            for part in ("extra_tests", "follow_up_tests")
+        )
+        detail["metrics"]["release_request_count"] = detail["release_checks"].get(
+            "request_count"
+        )
         detail["metrics"]["request_count"] = len(receipt_items)
         detail["receipts"] = receipt_items
         detail["metrics"]["verification_calls"] = 1
@@ -602,7 +1038,7 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             for r in receipt_items
             if r["plan_id"].endswith("-own_alice")
         ]
-        if started:
+        if started and not new_pages:
             detail["timestamps"]["T4"] = (
                 datetime.fromtimestamp(min(started) / 1000, UTC)
                 .isoformat()
@@ -624,6 +1060,7 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                 else None
             )
         detail["metrics"]["finding_presented_at"] = None
+        detail["pacing"] = pacer.summary()
         try:
             detail["warden_audit"] = await warden_call(
                 "GET",
@@ -652,12 +1089,17 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             ),
         ):
             raise
+    finally:
+        if suggestion is not None and not suggestion.done():
+            suggestion.cancel()
 
 
 @app.get("/health")
 async def health():
     peers = {}
-    async with httpx.AsyncClient(timeout=2, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        timeout=2, trust_env=False, verify=tls_context()
+    ) as client:
         for name, port, path in (
             ("discovery", 8102, "/health"),
             ("verification", 8103, "/health"),
@@ -832,6 +1274,51 @@ async def findings(authorization: str = Header(default="")):
         return [json.loads(r[0]) for r in db.execute("SELECT evidence FROM findings")]
 
 
+@app.post("/findings/{finding_id}/decision")
+async def decide(
+    finding_id: str, body: Decision, authorization: str = Header(default="")
+):
+    """A person confirms or dismisses a serious finding before its team is asked to act.
+
+    This never changes the verdict: only fresh secure evidence can close a finding.
+    """
+    require_operator(authorization)
+    with sqlite3.connect(database) as db:
+        row = db.execute(
+            "SELECT evidence FROM findings WHERE finding_id=?", (finding_id,)
+        ).fetchone()
+        if not row:
+            raise HTTPException(404, "unknown finding")
+        finding = json.loads(row[0])
+        review = finding.get("review")
+        if not review or review["status"] == "not_required":
+            raise HTTPException(409, "this finding does not need approval")
+        if finding["status"] != "open":
+            raise HTTPException(409, "this finding is already fixed")
+        if finding["run_id"] != body.run_id:
+            raise HTTPException(409, "newer evidence exists; review it first")
+        status = {"confirm": "confirmed", "dismiss": "dismissed"}[body.decision]
+        if review["status"] == status:
+            raise HTTPException(409, f"already {status}")
+        note = body.note.strip()
+        if body.decision == "dismiss" and not note:
+            raise HTTPException(422, "say why this is not a problem")
+        review["history"].append(
+            {
+                "decision": body.decision,
+                "note": note,
+                "at": timestamp(),
+                "run_id": body.run_id,
+            }
+        )
+        review["status"] = status
+        db.execute(
+            "UPDATE findings SET evidence=? WHERE finding_id=?",
+            (json.dumps(finding), finding_id),
+        )
+    return finding
+
+
 @app.post("/runs/{run_id}/halt")
 async def halt(run_id: str, authorization: str = Header(default="")):
     require_operator(authorization)
@@ -848,4 +1335,15 @@ async def halt(run_id: str, authorization: str = Header(default="")):
         os.environ["LAB_CONTROLLER_TOKEN"],
         {"reason_code": "operator_halt"},
     )
+    for linked in (extended_run_id(run_id, kind) for kind in ("ext", "ai", "ai2")):
+        try:
+            await warden_call(
+                "POST",
+                f"/v1/runs/{linked}/halt",
+                os.environ["LAB_CONTROLLER_TOKEN"],
+                {"reason_code": "operator_halt"},
+            )
+        except RuntimeError:
+            # A linked run may not have started; halted_runs still stops it before any request.
+            continue
     return outcome

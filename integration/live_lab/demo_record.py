@@ -21,11 +21,15 @@ def snapshot(client: httpx.Client, token: str) -> tuple[list[dict], list[dict]]:
     return runs.json(), findings.json()
 
 
-def wait_for_revision(client: httpx.Client, token: str, revision: str) -> tuple[list[dict], list[dict]]:
+def wait_for_revision(
+    client: httpx.Client, token: str, revision: str
+) -> tuple[list[dict], list[dict]]:
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         runs, findings = snapshot(client, token)
-        if any(run["revision"] == revision and run["status"] == "completed" for run in runs):
+        if any(
+            run["revision"] == revision and run["status"] == "completed" for run in runs
+        ):
             return runs, findings
         time.sleep(0.5)
     raise RuntimeError(f"{revision} did not complete within 90 seconds")
@@ -47,14 +51,18 @@ def main() -> None:
                 except PlaywrightError as exc:
                     last_error = exc
             else:
-                raise RuntimeError("no local Chromium browser could launch") from last_error
+                raise RuntimeError(
+                    "no local Chromium browser could launch"
+                ) from last_error
 
             login_context = browser.new_context()
             login_page = login_context.new_page()
             login_page.goto("http://127.0.0.1:8116/#/login")
             login_page.locator("#tokenInput").fill(credentials["viewer"])
             login_page.get_by_role("button", name="Sign in").click()
-            login_page.get_by_role("heading", name="Command Center", exact=True).wait_for()
+            login_page.get_by_role(
+                "heading", name="Command Center", exact=True
+            ).wait_for()
             signed_in = login_context.storage_state()
             login_context.close()
 
@@ -75,21 +83,32 @@ def main() -> None:
             _, findings = wait_for_revision(client, credentials["viewer"], "lab-rev-2")
             if len(findings) != 7 or any(item["status"] != "open" for item in findings):
                 raise RuntimeError("V2 did not open exactly seven findings")
-            if not all(item.get("owner_team") and item.get("severity_reason") for item in findings):
+            if not all(
+                item.get("owner_team") and item.get("severity_reason")
+                for item in findings
+            ):
                 raise RuntimeError("V2 findings lack severity or owner details")
             page.goto("http://127.0.0.1:8116/#/findings")
             page.get_by_role("heading", name="Findings", exact=True).wait_for()
             page.get_by_text("Sample owner team", exact=True).first.wait_for()
             page.wait_for_timeout(2000)
-            refund = next(item for item in findings if item["category"] == "business_logic")
+            refund = next(
+                item for item in findings if item["category"] == "business_logic"
+            )
             page.goto(f"http://127.0.0.1:8116/#/finding?id={refund['finding_id']}")
             page.get_by_text("Why this severity", exact=True).wait_for()
             page.get_by_text("Payments team", exact=True).wait_for()
             page.wait_for_timeout(2000)
 
             deploy("v3")
-            runs, findings = wait_for_revision(client, credentials["viewer"], "lab-rev-3")
-            if len(runs) != 3 or len(findings) != 7 or any(item["status"] != "resolved" for item in findings):
+            runs, findings = wait_for_revision(
+                client, credentials["viewer"], "lab-rev-3"
+            )
+            if (
+                len(runs) != 3
+                or len(findings) != 7
+                or any(item["status"] != "resolved" for item in findings)
+            ):
                 raise RuntimeError("V3 did not resolve all seven findings")
             page.goto("http://127.0.0.1:8116/#/findings")
             page.get_by_role("heading", name="Findings", exact=True).wait_for()

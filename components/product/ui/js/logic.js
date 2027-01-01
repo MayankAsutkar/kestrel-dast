@@ -184,7 +184,7 @@ export function approvalState(approval, nowMs = Date.now()) {
 }
 
 const HREF_ROUTE = /^#\/[A-Za-z0-9/_\-.:?=&%]*$/;
-const HREF_API = /^\/api\/v1\/(?:runs\/([^/]+)\/report\.(?:json|md)|findings\/([^/]+)\/ticket\.md)$/;
+const HREF_API = /^\/api\/(?:v1\/runs\/([^/]+)\/report\.(?:json|md)|(?:v1|lab)\/findings\/([^/]+)\/ticket\.md)$/;
 const FIXED_PATHS = new Set(['/auth/google', '/demo.html', '/landing.html']);
 
 /** Only in-app routes, named same-origin pages and report or ticket downloads are linkable. */
@@ -313,7 +313,7 @@ export function deploymentStages(item) {
       const done = d.tests?.length || 0;
       stage.detail = d.planned_checks ? `${done} of ${d.planned_checks} checks` : (done ? `${done} checks` : null);
     }
-    if (key === 'verify' && d.verification) stage.detail = d.verification.outcome;
+    if (key === 'verify' && d.verification) stage.detail = running ? 'fixed checks judged' : overallOutcome(d);
     return stage;
   });
 }
@@ -325,6 +325,45 @@ export function runFindings(detail) {
     confirmed: items.filter((f) => f.status === 'open' && f.run_id === detail.run_id),
     resolved: items.filter((f) => f.status === 'resolved' && f.retest_run_id === detail.run_id),
   };
+}
+
+/** The seven fixed checks alone cannot call a version secure: new-page and AI-suggested tests count too. */
+export function overallOutcome(detail) {
+  const fixed = detail?.verification?.outcome;
+  if (!fixed) return fixed;
+  if (runFindings(detail).confirmed.length) return 'violation';
+  const parts = [detail.release_checks, detail.extra_tests, detail.follow_up_tests].filter(Boolean);
+  const unclear = parts.some((p) => !['completed', 'none'].includes(p.status) || (p.rules || []).some((r) => r.outcome === 'inconclusive'));
+  return fixed === 'secure' && unclear ? 'inconclusive' : fixed;
+}
+
+/** The record of one rule in one run, wherever that rule was checked. */
+export function ruleRecord(detail, findingId) {
+  return [detail?.rules, detail?.release_checks?.rules, detail?.extra_tests?.rules, detail?.follow_up_tests?.rules]
+    .flatMap((rules) => rules || []).find((r) => r.finding_id === findingId) || null;
+}
+
+export function trafficText(traffic) {
+  if (!traffic) return { last: 'unknown', use: 'No traffic data' };
+  if (!traffic.requests_90d) return { last: 'Not seen in 90 days', use: 'None in 90 days' };
+  const n = (v) => v.toLocaleString('en-US');
+  return {
+    last: `${traffic.last_seen_days_ago} day${traffic.last_seen_days_ago === 1 ? '' : 's'} ago`,
+    use: `${n(traffic.requests_30d)} in 30 days · ${n(traffic.requests_90d)} in 90 days`,
+  };
+}
+
+/** What a person still has to do about a finding, in words. */
+export function approvalStatus(finding) {
+  const status = finding?.review?.status;
+  if (!status) return { label: 'not recorded', cls: 'b-muted', waiting: false, ticket: false };
+  if (status === 'waiting' && finding.status !== 'open') return { label: 'fixed before approval', cls: 'b-muted', waiting: false, ticket: false };
+  return {
+    waiting: { label: 'waiting for approval', cls: 'b-high', waiting: true, ticket: false },
+    confirmed: { label: 'approved', cls: 'b-ok', waiting: false, ticket: true },
+    dismissed: { label: 'marked not a problem', cls: 'b-muted', waiting: false, ticket: false },
+    not_required: { label: 'not needed', cls: 'b-muted', waiting: false, ticket: true },
+  }[status] || { label: status, cls: 'b-muted', waiting: false, ticket: false };
 }
 
 export function historicalResolutions(runs, findings) {
