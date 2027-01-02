@@ -1,6 +1,6 @@
 # Kestrel finals integration report
 
-**Decision** · Ready for team review, a draft pull request and a labelled offline demonstration. Hold merge, controlled rehearsal and staging. The historical fixed-suite acceptance profile cannot validate the combined deployment's additional work. No owner decision, live identity session, Docker runtime result or independent score is inferred.
+**Decision** · Ready for team review and a labelled offline demonstration. The draft pull request is open. Hold merge, controlled rehearsal and staging. The historical fixed-suite acceptance profile cannot validate the combined deployment's additional work. No owner decision, live identity session, Docker runtime result or independent score is inferred.
 
 Evidence hardening and a review of all five components followed this integration. The [final release report](FINAL_RELEASE_REPORT.md) lists the issues, the fixes and the current release status.
 
@@ -87,7 +87,7 @@ The candidate was 1 ms slower than the finals branch and 18 ms slower than main 
 ### Other gates and reproducibility
 
 - Ruff lint and format checks passed in all six scopes. The integrated format checks covered 291 files. Main's broader Discovery check flagged ten files, now clean. All five dependency checks, contract export verification and the existing 13-case synthetic calculation command passed.
-- Combined Compose configuration parsed successfully under WSL. The CI-equivalent commands were run separately. No images were built, no container rehearsal took place and no remote CI run was triggered. The local Python version differs from the CI matrix.
+- Combined Compose configuration parsed successfully under WSL. The CI-equivalent commands were run separately. No images were built and no container rehearsal took place. The remote jobs passed later, with the results in the [final release report](FINAL_RELEASE_REPORT.md).
 - The ordinary whitespace check against main passed. Against the older finals parent, Git flagged 264 carriage returns in four Warden files inherited byte-for-byte from main. The comparison passed with CRLF recognized as a line ending. No Warden files were reformatted.
 - The second review checked marker and index state, imports, syntax, duplicate definitions and route registrations, conflicting status fields, credential patterns, debug statements, unchanged protected evidence and unchanged Warden code. These checks are bounded review evidence.
 - See [reproduction commands](FINALS_READINESS.md#14-reproducing-the-checks) for the complete local suite. Compare each checked-out UI using `KESTREL_UI_ROOT` and the same `--measure` command. The local comparison logs and screenshots are outside Git under the sibling `integration-validation` directory. Synthetic examples are not detector evidence.
@@ -96,15 +96,15 @@ The candidate was 1 ms slower than the finals branch and 18 ms slower than main 
 
 | Priority | Remaining work |
 |---|---|
-| P0 | Get an independent approval, a decision on the boundary between fixed and linked evidence, passing CI on the exact revision and confirmed branch enforcement before merging. Retain the current release restrictions. A01 remains a historical failure. Original-service compatibility and independent containment evidence remain outstanding for release. |
+| P0 | Get an independent approval, a decision on the boundary between fixed and linked evidence, passing CI on the exact revision that is merged and confirmed branch enforcement before merging. Retain the current release restrictions. A01 remains a historical failure. Original-service compatibility and independent containment evidence remain outstanding for release. |
 | P1 | Agree how to validate the combined deployment, approve the environment and perform a clean, digest-bound Docker rehearsal with current stop, audit, lifecycle, UI and shutdown evidence. A21 live Google identity is unverified. A23 lacks its agreed criterion. Obtain organizer scope and independent labels before evaluating staging. |
 | P2 | Review the timing variance, native zoom and assistive technology. Have a reviewer independently reconstruct one case from its redacted report. |
 
 | Decision | Status | Reason |
 |---|---|---|
 | Team review | **READY** | Local history and evidence are available. |
-| Pull request | **READY for a draft** | [Description prepared](docs/finals/PULL_REQUEST.md). Opening it needs write access to the repository. |
-| Merge | **NOT READY** | Independent approval and exact-revision remote checks remain pending. The team's runbook treats main as frozen. |
+| Pull request | **OPEN as a draft** | [MayankAsutkar/kestrel-dast#32](https://github.com/MayankAsutkar/kestrel-dast/pull/32) has no reviews yet. |
+| Merge | **NOT READY** | Independent approval and the owner decisions remain pending. The team's runbook treats main as frozen. |
 | Offline demonstration | **READY** | Use labelled fixtures and historical evidence with the [demo guide](DEMO_GUIDE.md). |
 | Controlled laboratory rehearsal | **NOT READY** | Combined acceptance scope and an approved clean environment are unresolved. |
 | Organizer staging | **NOT READY** | Scope, environment, identity, containment and organizer acceptance are unverified. |

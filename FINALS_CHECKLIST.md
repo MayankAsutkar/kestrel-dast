@@ -10,7 +10,7 @@ Common baseline `a05c891`. The integration branch joins `8eb594f` from PR #31 wi
 | V4 | P0 | Hidden halt and incomplete stop evidence in Controller, Product BFF and dashboard | Authorized stop visible for latest active run, viewer denied, duplicate requests prevented, stop history persists. | Implemented and tested offline |
 | V5 | P0 | Cross-evaluation leakage, missing decisions and unreliable metrics in `benchmarks/` | Exact run IDs, isolated timings, missing and duplicate decisions withhold scores. | Implemented and tested offline |
 | V6 | P0 | Misleading A20 and required process exit in `acceptance.py` | Missing prerequisites fail closed or remain explicitly unassessed. | Implemented and tested offline |
-| V7 | P0 | CI formatting and missing browser gates in `core-integration.yml`, `demo_record.py`, `challenge_run_v5.py` | Locked checks and synthetic Chrome regression pass locally. Distinguish remote CI. | Local gates verified. Remote pending |
+| V7 | P0 | CI formatting and missing browser gates in `core-integration.yml`, `demo_record.py`, `challenge_run_v5.py` | Locked checks and synthetic Chrome regression pass locally. Distinguish remote CI. | Local gates and remote jobs passed |
 | H1 | P1 | Lost repeat, resolution, reopening and old records in Controller, BFF, finding view | Retain original, latest and paged older evidence, distinguish review from verified resolution. | Implemented and tested offline |
 | H2 | P1 | Misleading finance text in rule and finding records | Distinguish shortfall, over-refund, mismatches and unknowns. Amounts, controls, units, remedies and impact shown. | Implemented and tested offline |
 | H3 | P1 | Local handoff and high or critical review | Redacted PDF, JSON, Markdown. One persistent local draft per case with authorized immutable decisions. | Implemented and tested offline |
@@ -41,7 +41,7 @@ Common baseline `a05c891`. The integration branch joins `8eb594f` from PR #31 wi
 |---|---|---|---|---|
 | R1 | P0 | Integrated profile, A01, release decisions D01–D07 | Original services and authorization, independent containment and all release evidence reviewed | Blocked |
 | R2 | P0 | Finals target, organizer authorization | Written decision on permitted demonstration, staging access and fallback, scope and evidence rules | External |
-| R3 | P0 | Workflow and release candidate | An approved revision with all remote jobs green and enforcement verified by an administrator | Pending. The [final release report](FINAL_RELEASE_REPORT.md) records the current status |
+| R3 | P0 | Workflow and release candidate | An approved revision with all remote jobs green and enforcement verified by an administrator | Remote jobs passed. Approval and enforcement pending. See the [final release report](FINAL_RELEASE_REPORT.md) |
 | R4 | P1 | A12–A14, A19–A20, A22, A24 | One clean cold rehearsal, image digests, prior shutdown, same-session failure, stop, timings, browser and evaluation artifacts | Pending |
 | R5 | P1 | A21 and A23 | Real authorized identity evidence and agreed criterion with independent reviewer | Not assessed |
 | R6 | P1 | Accuracy and inventory | Independently retained labels, fresh cases, a verified registry and legitimate activity window | External |

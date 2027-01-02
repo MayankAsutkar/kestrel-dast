@@ -11,7 +11,7 @@ No change to Warden, execution limits, target scope, provider settings or the di
 
 ## Validation
 
-All of these ran on one Windows machine, with two Linux-only tests in WSL.
+All five remote jobs passed on `992b180`. They do not build or start a Docker image, and they skip the two network isolation tests, which passed in WSL. The results below come from one Windows machine.
 
 - 1,182 Python, 70 Node and 19 standalone browser tests passed. The two Python tests skipped on Windows passed in WSL.
 - Chrome and pinned Chromium each passed both supplied scripts (8 of 8 and 16 of 16), 198 layout checks, and the desktop and mobile approval and export tests.
@@ -21,8 +21,8 @@ All of these ran on one Windows machine, with two Linux-only tests in WSL.
 
 ## Before merge
 
-- [ ] All five remote jobs pass on the exact commit
-- [ ] An administrator confirms the checks and reviews that `main` requires
+- [ ] All five remote jobs pass on the exact commit that is merged
+- [ ] An administrator confirms the rules on `main`, where GitHub requires no passing checks today and shows no review requirement
 - [ ] Someone other than the author approves
 - [ ] The component owners decide which runs with additional checks can count towards A12, A13, A19 and A20
 - [ ] The team agrees to reopen main, which the presentation runbook treats as frozen at `4e844f4`, then rebuilds and rehearses the lab

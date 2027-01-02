@@ -59,7 +59,7 @@ Paths in this section use `components/product/` except where otherwise indicated
 
 ## Validation infrastructure and documentation
 
-* `.github/workflows/core-integration.yml`, `components/product/package.json`, `Kestrel_UI_Check.cjs` and `components/product/tests/finals_browser.cjs` add CI coverage using the locked browser dependency, intercepted responses and the unchanged supplied test. The GitHub run for this revision is pending.
+* `.github/workflows/core-integration.yml`, `components/product/package.json`, `Kestrel_UI_Check.cjs` and `components/product/tests/finals_browser.cjs` add CI coverage using the locked browser dependency, intercepted responses and the unchanged supplied test. The remote jobs passed, as the [final release report](FINAL_RELEASE_REPORT.md) records.
 * `integration/check.py` and `integration/tests/test_check_manifest.py` cover the new CommonJS regression sources in the provenance manifest. `integration/tests/conftest.py` gives the root benchmark package precedence over Product's namesake.
 * `components/product/playwright.config.mjs` accepts an explicit Python executable. The four `components/product/tests/e2e/{landing,mission_control,redesign,refinement}.spec.mjs` files put new fixture evidence in ignored test output. No archived screenshot or evidence report was replaced.
 * `README.md`, `integration/live_lab/README.md` and `benchmarks/README.md` separate historical results, quick demonstration and independent acceptance. `docs/finals/ACCEPTANCE.md` lists all 25 prerequisites and replay boundaries.

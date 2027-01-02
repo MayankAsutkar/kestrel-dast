@@ -22,7 +22,7 @@ The [issue register](FINALS_CHECKLIST.md) records each priority, acceptance crit
 | Findings | Distinguish underpayment, fare differences, excess and combined conditions. Display expected, paid, refunded, discrepancies and control values with units and limitations. Preserve opening evidence through repeat, resolution and reopening. | Historical details need retained source records. The overview still has a 30-run window. Direct run lookup and paginated case history cover older data. |
 | Reporting and triage | Local redacted PDF, Markdown and JSON reports. One persistent ticket per finding. Immutable high and critical decisions require the current observation and operator permission. | No external delivery, no individual reviewer authentication beyond operator role. Exports are unsigned. Approved ticket exports include the most recent 10 events and 30 decisions. SQLite retains history. |
 | UX and resources | Explicit lab banner and navigation, keyboard access, visible status, focus and error handling, bounded pagination, fewer duplicate requests, hidden-tab polling suspension, body timeouts and deterministic resource cleanup. | Native browser zoom and assistive technology still require a manual device review. |
-| CI and acceptance | Correct formatting, include regression files in source manifests, fail required unmet checks, retain separate demonstration and full profiles. | Local equivalents passed. Remote workflow, administrator settings and cold application startup are unverified. |
+| CI and acceptance | Correct formatting, include regression files in source manifests, fail required unmet checks, retain separate demonstration and full profiles. | The remote jobs passed. Administrator settings and cold application startup are unverified. |
 
 ## 6. Historical baseline and current candidate
 
@@ -98,7 +98,7 @@ The archived developer evaluation on `6504ef1` contains 28 correlated decisions 
 ## 11–13. Remaining work, dependencies and next decisions
 
 1. **P0 for release.** Keep integrated execution and the production gate closed. The original Controller, Discovery and Verification packages differ from the lab adapters. A01 remains failed. Independent containment, authorized staging scope, compatible contracts and owner release decisions are still necessary. Ask the organizers whether an isolated lab, a recorded fallback, staging or both are required and which evidence they will accept.
-2. **P0 for freezing a shared build.** Publish only this branch, using an account with write access. Then require successful remote checks on the exact revision, an independent approval and administrator confirmation of branch enforcement. The code review did not change GitHub settings.
+2. **P0 for freezing a shared build.** Require successful remote checks on the exact revision that is merged, an independent approval and administrator confirmation of branch enforcement. GitHub requires no passing checks on main today and shows no review requirement. The code review did not change GitHub settings.
 3. **P1 for a running demo.** Rehearse from a clean authorized build with recorded base and built image digests. Preserve the explicit predecessor's shutdown and run a complete same-session rehearsal. The standalone process cap of 25 is insufficient for the 29-request sequence. The Docker lab policy remains 30 per run. Keep linked receipts and budgets separate. The old evaluation and acceptance profile refuses mixed evidence. Owners must approve a compatible validation profile before rehearsal. No limits were raised. Keep the stop, failure, UI, regression and evaluation evidence together. The [acceptance guide](docs/finals/ACCEPTANCE.md) explains A12–A14, A19–A20, A22 and A24.
 4. **P1 for full acceptance.** A21 needs authorized live Google sign-in and role evidence. A23 needs a defined criterion and reviewer. Both remain NOT ASSESSED. Obtain independently held labels and reviewed registry and legitimate traffic evidence before making wider claims.
 5. **P2 for handoff.** Have a reviewer outside the team explain one case using only the redacted draft. Check native zoom and assistive technology. Retain the labelled backup from the [demo guide](DEMO_GUIDE.md), and use the [41 judge answers](JUDGE_QA.md) to keep statements consistent.
@@ -222,8 +222,8 @@ The [offline acceptance procedure](docs/finals/ACCEPTANCE.md) separately describ
 | Context | Decision | Basis |
 |---|---|---|
 | Team review | **READY** | Candidate, regression evidence and review checklist are available locally. |
-| Pull request preparation | **READY** | [Draft description](docs/finals/PULL_REQUEST.md) prepared. The [final release report](FINAL_RELEASE_REPORT.md) records its status. |
-| Merge | **NOT READY** | Independent approval, exact-revision remote checks and confirmation of required checks remain outstanding. |
+| Pull request | **OPEN as a draft** | [MayankAsutkar/kestrel-dast#32](https://github.com/MayankAsutkar/kestrel-dast/pull/32). The [final release report](FINAL_RELEASE_REPORT.md) records the remote results. |
+| Merge | **NOT READY** | Independent approval, the owner decisions and confirmation of the rules on main remain outstanding. |
 | Offline evidence demonstration | **READY** | Labelled intercepted fixtures and archived aggregates can be presented with their limits. |
 | Controlled laboratory rehearsal | **NOT READY** | The fixed-scope acceptance profile cannot certify linked work. Require owner review of the combined profile, an approved environment and a clean image build. |
 | Organizer-provided staging | **NOT READY** | Authorized scope, environment, evidence rules, credentials and integration acceptance are unavailable. |

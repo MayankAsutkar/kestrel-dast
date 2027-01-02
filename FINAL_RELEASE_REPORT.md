@@ -2,13 +2,14 @@
 
 **Recommendation** · Use this version for team review and for the labelled offline demonstration. Do not merge it, rehearse it on Docker or point it at staging yet.
 
-All local work is finished and every offline check passed. The branch is not on GitHub. On the build machine, the sign-in for the account with write access has expired, and the account in use can only read. There is therefore no pull request and no remote test result for this version.
+All local work is finished and every offline check passed. The branch is on GitHub with an open draft pull request, [MayankAsutkar/kestrel-dast#32](https://github.com/MayankAsutkar/kestrel-dast/pull/32), and all five remote jobs passed.
 
 | | |
 |---|---|
 | Branch | `integration/finals-release` |
 | Checked code | `b75f58f711043e2b978a6ca434f78a17191d804c`. It contains `Harden evidence` (`58f40fc`), a merge of the latest main and two small fixes |
 | Latest `origin/main` | `4e844f4c18b85da8603413d5aaba1fc728d62313`, fully contained in this branch |
+| Remote checks | Passed on `992b180165dea4119ec59d86a9a9689526c61807`. Later commits change only documents |
 | Checked on | One Windows machine on 2 January 2027, with two Linux-only tests run in WSL |
 | Not done | No Docker image was built or started. Nothing was deployed. No staging system, external target, live AI model or live Google sign-in was used |
 
@@ -150,9 +151,8 @@ All eighteen are fixed. Each test listed here fails on the earlier code.
 
 | Blocker | Who can clear it |
 |---|---|
-| The branch cannot be pushed. The sign-in for the account with write access has expired, and the account in use can only read | The branch author, by signing in again |
-| No remote test result exists for this version | GitHub Actions, once the branch is pushed |
 | No independent approval has been given | A reviewer other than the author |
+| GitHub requires no passing checks on `main` and shows no review requirement for the pull request. The intended rules need confirming | A repository administrator |
 | A01 remains a failed acceptance check, because the lab uses its own Controller, Discovery and Verification services | The component owners |
 | A21, live Google sign-in, has not been assessed | Someone authorized to use the Google client |
 | A23 has no agreed criterion | The organizer or a named reviewer |
@@ -205,21 +205,30 @@ The optional AI planner was replaced by a local stand-in. For the probe and the 
 
 | Version | Result |
 |---|---|
-| This version | **Not run.** The branch is not on GitHub |
+| This branch at `992b180`, run for the push | [Passed](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53286607397) |
+| This branch at `992b180`, run for the pull request | [Passed](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53286641059) |
 | `main` at `4e844f4` | [Passed](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53283516968) |
 
-Pushing the branch starts five jobs: local gates, Product server and interface, Verification and benchmarks, Warden, and Discovery. Their test, lint and formatting commands were run here. The remote jobs use Linux with Python 3.11 and 3.12. This machine used Python 3.13. The local gates job also needs Docker, so that part has not been run. The team's runbook uses Python 3.14. Every Python file compiles under it, and the 49 tests for the judge runner and the evidence contract pass.
+| Job | Passed on Linux |
+|---|---|
+| Local gates | Controller and integration tests, lint, formatting, contracts, dependencies and parsing of the Compose files |
+| Product server and interface | 328 Python and 70 Node tests, lint, and all four browser scripts in Chromium |
+| Verification and benchmarks | 157 and 131 tests, lint and the synthetic calculation |
+| Warden | 111 tests and lint, with 2 tests skipped |
+| Discovery | 14 tests and lint |
+
+The remote jobs use Python 3.11 and 3.12. This machine used Python 3.13. **No remote job builds or starts a Docker image.** The two skipped Warden tests check network isolation. They need a prepared Linux environment and were run only in WSL. The 19 standalone browser tests and the two static preview tests are not part of CI and were run only here. The team's runbook uses Python 3.14. Every Python file compiles under it, and the 49 tests for the judge runner and the evidence contract pass.
 
 ## 7. Pull request status
 
-**Not opened.** GitHub needs the branch first. The [description](docs/finals/PULL_REQUEST.md) is ready for a draft pull request to `main`.
+**Open as a draft.** [MayankAsutkar/kestrel-dast#32](https://github.com/MayankAsutkar/kestrel-dast/pull/32) targets `main` and has no reviews yet. Its text is also in [the repository](docs/finals/PULL_REQUEST.md).
 
 ## 8. Merge readiness
 
 **Not ready.** The technical checks are complete. These still have to happen:
 
-1. All five remote jobs pass on the exact commit.
-2. A repository administrator confirms which checks and reviews `main` requires.
+1. All five remote jobs pass on the exact commit that is merged.
+2. A repository administrator confirms the rules on `main`. GitHub requires no passing checks there today and shows no review requirement.
 3. Someone other than the author approves the change.
 4. The component owners decide which runs with additional checks can count towards A12, A13, A19 and A20.
 5. The team agrees to reopen the frozen source. After a merge, the lab has to be rebuilt from the new commit and rehearsed again.
@@ -255,11 +264,11 @@ Say which material is recorded and which is a fixture. None of it measures this 
 | Use | Decision |
 |---|---|
 | Team review | **Ready** |
-| Draft pull request | **Ready**, waiting for the GitHub sign-in |
+| Draft pull request | **Open** |
 | Merge into main | **Not ready** |
 | Offline demonstration | **Ready** with labelled material |
 | Docker rehearsal | **Not ready** |
 | Organizer staging | **Not ready** |
 | Production | **Not ready**. It stays disabled |
 
-Sign in to GitHub again first, push this branch and open the draft pull request. Then decide with the team whether these fixes justify reopening the frozen main. If they do, allow time for the remote checks, an independent approval, a rebuild and a Docker rehearsal. Otherwise keep main as it is for the finals and merge afterwards.
+Ask the team to review the draft pull request and to decide whether these fixes justify reopening the frozen main. If they do, allow time for an independent approval, a rebuild and a Docker rehearsal. Otherwise keep main as it is for the finals and merge afterwards.
