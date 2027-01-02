@@ -299,7 +299,7 @@ def run_challenge(
             f"Run {run_id} completed. Predictions saved before answer reveal.",
             flush=True,
         )
-        print("Inspect http://127.0.0.1:8116/#/lab now.", flush=True)
+        print("Inspect http://127.0.0.1:8116/index.html#/lab now.", flush=True)
         if pause:
             input("Press Enter to reveal the answer and deploy the fix...")
 

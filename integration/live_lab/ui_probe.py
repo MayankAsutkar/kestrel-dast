@@ -57,7 +57,7 @@ def main() -> None:
     console_base = (
         "http://127.0.0.1:8116/index.html"
         if args.direct_demo
-        else "http://127.0.0.1:8116"
+        else "http://127.0.0.1:8116/"
     )
     session = active_session()
     folder = SESSION_ROOT / session
@@ -172,7 +172,7 @@ def main() -> None:
         checks["live_origin"] = page.locator("#originBanner").is_hidden()
         for route in ROUTES:
             heading = expected_heading(route, runs)
-            page.goto(f"{console_base}/#/{route}", wait_until="domcontentloaded")
+            page.goto(f"{console_base}#/{route}", wait_until="domcontentloaded")
             try:
                 page.get_by_role("heading", name=heading, exact=True).wait_for(
                     timeout=15000
@@ -254,14 +254,14 @@ def main() -> None:
         if findings:
             fid = findings[0]["finding_id"]
             page.goto(
-                f"http://127.0.0.1:8116/#/finding?id={fid}",
+                f"{console_base}#/finding?id={fid}",
                 wait_until="domcontentloaded",
             )
             page.locator("#content h1").wait_for(timeout=15000)
             checks["finding_detail"] = (
                 page.locator("#content h1").inner_text() == findings[0]["title"]
             )
-        page.goto(f"{console_base}/#/overview", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
         page.get_by_role("heading", name="Command Center", exact=True).wait_for(
             timeout=15000
         )
@@ -285,13 +285,13 @@ def main() -> None:
                 and selected["run_id"] in page.locator("#content").inner_text()
             )
         page.set_viewport_size({"width": 390, "height": 844})
-        page.goto(f"{console_base}/#/overview", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
         page.locator("#content h1").wait_for(timeout=15000)
         checks["mobile_command_center"] = (
             page.locator("#content h1").inner_text() == "Command Center"
         )
         capture("mobile_command_center", f"ui-mobile-{revision}.png")
-        page.goto(f"{console_base}/#/challenge", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/challenge", wait_until="domcontentloaded")
         page.get_by_role("heading", name="Blind Challenge", exact=True).wait_for(
             timeout=15000
         )
@@ -315,7 +315,7 @@ def main() -> None:
         checks["presentation_route_removed"] = (
             response is not None and response.status == 404
         )
-        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
         if args.direct_demo:
             page.locator("#authBox").get_by_text("Local demo").wait_for(timeout=10000)
             checks["direct_demo_access_labeled"] = (
