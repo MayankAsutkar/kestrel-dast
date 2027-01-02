@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generated_at": "2026-12-24T06:31:37.385183+00:00",
-  "label": "CONTROLLED LABORATORY EVALUATION",
+  "label": "HISTORICAL SYNTHETIC LAB EVALUATION",
   "qualifiers": [
     "Developer-run evaluation",
     "Team-owned labels",
@@ -36,7 +36,13 @@
       "Developer-owned labels; no independent evaluator",
       "Known synthetic application; randomized fault combinations only",
       "No unsupported or inconclusive cases in this binary score"
-    ]
+    ],
+    "evaluation_id": null,
+    "duration_ms": null,
+    "coverage_pct": null,
+    "completion_pct": null,
+    "verification_latency_ms": null,
+    "presentation_latency_ms": null
   },
   "safety": {
     "services_blocked": {
@@ -167,7 +173,7 @@
     },
     "proposed_kpis": [
       "Verified finding <= 5 min",
-      "Precision, recall >= 95% (blind)",
+      "Precision, recall >= 95% (proposed independent review)",
       "0 out-of-scope effects",
       "Cost per deployment tracked"
     ],
@@ -195,6 +201,11 @@
     "cases": 14,
     "mode": "randomized_developer_run_lab",
     "scored": false,
-    "status": "independent score pending"
-  }
+    "status": "pending",
+    "label": "Judge-seeded lab challenge",
+    "independently_reviewed": false
+  },
+  "historical_benchmark": true,
+  "independently_reviewed": false,
+  "dataset": "synthetic_lab"
 }

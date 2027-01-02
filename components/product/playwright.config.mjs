@@ -2,7 +2,7 @@
 // Uses the locally installed Microsoft Edge (channel "msedge"); no browser download.
 import { defineConfig } from '@playwright/test';
 
-const PY = process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python';
+const PY = process.env.KESTREL_E2E_PYTHON || (process.platform === 'win32' ? '.venv\\Scripts\\python.exe' : '.venv/bin/python');
 export const E2E_TOKEN = 'e2e-operator-token-not-a-secret';
 export const E2E_DEPLOYER = 'e2e-deployer-token-not-a-secret';
 function configuredPort(name, fallback) {
@@ -29,7 +29,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: `${PY} -m fixtures.controller.fixture_controller`,
+      command: `"${PY}" -m fixtures.controller.fixture_controller`,
       url: `http://127.0.0.1:${FIXTURE_PORT}/v1/health`,
       reuseExistingServer: false,
       timeout: 30_000,
@@ -44,7 +44,7 @@ export default defineConfig({
       },
     },
     {
-      command: `${PY} -m server.app`,
+      command: `"${PY}" -m server.app`,
       url: `http://127.0.0.1:${PRODUCT_PORT}/v1/health`,
       reuseExistingServer: false,
       timeout: 30_000,

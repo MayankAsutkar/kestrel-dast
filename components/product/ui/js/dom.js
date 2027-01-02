@@ -78,7 +78,7 @@ export function kv(pairs) {
 }
 
 export function table(headers, rows, caption) {
-  return h('div', { class: 'tableWrap' },
+  return h('div', { class: 'tableWrap', tabindex: '0', role: 'region', 'aria-label': caption || 'Data table' },
     h('table', { 'aria-label': caption || null },
       h('thead', {}, h('tr', {}, headers.map((x) => h('th', { scope: 'col' }, x)))),
       h('tbody', {}, rows.length ? rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c))))

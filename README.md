@@ -23,14 +23,27 @@
 
 </div>
 
-## Submission at a glance
+## Finals review
+
+This branch is for controlled, synthetic evidence review. The hosted console is outside this change. Integrated execution and production activation remain blocked. The Docker lab uses dedicated Controller, Discovery and Verification adapters alongside the original Warden and Product packages. The command-line standalone lab has a smaller request allowance and cannot complete the full three-revision suite.
+
+Start with the [final release report](FINAL_RELEASE_REPORT.md), [integration report](INTEGRATION_REPORT.md), [merge audit](MERGE_AUDIT.md), [release review and rollback plan](docs/finals/RELEASE_REVIEW.md), [engineering report](FINALS_READINESS.md), [issue checklist](FINALS_CHECKLIST.md), [problem statement map](PS_COMPLIANCE.md), [five-minute presentation](DEMO_GUIDE.md), [judge questions](JUDGE_QA.md), [acceptance prerequisites](docs/finals/ACCEPTANCE.md) and [change log](CHANGELOG_FINALS.md).
+
+### Reviewing the evidence
+
+* The dashboard evaluates all seven required rules and any returned release, additional and follow-up records. A violation remains visible even if the audit fails. Partial runs retain their execution state. Missing or contradictory decisions prevent an all-clear.
+* New accepted records require reconciled Warden receipts, a valid audit, complete evidence and a committed transaction. An operator can request a halt from the dashboard. A viewer can inspect the recorded outcome.
+* Findings keep stable identities, occurrence history and resolution evidence. A repeated observation updates one local draft. High and critical tickets require an operator decision tied to the latest verified observation. A historical decision alone cannot release a new ticket. Redacted PDF, Markdown and JSON reports are unsigned.
+* Inventory labels are inferences. The 90-day traffic log and sample owners are synthetic. Routes seen only in that log are excluded from the observed API download. Open **API Inventory → Compare synthetic registry records** to see the same recorded fixture under two reviewed registry assumptions. The separate JSON file reader stays in the browser. Downloaded inferred OpenAPI is limited to observed, referenced operations.
+
+## Archived results at a glance
 
 | | Recorded laboratory results |
 | --- | --- |
 | End-to-end lifecycle | Secure baseline → faulty revision → corrected revision |
 | Findings | 7 identified and 7 resolved after fresh retesting |
-| Synthetic evaluation | 28 cases; 100% precision, recall and F1 |
-| Median verification time | 6.54 seconds across three positive runs |
+| Historical synthetic evaluation | 28 decisions on four configurations with developer-owned labels. See the sample limits below. |
+| Historical median time to first confirmed finding | 6.54 seconds across three positive runs |
 
 [Watch the demonstration video](https://drive.google.com/file/d/1v7kHzB4fEasKV-8g8KQ9OdSs6wzlZtkc/view?usp=drive_link) · [Explore the product screenshots](#product-experience) · [Review the evaluation methodology](#evaluation-and-benchmarks)
 
@@ -38,7 +51,7 @@
 
 KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype designed for business integrity and application security in B2B travel platforms. The final hackathon submission demonstrates its end-to-end verification lifecycle in a controlled synthetic laboratory.
 
-KESTREL brings together deployment intelligence, application discovery, reviewed business-rule verification, independent safety governance, evidence assessment and fresh retesting after remediation. The full set of fixed, reviewed checks runs for every version. An optional AI planner can add tests from an approved list; it cannot remove a check, choose an address or decide a result.
+KESTREL combines deployment history, discovery, reviewed business rules, safety controls, evidence and retesting. The synthetic lab retains the fixed plan. The optional planner introduced in PR #31 can only select additional checks from its approved list. It cannot suppress the fixed plan, select an address or decide a verdict. The offline integration tests used a local stand-in. No external model was contacted.
 
 ### The problem
 
@@ -55,7 +68,7 @@ B2B travel platforms coordinate bookings, agencies, suppliers, prices, payments 
 
 ## Product experience
 
-The Command Center brings together run status, application intelligence, findings and historical verification records.
+The Command Center brings together run status, application intelligence, findings and historical verification records. Screenshots below depict an earlier build.
 
 ![Command Center](components/product/evidence/screenshots/final/console-overview-1440x900.png)
 
@@ -101,7 +114,7 @@ KESTREL classifies outcomes according to evidence strength and availability. Con
 
 ## Controlled laboratory demonstration
 
-The isolated laboratory demonstrates a three-revision lifecycle on synthetic travel applications:
+The archived demonstration used three revisions of a synthetic travel application.
 
 | Revision | Scenario | Open findings | Resolved findings |
 | --- | --- | ---: | ---: |
@@ -109,9 +122,9 @@ The isolated laboratory demonstrates a three-revision lifecycle on synthetic tra
 | V2 | Controlled faulty revision | 7 | 0 |
 | V3 | Corrected revision, followed by fresh retest | 0 | 7 |
 
-Historical findings are retained; the corrected revision must provide new secure evidence before resolution.
+The table describes a recorded synthetic scenario. Resolution requires new, accepted evidence for the affected rule. A closed case can reopen.
 
-### Business use case: refund integrity
+### Refund integrity example
 
 A refund larger than the amount originally paid can indicate a business-integrity violation even when an application request succeeds.
 
@@ -132,7 +145,7 @@ The integrated engineering profile enforces deny-all execution controls. Product
 
 ## Evaluation and benchmarks
 
-### Developer-controlled laboratory evaluation
+### Historical developer-controlled laboratory evaluation
 
 | Metric | Recorded result |
 | --- | ---: |
@@ -148,7 +161,7 @@ The integrated engineering profile enforces deny-all execution controls. Product
 | External model calls (recorded before the optional AI planner was added) | 0 |
 | External model API cost | 0 |
 
-**Evaluation scope:** Measured results from the developer-controlled synthetic evaluation at frozen implementation `6504ef1`, across four configurations using developer-owned ground-truth labels. The reported median uses three positive runs. Performance and accuracy figures apply to these evaluated laboratory scenarios.
+These measurements came from the developer-controlled synthetic evaluation at frozen implementation `6504ef1`, across four configurations using developer-owned ground-truth labels. The reported median uses three positive runs. Performance and accuracy figures apply to these evaluated laboratory scenarios.
 
 A separate documented laboratory trial observed six main fixture API routes, complete coverage of the four secondary fixture routes and zero out-of-scope sentinel hits within the approved experimental scope.
 
@@ -221,7 +234,17 @@ The [legacy directory](legacy/README.md) preserves earlier prototype assets in t
 
 The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-[PR #27](https://github.com/MayankAsutkar/kestrel-dast/pull/27) was merged into the default branch. Its merge commit passed the [recorded core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51338460249), and the subsequent [README screenshot update workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51345482553) also passed. [PR #28](https://github.com/MayankAsutkar/kestrel-dast/pull/28) (live-lab admission and evidence-contract fixes) was then merged; its merge commit passed the [core integration workflow](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/51402512224). Current CI status is tracked by the badge above and the [Actions page](https://github.com/MayankAsutkar/kestrel-dast/actions).
+The latest reviewed [main workflow at 4e844f4](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53283516968) passed. The [final release report](FINAL_RELEASE_REPORT.md) gives the results and remote status of this branch, and the [local validation record](FINALS_READINESS.md) lists the commands. The badge above tracks main.
+
+For a quick offline UI regression, install the locked Product development dependencies once and use a local Chrome installation. The three browser checks intercept requests and require no user account or running services.
+
+```text
+npm ci --prefix components/product --ignore-scripts --no-audit --no-fund
+npm test --prefix components/product
+node Kestrel_UI_Check.cjs
+node components/product/tests/finals_browser.cjs
+node components/product/tests/ui/handoff_browser.cjs
+```
 
 ## Business impact and expansion opportunities
 

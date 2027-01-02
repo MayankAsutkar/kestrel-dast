@@ -55,3 +55,13 @@ def test_integrated_discovery_fails_closed_without_service_credential(
     response = client.post("/v1/discover", json=envelope(payload()))
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "dependency_unavailable"
+
+
+def test_deeply_nested_body_is_refused_as_an_invalid_request(monkeypatch, tmp_path):
+    monkeypatch.delenv("KESTREL_SERVICE_TOKEN", raising=False)
+    client = TestClient(create_app(tmp_path), raise_server_exceptions=False)
+    response = client.post(
+        "/v1/discover", content=b"[" * 60_000, headers={"Idempotency-Key": "nested"}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_schema"

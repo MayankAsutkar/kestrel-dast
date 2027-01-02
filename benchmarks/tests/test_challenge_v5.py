@@ -313,3 +313,74 @@ def test_cli_auto_seed_and_bad_measured_latency(tmp_path: Path, capsys) -> None:
     with pytest.raises(ValueError, match="total_run_ms"):
         record(challenge_id, path, base=base)
     assert not (base / "private" / challenge_id / "predictions.private.json").exists()
+
+
+@pytest.mark.parametrize(
+    "problem",
+    (
+        "foreign_session",
+        "linked",
+        "different_build",
+        "duplicate",
+        "review",
+        "same_revision",
+        "session",
+        "implementation_sha",
+        "image_digest",
+    ),
+)
+def test_malformed_selected_records_do_not_enter_scores(tmp_path, problem):
+    source, base = _source(tmp_path)
+    prepare(source, base=base)
+    challenge = select("review", 2, base=base)["challenge_id"]
+    records = []
+    for i in (1, 2):
+        ident = f"run-fresh-{i}"
+        bind(challenge, i, ident, base=base)
+        row = _run(ident, f"lab-bench-{10 + i}", [])
+        row.update(
+            session="current",
+            implementation_sha="a" * 40,
+            image_digest="sha256:" + "1" * 64,
+        )
+        records.append(row)
+    if problem == "foreign_session":
+        records[0]["session"] = "other"
+    elif problem == "linked":
+        records[0]["detail"]["extra_tests"] = {"status": "incomplete", "rules": []}
+    elif problem == "different_build":
+        records[0]["implementation_sha"] = "b" * 40
+    elif problem == "same_revision":
+        records[0]["revision"] = records[0]["detail"]["revision"] = records[1][
+            "revision"
+        ]
+    elif problem == "review":
+        records[0]["detail"]["review_required"] = True
+    elif problem in ("session", "implementation_sha", "image_digest"):
+        records[0]["detail"][problem] = "contradiction"
+    else:
+        records.append(records[1])
+    path = tmp_path / "records.json"
+    _write(path, records)
+    with pytest.raises(ValueError):
+        record(challenge, path, base=base)
+    assert not (base / "private" / challenge / "predictions.private.json").exists()
+
+
+def test_modified_predictions_block_score_release(tmp_path):
+    source, base = _source(tmp_path)
+    prepare(source, base=base)
+    challenge = select("trial", 1, base=base)["challenge_id"]
+    bind(challenge, 1, "run-first", base=base)
+    records = tmp_path / "records.json"
+    _write(records, [_run("run-first", "lab-bench-15", [])])
+    record(challenge, records, base=base)
+    path = base / "private" / challenge / "predictions.private.json"
+    data = json.loads(path.read_text())
+    data["actual_results"][0]["run_id"] = "run-elsewhere"
+    _write(path, data)
+    with pytest.raises(ValueError, match="bindings"):
+        finalize(challenge, base=base)
+    assert (
+        json.loads((base / "public" / "public.json").read_text())["scorecard"] is None
+    )

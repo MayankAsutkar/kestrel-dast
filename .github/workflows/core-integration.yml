@@ -3,6 +3,8 @@ on:
   push:
     branches:
       - main
+      - fix/finals-readiness
+      - integration/finals-release
       - completion/yasharth-engineering
       - completion/mayank-runtime
       - integration/mayank-completion
@@ -13,6 +15,8 @@ on:
       - feature/controller
   pull_request:
     paths:
+      - Kestrel_UI_Check.cjs
+      - Kestrel_Merge_Check.cjs
       - components/**
       - contracts/**
       - integration/**
@@ -63,7 +67,17 @@ jobs:
           ruff format --check .
           python -m pip check
           # package.json lists every UI unit test file, including the lab lifecycle tests.
+          npm ci --ignore-scripts --no-audit --no-fund
           npm test
+          npx --no-install playwright install --with-deps chromium
+      - name: Offline lab presentation and verdicts
+        env:
+          KESTREL_UI_BROWSER: chromium
+        run: |
+          node Kestrel_UI_Check.cjs
+          node Kestrel_Merge_Check.cjs
+          node components/product/tests/finals_browser.cjs
+          node components/product/tests/ui/handoff_browser.cjs
 
   verification-and-benchmarks:
     runs-on: ubuntu-latest
@@ -119,4 +133,5 @@ jobs:
         run: |
           python -m pytest -q
           ruff check .
+          ruff format --check .
           python -m pip check

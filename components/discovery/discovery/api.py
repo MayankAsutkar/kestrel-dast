@@ -70,7 +70,7 @@ async def parse(request, dto):
         if envelope.schema_version != VERSION:
             raise Problem(409, "invalid_schema", "Expected contract version 1.0")
         return dto.model_validate(envelope.data)
-    except (ValidationError, ValueError, UnicodeDecodeError):
+    except (ValidationError, ValueError, UnicodeDecodeError, RecursionError):
         raise Problem(400, "invalid_schema", "Invalid request fields") from None
 
 
@@ -94,7 +94,10 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     mode = mode or os.getenv("KESTREL_MODE", "standalone")
     service_token = os.getenv("KESTREL_SERVICE_TOKEN", "")
-    ready = mode == "standalone" and os.getenv("KESTREL_CONTRACT_VERSION", VERSION) == VERSION
+    ready = (
+        mode == "standalone"
+        and os.getenv("KESTREL_CONTRACT_VERSION", VERSION) == VERSION
+    )
     corpora = load_fixtures(fixture_dir) if ready else {}
     ready = ready and bool(corpora)
     if ready:
@@ -102,7 +105,9 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
         directory.mkdir(parents=True, exist_ok=True)
         database = directory / "discovery-v1.sqlite"
         with closing(sqlite3.connect(database)) as conn, conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS snapshots (ref TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS snapshots (ref TEXT PRIMARY KEY, value TEXT NOT NULL)"
+            )
             conn.execute("""CREATE TABLE IF NOT EXISTS fixture_events (
                 target TEXT, event_id TEXT, digest TEXT NOT NULL,
                 PRIMARY KEY (target, event_id)
@@ -119,10 +124,10 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
             # Contract V1 peer routes use the dedicated Discovery credential
             # provisioned to Controller. Candidate routes retain their own
             # scoped authorization mechanism.
-            peer_route = (
-                request.url.path in {"/v1/discover", "/v1/impact"}
-                or request.url.path.startswith("/v1/snapshots/")
-            )
+            peer_route = request.url.path in {
+                "/v1/discover",
+                "/v1/impact",
+            } or request.url.path.startswith("/v1/snapshots/")
             if peer_route:
                 if mode == "integrated" and not service_token:
                     raise Problem(
@@ -132,74 +137,142 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
                     )
                 if service_token:
                     expected = f"Bearer {service_token}".encode("utf-8")
-                    presented = request.headers.get("authorization", "").encode(
-                        "utf-8"
-                    )
+                    presented = request.headers.get("authorization", "").encode("utf-8")
                     if not hmac.compare_digest(presented, expected):
                         raise Problem(
                             401, "unauthenticated", "Service authentication required"
                         )
             return await call_next(request)
         except Problem as exc:
-            return respond(request, status=exc.status, error={
-                "code": exc.code, "message": exc.message, "retryable": False,
-            })
+            return respond(
+                request,
+                status=exc.status,
+                error={
+                    "code": exc.code,
+                    "message": exc.message,
+                    "retryable": False,
+                },
+            )
         except sqlite3.OperationalError:
-            return respond(request, status=503, error={
-                "code": "dependency_unavailable", "message": "Snapshot store unavailable", "retryable": True,
-            })
+            return respond(
+                request,
+                status=503,
+                error={
+                    "code": "dependency_unavailable",
+                    "message": "Snapshot store unavailable",
+                    "retryable": True,
+                },
+            )
         except Exception:
-            return respond(request, status=500, error={
-                "code": "failed", "message": "Unexpected discovery error", "retryable": False,
-            })
+            return respond(
+                request,
+                status=500,
+                error={
+                    "code": "failed",
+                    "message": "Unexpected discovery error",
+                    "retryable": False,
+                },
+            )
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
-        return respond(request, status=exc.status_code, error={
-            "code": "unknown_route", "message": "Unknown route or method", "retryable": False,
-        })
+        return respond(
+            request,
+            status=exc.status_code,
+            error={
+                "code": "unknown_route",
+                "message": "Unknown route or method",
+                "retryable": False,
+            },
+        )
 
     def require_ready():
         if not ready:
-            raise Problem(503, "dependency_unavailable", "Offline discovery is unavailable in this mode")
+            raise Problem(
+                503,
+                "dependency_unavailable",
+                "Offline discovery is unavailable in this mode",
+            )
 
     def snapshot(conn, key):
-        row = conn.execute("SELECT value FROM snapshots WHERE ref = ?", (key,)).fetchone()
+        row = conn.execute(
+            "SELECT value FROM snapshots WHERE ref = ?", (key,)
+        ).fetchone()
         if row is None:
             raise Problem(404, "unknown_record", "Snapshot not found")
         return json.loads(row[0])
 
     def mutate(request, operation, payload, execute):
         try:
-            key = Envelope.model_validate({
-                "schema_version": VERSION, "request_id": request.headers.get("Idempotency-Key"), "data": {},
-            }).request_id
+            key = Envelope.model_validate(
+                {
+                    "schema_version": VERSION,
+                    "request_id": request.headers.get("Idempotency-Key"),
+                    "data": {},
+                }
+            ).request_id
         except ValidationError:
-            raise Problem(400, "invalid_schema", "A valid Idempotency-Key is required") from None
+            raise Problem(
+                400, "invalid_schema", "A valid Idempotency-Key is required"
+            ) from None
         digest = ref("request", payload.model_dump(by_alias=True))
         with closing(sqlite3.connect(database, timeout=2)) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
-                "SELECT digest, result FROM requests WHERE operation = ? AND key = ?", (operation, key)
+                "SELECT digest, result FROM requests WHERE operation = ? AND key = ?",
+                (operation, key),
             ).fetchone()
             if existing:
                 if existing[0] != digest:
-                    raise Problem(409, "conflict", "Idempotency key already used with different inputs")
+                    raise Problem(
+                        409,
+                        "conflict",
+                        "Idempotency key already used with different inputs",
+                    )
                 return json.loads(existing[1])
             result = execute(conn)
-            conn.execute("INSERT INTO requests VALUES (?, ?, ?, ?)", (operation, key, digest, canonical(result)))
+            conn.execute(
+                "INSERT INTO requests VALUES (?, ?, ?, ?)",
+                (operation, key, digest, canonical(result)),
+            )
             return result
 
     @app.get("/v1/health")
     @app.get("/v1/capabilities")
     async def health(request: Request):
-        return respond(request, status=200 if ready else 503, data=dict(
-            mode=mode, revision="0.2.0", contract_version=VERSION, ready=ready,
-            capabilities=["offline_inventory", "snapshot", "impact", "inferred_openapi"] if ready else [],
-            evidence_schema_ids=["discovery-fixture-metadata-v1"] if ready else [],
-        )) if ready else respond(request, status=503, error={
-            "code": "dependency_unavailable", "message": "Discovery is not ready", "retryable": False,
-        })
+        return (
+            respond(
+                request,
+                status=200 if ready else 503,
+                data=dict(
+                    mode=mode,
+                    revision="0.2.0",
+                    contract_version=VERSION,
+                    ready=ready,
+                    capabilities=[
+                        "offline_inventory",
+                        "snapshot",
+                        "impact",
+                        "inferred_openapi",
+                    ]
+                    if ready
+                    else [],
+                    evidence_schema_ids=["discovery-fixture-metadata-v1"]
+                    if ready
+                    else [],
+                ),
+            )
+            if ready
+            else respond(
+                request,
+                status=503,
+                error={
+                    "code": "dependency_unavailable",
+                    "message": "Discovery is not ready",
+                    "retryable": False,
+                },
+            )
+        )
 
     @app.post("/v1/discover")
     async def discover(request: Request):
@@ -209,26 +282,50 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
 
         def execute(conn):
             if profile.environment != "synthetic_lab" or not profile.authorized:
-                raise Problem(403, "denied", "Only enabled synthetic fixture profiles are supported")
+                raise Problem(
+                    403,
+                    "denied",
+                    "Only enabled synthetic fixture profiles are supported",
+                )
             now = datetime.now(UTC)
-            if min(datetime.fromisoformat(profile.expires_at), datetime.fromisoformat(payload.limits.deadline_at)) <= now:
+            if (
+                min(
+                    datetime.fromisoformat(profile.expires_at),
+                    datetime.fromisoformat(payload.limits.deadline_at),
+                )
+                <= now
+            ):
                 raise Problem(422, "expired", "Profile or request deadline has expired")
             if payload.event:
                 raise Problem(422, "unsupported", "Live change events are unsupported")
-            corpus, inventory_context = corpora.get((profile.target_ref, profile.revision), ({}, None))
+            corpus, inventory_context = corpora.get(
+                (profile.target_ref, profile.revision), ({}, None)
+            )
             selected = set(payload.approved_observation_refs)
             if not selected or not selected <= corpus.keys():
-                raise Problem(422, "insufficient_evidence", "Fixture references are missing or outside the revision")
+                raise Problem(
+                    422,
+                    "insufficient_evidence",
+                    "Fixture references are missing or outside the revision",
+                )
             rows = [corpus[key] for key in sorted(selected)]
             if not {row.identity_ref for row in rows} <= set(profile.identity_refs):
                 raise Problem(403, "denied", "Fixture identity outside the profile")
             # A caller-selected subset cannot establish absence across the reviewed window.
             record = build_snapshot(
-                profile.target_ref, profile.revision, payload.run_id, rows,
-                inventory_context=inventory_context if selected == corpus.keys() else None,
+                profile.target_ref,
+                profile.revision,
+                payload.run_id,
+                rows,
+                inventory_context=inventory_context
+                if selected == corpus.keys()
+                else None,
             )
             result = record["snapshot"]
-            conn.execute("INSERT OR IGNORE INTO snapshots VALUES (?, ?)", (result["snapshot_ref"], canonical(record)))
+            conn.execute(
+                "INSERT OR IGNORE INTO snapshots VALUES (?, ?)",
+                (result["snapshot_ref"], canonical(record)),
+            )
             return snapshot(conn, result["snapshot_ref"])["snapshot"]
 
         data = await run_in_threadpool(mutate, request, "discover", payload, execute)
@@ -242,13 +339,19 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
         def execute(conn):
             current = snapshot(conn, payload.snapshot_ref)
             event = payload.event
-            if (event.target_ref, event.revision) != (current["snapshot"]["target_ref"], current["snapshot"]["revision"]):
-                raise Problem(409, "conflict", "Change event and snapshot scopes differ")
+            if (event.target_ref, event.revision) != (
+                current["snapshot"]["target_ref"],
+                current["snapshot"]["revision"],
+            ):
+                raise Problem(
+                    409, "conflict", "Change event and snapshot scopes differ"
+                )
             previous = None
             if payload.previous_snapshot_ref:
                 previous = snapshot(conn, payload.previous_snapshot_ref)
                 if (event.target_ref, event.previous_revision) != (
-                    previous["snapshot"]["target_ref"], previous["snapshot"]["revision"]
+                    previous["snapshot"]["target_ref"],
+                    previous["snapshot"]["revision"],
                 ):
                     raise Problem(409, "conflict", "Previous snapshot scope differs")
             event_digest = ref("fixture-event", event.model_dump())
@@ -257,7 +360,9 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
                 (event.target_ref, event.event_id),
             ).fetchone()
             if existing and existing[0] != event_digest:
-                raise Problem(409, "conflict", "Fixture event ID reused with different metadata")
+                raise Problem(
+                    409, "conflict", "Fixture event ID reused with different metadata"
+                )
             conn.execute(
                 "INSERT OR IGNORE INTO fixture_events VALUES (?, ?, ?)",
                 (event.target_ref, event.event_id, event_digest),
@@ -277,8 +382,12 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
             result = inferred_spec(result)
         return respond(request, data=result)
 
-    if candidate_backend is not None or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic":
+    if (
+        candidate_backend is not None
+        or os.getenv("KESTREL_CANDIDATE_REGISTRATION") == "synthetic"
+    ):
         from contracts.candidate_runtime import configure_candidate
+
         configure_candidate(app, "discovery", candidate_backend)
     return app
 
@@ -286,4 +395,6 @@ def create_app(state_dir=None, mode=None, fixture_dir=FIXTURES, candidate_backen
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(create_app(), host="127.0.0.1", port=int(os.getenv("KESTREL_PORT", "8102")))
+    uvicorn.run(
+        create_app(), host="127.0.0.1", port=int(os.getenv("KESTREL_PORT", "8102"))
+    )

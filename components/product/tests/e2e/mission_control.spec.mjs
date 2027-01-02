@@ -46,6 +46,36 @@ test('login links return to the public landing page', async ({ page }) => {
   await expect(page.locator('.loginLinks a[href="/demo.html"]')).toHaveCount(0);
 });
 
+test('Launch Console asks a signed-out visitor to sign in, then opens the console', async ({ page }) => {
+  await page.goto('/landing.html');
+  await page.locator('.headerCta').click();
+  await page.fill('#tokenInput', E2E_TOKEN);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Command Center' })).toBeVisible();
+});
+
+test('a persistent event gap is reported and polled at the normal pace', async ({ page }) => {
+  await signIn(page);
+  const reply = (data) => ({ json: { schema_version: '1.0', request_id: 'gap', data } });
+  let reads = 0;
+  await page.route('**/api/v1/runs/gap-run', (route) => route.fulfill(reply({
+    run_id: 'gap-run', target_ref: 'tgt-fixture', revision: 'rev-1', status: 'running', stage: 'EXECUTE',
+    started_at: '2026-05-01T12:00:00Z', ended_at: null,
+  })));
+  await page.route('**/api/v1/runs/gap-run/events?**', (route) => {
+    reads += 1;
+    return route.fulfill(reply({ next_cursor: null, items: [{ seq: 2, stage: 'DETECT', status: 'completed',
+      source: 'fixture', reason_code: 'recorded', summary: 'Recorded event', evidence_refs: [],
+      occurred_at: '2026-05-01T12:00:00Z' }] }));
+  });
+  await page.goto('/#/scan?run=gap-run');
+  await expect(page.locator('#content')).toContainText('Event sequence gap detected');
+  await page.waitForTimeout(1200);
+  // One immediate refetch, then the two second interval. Never a request loop.
+  expect(reads).toBeLessThanOrEqual(3);
+  await expect(page.locator('#content')).toContainText('Refetching the full ordered stream.');
+});
+
 for (const status of [200, 501]) {
   test(`a late Candidate ${status} cannot replace the next page`, async ({ page }) => {
     await signIn(page);
@@ -309,7 +339,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   }
 
   await page.screenshot({
-    path: 'evidence/screenshots/refinement/deployment-intelligence-fixture.png',
+    path: 'test-results/evidence/screenshots/refinement/deployment-intelligence-fixture.png',
     fullPage: true,
   });
 
@@ -352,7 +382,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   ).toHaveAttribute('aria-pressed', 'false');
 
   await page.screenshot({
-    path: 'evidence/screenshots/refinement/mission-replay-fixture.png',
+    path: 'test-results/evidence/screenshots/refinement/mission-replay-fixture.png',
     fullPage: true,
   });
 
@@ -382,7 +412,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   );
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-findings.png',
+    path: 'test-results/evidence/screenshots/fixture-findings.png',
     fullPage: true,
   });
 
@@ -426,7 +456,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   await expect(page.locator('#content')).toContainText('Completeness: unknown');
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-warden.png',
+    path: 'test-results/evidence/screenshots/fixture-warden.png',
     fullPage: true,
   });
 
@@ -441,7 +471,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   await expect(page.locator('#content')).toContainText('completed');
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-overview.png',
+    path: 'test-results/evidence/screenshots/fixture-overview.png',
     fullPage: true,
   });
 

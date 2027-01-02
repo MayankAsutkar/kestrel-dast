@@ -23,6 +23,7 @@ from .evidence_contract import (
     load_session_provenance,
     write_session_provenance,
 )
+from .run_review import peer_ready, run_status_lines
 
 SESSION_ROOT = STATE / "docker" / "sessions"
 ACTIVE = STATE / "docker" / "active.json"
@@ -253,15 +254,27 @@ def write_session(session: str, config: dict, *, direct_demo: bool = False) -> N
     )
 
 
+def _bind_controller_build(session: str, implementation: dict) -> None:
+    """Bind this session's captured image and source identity before Compose starts."""
+    path = SESSION_ROOT / session / "secrets" / "controller.json"
+    settings = json.loads(path.read_text())
+    settings.update(
+        LAB_IMPLEMENTATION_SHA=implementation["implementation_sha"],
+        LAB_IMAGE_DIGEST=implementation["image_digest"],
+        LAB_IMPLEMENTATION_DIRTY=json.dumps(implementation["implementation_dirty"]),
+    )
+    path.write_text(json.dumps(settings))
+
+
 def wait_ready(url: str, *, ready: bool = False) -> None:
+    # Controller has an unwrapped health record. Product returns the V1 envelope.
+    service = "controller" if ready else "product"
     for _ in range(90):
         try:
             response = httpx.get(url, timeout=1, trust_env=False)
-            if response.status_code == 200 and (
-                not ready or response.json().get("ready")
-            ):
+            if peer_ready(service, response):
                 return
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError, TypeError, OSError):
             pass
         time.sleep(0.3)
     raise RuntimeError(f"service unavailable: {url}")
@@ -331,6 +344,7 @@ def start(predecessor_session: str | None = None, *, direct_demo: bool = False) 
             implementation,
             predecessor_session=predecessor_session,
         )
+        _bind_controller_build(session, implementation)
         compose(session, "up", "-d", "--no-build")
         wait_ready("http://127.0.0.1:8112/health", ready=True)
         wait_ready("http://127.0.0.1:8116/v1/health")
@@ -436,15 +450,9 @@ def status() -> None:
             trust_env=False,
         )
         response.raise_for_status()
-        for item in response.json():
-            print(
-                item["run_id"],
-                item["revision"],
-                item["status"],
-                f"fixed checks: {item['detail'].get('verification', {}).get('outcome', '-')};",
-                f"open findings in this run: {sum(f['status'] == 'open' for f in item['detail'].get('findings', []))}",
-            )
-    except httpx.HTTPError as exc:
+        for line in run_status_lines(response.json(), show_open_count=True):
+            print(line)
+    except (httpx.HTTPError, ValueError, TypeError, OSError) as exc:
         print(f"controller unavailable: {type(exc).__name__}")
 
 

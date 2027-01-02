@@ -206,7 +206,7 @@ graphSearch.addEventListener('input', () => {
   const node = $$('.graphNode').find(item => item.dataset.node.toLowerCase().includes(query));
   if (query && node) {
     if (graph3D) graph3D.select(node.dataset.node);
-    node.classList.add('selected');
+    $$('.graphNode').forEach(other => other.classList.toggle('selected', other === node));
     $('#graphInspector').textContent = `${node.dataset.node.toUpperCase()} · Synthetic node selected from search.`;
   }
 });

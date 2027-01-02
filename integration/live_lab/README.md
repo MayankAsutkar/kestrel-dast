@@ -1,5 +1,11 @@
 # V5 isolated live laboratory
 
+## Finals scope
+
+Use the [saved evidence walkthrough](../../DEMO_GUIDE.md) for an offline presentation. Read the [full acceptance prerequisites and A01–A25 breakdown](../../docs/finals/ACCEPTANCE.md) before planning a rehearsal. The historical score and matrix belong to different builds. Neither certifies this checkout.
+
+The lab records verification, execution, reconciliation and audit state separately. A run can retain a violation while sign-off is withheld. A halt requires the operator role. Reports, case history and ticket drafts are local. High and critical decisions identify a role, without individual reviewer attribution. Ticket delivery requires approval for the current observation. The fixed-run acceptance profile cannot certify additional linked work. Obtain component-owner agreement on accounting and evidence before a new rehearsal.
+
 ## Direct local demo (no browser sign-in)
 
 For a presentation on your own computer, use `py -3.14 -m integration.live_lab.docker_cli start --direct-demo`. If a session is already running, stop it first with `py -3.14 -m integration.live_lab.docker_cli stop`; its evidence is retained. Open `http://127.0.0.1:8116/landing.html` and click **Launch Console** to enter Command Center without Google or token entry.
@@ -8,13 +14,15 @@ This opt-in mode gives anyone who can access this computer's loopback port lab o
 
 Use `py -3.14 -m integration.live_lab.ui_probe --direct-demo` for browser validation of this mode. Its separately named report is not authenticated-mode acceptance evidence: it deliberately does not claim signed-out redirects or a logout access gate. Google login still requires real project-owned OAuth credentials, the exact registered callback, enrollment, and an interactive test; a deployment-branch merge cannot supply those credentials.
 
+## Quick demonstration in an already authorized isolated environment
+
 From the repository root in Windows PowerShell, with Docker Desktop and Python installed:
 
 ```powershell
 .\integration\live_lab\docker-demo.ps1 start
 ```
 
-This builds the pinned image, creates a private session under ignored `.live-lab-local/docker/sessions/`, starts eight containers, checks Controller and Product health, and sends an authenticated V1 deployment event. It preserves prior sessions and Docker volumes. Open `http://127.0.0.1:8116/#/lab` and sign in with the operator or viewer token in the session's `operator.json` printed at startup. The Controller API is bound to `127.0.0.1:8112`. Only those two host ports are published.
+This builds a local image using pinned Python dependencies and a mutable Python base tag, creates a private session under ignored `.live-lab-local/docker/sessions/`, starts eight containers, checks Controller and Product health, and sends an authenticated V1 deployment event. It preserves prior sessions and Docker volumes. Open `http://127.0.0.1:8116/#/lab` and sign in with the operator or viewer token in the session's `operator.json` printed at startup. The Controller API is bound to `127.0.0.1:8112`. Only those two host ports are published.
 
 ```powershell
 .\integration\live_lab\docker-demo.ps1 status
@@ -23,7 +31,9 @@ This builds the pinned image, creates a private session under ignored `.live-lab
 .\integration\live_lab\docker-demo.ps1 stop
 ```
 
-For developer validation after V3 completes, run `python -m integration.live_lab.regression`, `python -m integration.live_lab.ui_probe`, then `python -m integration.live_lab.acceptance`. The rendered UI probe needs local Playwright and Chrome or Edge; it writes a screenshot only to the ignored session directory. The acceptance report prints its own path.
+The quick sequence alone cannot reproduce 22 passes. A13 requires a failure record from this session. A14 requires a matching UI capture. A20 requires an isolated, frozen evaluation with the corresponding four runs, labels and decisions. A22 requires the regression evidence. A24 needs the named prior session and its verified shutdown. The full profile also requires A01, A21 and A23. Missing required evidence returns a failing exit code. Use a copy of an existing private bundle for offline replay as described in the [acceptance guide](../../docs/finals/ACCEPTANCE.md).
+
+The separate Python process launcher has an existing 25-request cap. Its health output reports that the full 29-request fixture cannot fit. Do not treat a process health response as proof of full execution.
 
 Wait for each run to complete before switching revisions. V2 changes the separately running main application to its planted vulnerable revision and emits a deployment event. V3 fixes it and triggers a fresh retest. `stop` removes only this Compose project's containers and networks while retaining evidence and audit state. The operator can halt a current run in the Command Center; viewer credentials are read-only.
 
@@ -60,12 +70,12 @@ The script needs Python 3.11 or later with `httpx` and `pydantic` (`python -m pi
 .\integration\live_lab\docker-demo.ps1 release --page invoice
 ```
 
-The second command publishes the same page without the bug, so the finding is retested and closed. Available bugs are `cross_agency`, `no_login`, `forged_token`, `admin_access`, `stale_login` and `stale_payments` (an expired login can read payment records). With `--secret`, the script chooses the bugs itself; `reveal` shows its choice afterwards.
+The second command publishes the same fixture page without the planted fault. Closure requires a fresh secure result and accepted evidence. Available bugs are `cross_agency`, `no_login`, `forged_token`, `admin_access`, `stale_login` and `stale_payments` (an expired login can read payment records). With `--secret`, the script chooses the bugs itself; `reveal` shows its choice afterwards.
 
 - **New pages:** Discovery reads the page name from the deployed script. Warden opens it only if it saw that name itself in the same run, and only in this synthetic lab. This works for pages under one booking (`/api/bookings/{id}/NAME`), not for any address.
 - **AI planner (optional):** `ai-key` asks for a Gemini key, stores it in the Git-ignored `.live-lab-local` folder and makes one test call. `ai-check` repeats the test call. Restart the lab afterwards. Without a key the planner is off. It receives route and field names of the synthetic application, and which checks passed or failed, never logins, tokens or booking data. On Gemini's free tier Google may use that content to improve its products.
 - **What the AI may do:** choose extra login tests from an approved list, at most six each time, twice per scan. First it sees what changed. Then it sees which checks passed or failed and chooses what to test next, or stops. It cannot remove a check, name an address or decide a result. If it fails or is slow, all other checks still run.
 - **Login tests on added pages:** always run, with or without the AI. `stale_payments` is on an older page outside the fixed suite, so a scan finds it only if the AI chooses that test.
 - **Budgets:** the fixed suite, the new-page checks and the two rounds of extra login tests use separate Warden runs, each limited to 30 requests. A run therefore sends more than the 29 requests of the fixed suite.
-- **Approval:** high and critical findings wait for the operator to approve or dismiss them. A ticket can be downloaded only after approval. A decision never closes a finding, and the lab does not message anyone.
+- **Approval:** high and critical findings wait for the operator to approve or dismiss them. A high or critical ticket requires confirmation for download. An authenticated reader can retrieve a confirmed current ticket. A mismatch or rejection blocks delivery. A decision never closes a finding, and the lab does not message anyone.
 - **Traffic:** the 90-day log is sample data. Addresses seen only in traffic are listed for review and are not tested.

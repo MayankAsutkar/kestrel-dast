@@ -8,10 +8,12 @@ integrated Controller.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
 import secrets
+import ssl
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -38,6 +40,7 @@ from server.google_auth import (
     OAuthTransactionStore,
     WindowRateLimiter,
 )
+from server.lab_tickets import TicketAction, TicketState, ticket_downloadable
 from server.schemas import (
     Approval,
     ApprovalDecisionRequest,
@@ -85,6 +88,12 @@ CSP = (
     "connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; "
     "frame-ancestors 'none'"
 )
+
+
+@functools.lru_cache(maxsize=1)
+def tls_context() -> ssl.SSLContext:
+    """One verifying TLS context instead of reloading the CA bundle for every Controller call."""
+    return httpx.create_ssl_context(trust_env=False)
 
 
 class ProductError(Exception):
@@ -343,9 +352,20 @@ def create_app(
             "/index.html",
             "/js/boot.js",
             "/js/app.js",
+            "/js/api.js",
+            "/js/dom.js",
             "/js/pages.js",
             "/js/lab_pages.js",
+            "/js/lab_inventory.js",
+            "/js/lab_handoff.js",
+            "/js/lab_report.js",
+            "/js/lab_pdf.js",
+            "/js/logic.js",
+            "/css/handoff.css",
+            "/css/app.css",
             "/js/challenge_page.js",
+            "/data/evaluation-summary.json",
+            "/data/inventory-review.json",
         }:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
@@ -441,21 +461,53 @@ def create_app(
             },
         )
 
+    def lab_client() -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=5, trust_env=False, transport=transport, verify=tls_context())
+
     async def lab_fetch(request: Request, path: str):
         if settings.mode != "lab":
             raise ProductError(404, "not_found", "Live lab is unavailable")
+        if any(segment in (".", "..") for segment in path.split("/")):
+            raise ProductError(400, "invalid_request", "Invalid record reference")
         session = session_for(request)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            async with lab_client() as client:
                 response = await client.get(
                     f"{settings.controller_url}{path}", headers={"Authorization": f"Bearer {session.token}"}
                 )
             if response.status_code == 401:
                 sessions.destroy(session.session_id)
                 raise ProductError(401, "unauthenticated", "Controller rejected the session")
+            if response.status_code == 404:
+                raise ProductError(404, "not_found", "No matching record")
+            if response.status_code == 403:
+                raise ProductError(403, "forbidden", "Access refused")
             response.raise_for_status()
-            return response.json()
+            record = _json_strict(response.content)
+            if path in ("/runs", "/findings"):
+                if not isinstance(record, list) or not all(isinstance(row, dict) for row in record):
+                    raise ValueError
+            elif not isinstance(record, dict):
+                raise ValueError
+            elif path == "/role":
+                if set(record) != {"role"} or record["role"] not in ("viewer", "operator"):
+                    raise ValueError
+            elif path.startswith("/runs/") and record.get("run_id") != path.split("/")[2]:
+                raise ValueError
+            elif path.startswith("/findings/"):
+                items, cursor = record.get("items"), record.get("next_before")
+                if (
+                    set(record) != {"items", "next_before"}
+                    or not isinstance(items, list)
+                    or len(items) > 30
+                    or not all(isinstance(row, dict) for row in items)
+                    or (cursor is not None and (type(cursor) is not int or cursor < 1))
+                ):
+                    raise ValueError
+            return record
+        except (ValueError, RecursionError) as exc:
+            raise ProductError(502, "invalid_upstream", "Malformed laboratory record") from exc
         except httpx.HTTPError as exc:
             raise ProductError(
                 503, "dependency_unavailable", "Live lab Controller unavailable", True
@@ -472,6 +524,17 @@ def create_app(
     async def lab_run(run_id: Id, request: Request):
         return await lab_read(request, f"/runs/{run_id}")
 
+    @app.get("/api/lab/role")
+    async def lab_role(request: Request):
+        return await lab_read(request, "/role")
+
+    @app.get("/api/lab/findings/{finding_id}/history")
+    async def lab_history(
+        request: Request, finding_id: Id, before: int | None = Query(None, ge=1, le=2**63 - 1)
+    ):
+        cursor = f"&before={before}" if before is not None else ""
+        return await lab_read(request, f"/findings/{finding_id}/history?limit=30{cursor}")
+
     @app.get("/api/lab/findings")
     async def lab_findings(request: Request):
         return await lab_read(request, "/findings")
@@ -480,10 +543,56 @@ def create_app(
     async def lab_health(request: Request):
         return await lab_read(request, "/health")
 
+    @app.get("/api/lab/tickets/{finding_id}")
+    @app.post("/api/lab/tickets/{finding_id}")
+    async def lab_ticket_record(finding_id: Id, request: Request):
+        if settings.mode != "lab":
+            raise ProductError(404, "not_found", "Lab tickets are unavailable")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", finding_id):
+            raise ProductError(400, "invalid_request", "Invalid finding reference")
+        command = None
+        if request.method == "POST":
+            session, _ = mutation_guard(request)
+            command = await body(request, TicketAction)
+        else:
+            session = session_for(request)
+        await require_compatible()
+        try:
+            async with lab_client() as client:
+                result = await client.request(
+                    request.method,
+                    f"{settings.controller_url}/tickets/{finding_id}",
+                    headers={"Authorization": f"Bearer {session.token}"},
+                    json=command,
+                )
+            if result.status_code in {401, 403}:
+                raise ProductError(403, "forbidden", "This action requires an authorized lab role")
+            if result.status_code == 404:
+                raise ProductError(404, "not_found", "No matching finding")
+            if result.status_code == 409:
+                raise ProductError(409, "conflict", "Record changed or ineligible for review. Reload.")
+            if result.status_code == 422:
+                raise ProductError(
+                    422, "decision_refused", "Check the decision and any required review note."
+                )
+            result.raise_for_status()
+            record = validated(TicketState, _json_strict(result.content))
+            if record["finding_id"] != finding_id or (command and record["run_id"] != command["run_id"]):
+                raise ProductError(502, "invalid_upstream", "Ticket reference mismatch")
+            if command:
+                expected = {"approve": "approved", "reject": "rejected"}.get(command["action"])
+                if not record["ticket_id"] or (expected and expected != record["status"]):
+                    raise ProductError(502, "invalid_upstream", "Ticket update unconfirmed")
+            return envelope(request, record)
+        except (ValueError, RecursionError) as exc:
+            raise ProductError(502, "invalid_upstream", "Invalid lab ticket record") from exc
+        except httpx.HTTPError as exc:
+            raise ProductError(503, "dependency_unavailable", "Lab ticket unavailable", True) from exc
+
     @app.get("/api/challenge")
     async def challenge(request: Request):
         if settings.mode != "lab":
-            raise ProductError(404, "not_found", "Blind Challenge is unavailable")
+            raise ProductError(404, "not_found", "Judge-seeded challenge is unavailable")
         session_for(request)
         if settings.challenge_public_path is None:
             return envelope(request, {"status": "unavailable"})
@@ -499,18 +608,37 @@ def create_app(
     async def lab_halt(run_id: Id, request: Request):
         if settings.mode != "lab":
             raise ProductError(404, "not_found", "Live lab is unavailable")
+        if run_id in (".", ".."):
+            raise ProductError(400, "invalid_request", "Invalid run reference")
         session, _ = mutation_guard(request)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            async with lab_client() as client:
                 response = await client.post(
                     f"{settings.controller_url}/runs/{run_id}/halt",
                     headers={"Authorization": f"Bearer {session.token}"},
                 )
             if response.status_code in (401, 403):
                 raise ProductError(403, "forbidden", "Operator access required")
+            errors = {
+                404: "Run not found",
+                409: "This run is already stopping or has ended",
+            }
+            if response.status_code in errors:
+                raise ProductError(response.status_code, "halt_refused", errors[response.status_code])
             response.raise_for_status()
-            return envelope(request, response.json())
+            record = _json_strict(response.content)
+            if not isinstance(record, dict) or record.get("status") != "halted":
+                raise ValueError
+            return envelope(
+                request,
+                {
+                    k: record.get(k)
+                    for k in ("status", "requested_at", "acknowledged_at", "halt_ref", "in_flight_count")
+                },
+            )
+        except (ValueError, RecursionError) as exc:
+            raise ProductError(502, "invalid_upstream", "Halt unconfirmed") from exc
         except httpx.HTTPError as exc:
             raise ProductError(503, "dependency_unavailable", "Live lab halt unavailable", True) from exc
 
@@ -519,10 +647,12 @@ def create_app(
         if settings.mode != "lab":
             raise ProductError(404, "not_found", "Live lab is unavailable")
         session, _ = mutation_guard(request)
+        if finding_id in (".", ".."):
+            raise ProductError(400, "invalid_request", "Invalid finding reference")
         data = await body(request, LabDecision)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+            async with lab_client() as client:
                 response = await client.post(
                     f"{settings.controller_url}/findings/{finding_id}/decision",
                     json=data,
@@ -530,23 +660,46 @@ def create_app(
                 )
             if response.status_code in (401, 403):
                 raise ProductError(403, "forbidden", "Only the operator can approve or dismiss findings")
-            if response.status_code in (404, 409, 422):
-                detail = response.json().get("detail")
-                message = detail if isinstance(detail, str) else "The decision was not accepted"
-                raise ProductError(response.status_code, "decision_refused", message[:200])
+            errors = {
+                404: "Finding not found",
+                409: "This decision conflicts with the current record. Check for newer evidence.",
+                422: "Check the review details. A dismissal requires a reason.",
+            }
+            if response.status_code in errors:
+                raise ProductError(response.status_code, "decision_refused", errors[response.status_code])
             response.raise_for_status()
-            return envelope(request, response.json())
-        except (httpx.HTTPError, ValueError) as exc:
+            record = _json_strict(response.content)
+            expected = {"confirm": "confirmed", "dismiss": "dismissed"}[data["decision"]]
+            if (
+                not isinstance(record, dict)
+                or record.get("finding_id") != finding_id
+                or record.get("run_id") != data["run_id"]
+                or not isinstance(record.get("review"), dict)
+                or record["review"].get("status") != expected
+            ):
+                raise ValueError
+            return envelope(request, record)
+        except (ValueError, RecursionError) as exc:
+            raise ProductError(502, "invalid_upstream", "Finding review unconfirmed") from exc
+        except httpx.HTTPError as exc:
             raise ProductError(503, "dependency_unavailable", "Live lab approval unavailable", True) from exc
 
     @app.get("/api/lab/findings/{finding_id}/ticket.md")
-    async def lab_ticket(finding_id: Id, request: Request):
+    async def lab_ticket_download(
+        finding_id: Id, request: Request, run_id: str | None = Query(None, pattern=ID_PATTERN)
+    ):
+        # Read authorization, current evidence and approval from a single Controller snapshot.
         records = await lab_fetch(request, "/findings")
-        finding = next((f for f in records if f.get("finding_id") == finding_id), None)
-        if finding is None:
+        matches = [row for row in records if row.get("finding_id") == finding_id]
+        if not matches:
             raise ProductError(404, "not_found", "Finding not found")
-        if (finding.get("review") or {}).get("status") in ("waiting", "dismissed"):
-            raise ProductError(409, "approval_required", "A person must confirm this finding first")
+        if len(matches) != 1:
+            raise ProductError(502, "invalid_upstream", "Duplicate finding reference")
+        finding = matches[0]
+        if run_id is not None and run_id != finding.get("run_id"):
+            raise ProductError(409, "conflict", "The observation changed. Reload the finding.")
+        if not ticket_downloadable(finding):
+            raise ProductError(409, "approval_required", "No current, eligible ticket for this finding")
         return download(
             reports.lab_ticket_markdown(finding, revision=settings.revision),
             "text/markdown; charset=utf-8",
@@ -1183,6 +1336,8 @@ def create_app(
     @app.get("/api/v1/findings/{finding_id}/ticket.md")
     async def ticket_md(request: Request, finding_id: Id):
         session = session_for(request)
+        if settings.mode == "lab":
+            raise ProductError(404, "not_found", "Use the lab finding review workflow")
         finding = validated(Finding, await upstream(session, "GET", f"/v1/findings/{finding_id}"))
         return download(
             reports.ticket_markdown(

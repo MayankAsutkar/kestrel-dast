@@ -35,12 +35,20 @@ ROUTES = {
     "retest": "Retest History",
     "evaluation": "Evaluation & Business Value",
     "lab": "Live Lab",
-    "challenge": "Blind Challenge",
+    "challenge": "Judge-seeded lab challenge",
 }
-# Live Lab and Blind Challenge stay reachable by URL but are not listed in the sidebar.
-NAV_ROUTES = [route for route in ROUTES if route not in ("lab", "challenge")]
-# Sidebar labels that differ from the page heading.
-NAV_LABELS = {"evaluation": "Evaluation"}
+NAV_ROUTES = list(ROUTES)
+NAV_LABELS = {"evaluation": "Evaluation", "lab": "Lab"}
+
+
+def healthy_lab_banner(page) -> bool:
+    banner = page.locator("#originBanner")
+    return (
+        banner.is_visible()
+        and page.locator("#ctlPill").inner_text().strip() == "Lab ready"
+        and banner.inner_text().strip()
+        == "LIVE LAB \u00b7 Approved synthetic travel application \u00b7 Production disabled"
+    )
 
 
 def expected_heading(route: str, runs: list) -> str:
@@ -77,7 +85,6 @@ def main() -> None:
         raise ValueError(f"unsafe revision identifier: {revision!r}")
     provenance = load_session_provenance(folder, expected_session=session)
     errors: list[str] = []
-    requests: list[str] = []
     checks: dict[str, bool] = {}
     headings: dict[str, str] = {}
     screenshots: dict[str, str] = {}
@@ -100,24 +107,12 @@ def main() -> None:
         else:
             raise RuntimeError("no local Chromium browser could launch") from last_error
         page = browser.new_page(viewport={"width": 1440, "height": 900})
-        page.on("pageerror", lambda error: errors.append(str(error)[:200]))
+        page.on("pageerror", lambda error: errors.append("page error"))
         page.on(
             "console",
             lambda message: (
-                errors.append(message.text[:200]) if message.type == "error" else None
+                errors.append("console error") if message.type == "error" else None
             ),
-        )
-        page.on(
-            "response",
-            lambda response: (
-                requests.append(f"{response.status} {response.url.split('8116')[-1]}")
-                if "/api/" in response.url
-                else None
-            ),
-        )
-        page.on(
-            "requestfailed",
-            lambda request: requests.append(f"FAILED {request.url.split('8116')[-1]}"),
         )
         page.goto("http://127.0.0.1:8116/", wait_until="domcontentloaded")
         if args.direct_demo:
@@ -169,7 +164,7 @@ def main() -> None:
             page.locator("#commandPalette a").count() == 0
         )
         page.keyboard.press("Escape")
-        checks["live_origin"] = page.locator("#originBanner").is_hidden()
+        checks["live_origin"] = healthy_lab_banner(page)
         for route in ROUTES:
             heading = expected_heading(route, runs)
             page.goto(f"{console_base}#/{route}", wait_until="domcontentloaded")
@@ -177,21 +172,15 @@ def main() -> None:
                 page.get_by_role("heading", name=heading, exact=True).wait_for(
                     timeout=15000
                 )
-            except Exception as exc:
-                detail = page.locator("#content").inner_text()[:300]
-                state = page.evaluate(
-                    "async () => { const m = await import('/js/app.js'); return {token: m.state.token, route: m.state.route.page, authenticated: m.state.session.authenticated}; }"
-                )
-                raise RuntimeError(
-                    f"route {route} did not render at {page.url}: {detail}; state: {state}; browser errors: {errors}; requests: {requests[-20:]}"
-                ) from exc
+            except PlaywrightError:
+                raise RuntimeError(f"route {route} did not render") from None
             actual = page.locator("#content h1").first.inner_text()
             headings[route] = actual
             body = page.locator("#content").inner_text()
             checks[f"route_{route}"] = (
                 actual == heading and "Page failed to load" not in body
             )
-            checks[f"origin_{route}"] = page.locator("#originBanner").is_hidden()
+            checks[f"origin_{route}"] = healthy_lab_banner(page)
             if route == "inventory" and runs:
                 observed = runs[0]["detail"].get("inventory", [])
                 checks["inventory_matches_acquired"] = all(
@@ -292,11 +281,11 @@ def main() -> None:
         )
         capture("mobile_command_center", f"ui-mobile-{revision}.png")
         page.goto(f"{console_base}#/challenge", wait_until="domcontentloaded")
-        page.get_by_role("heading", name="Blind Challenge", exact=True).wait_for(
-            timeout=15000
-        )
+        page.get_by_role(
+            "heading", name="Judge-seeded lab challenge", exact=True
+        ).wait_for(timeout=15000)
         checks["mobile_challenge"] = (
-            page.locator("#content h1").inner_text() == "Blind Challenge"
+            page.locator("#content h1").inner_text() == "Judge-seeded lab challenge"
         )
         checks["mobile_challenge_no_page_overflow"] = page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"

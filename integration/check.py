@@ -31,6 +31,8 @@ def source_manifest():
                 "benchmarks",
                 ".github/workflows",
                 "compose*.yaml",
+                "Kestrel_UI_Check.cjs",
+                "Kestrel_Merge_Check.cjs",
             ],
             cwd=ROOT,
         )
@@ -46,6 +48,8 @@ def source_manifest():
         ".yml",
         ".js",
         ".mjs",
+        ".cjs",
+        ".csv",
         ".html",
         ".css",
         ".toml",

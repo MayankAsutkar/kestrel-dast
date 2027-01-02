@@ -17,7 +17,7 @@ const assets = [
 function staticHtml(html) {
   const result = html.replaceAll('href="/landing.html"', 'href="./index.html"')
     .replaceAll('href="/demo.html"', 'href="./demo.html"')
-    .replaceAll('href="/#/login"', 'href="./demo.html"')
+    .replaceAll('href="/index.html#/overview"', 'href="./demo.html"')
     .replaceAll('href="/favicon.svg"', 'href="./favicon.svg"')
     .replaceAll('href="/css/', 'href="./css/')
     .replaceAll('src="/js/', 'src="./js/')
@@ -29,7 +29,7 @@ function staticHtml(html) {
     .replace('systemTag" id="siteStatus"', 'systemTag warning" id="siteStatus"')
     .replace('Explore isolated demo', 'Explore read-only demo')
     .replace('Every view in the console is built from real run data. Explore a preview below.', 'The preview below uses illustrative records. No live run data is loaded.')
-    .replaceAll('Select a run in the authenticated console to view actual Controller records.', 'The read-only demo uses fixed synthetic records; no Controller connection is available.');
+    .replaceAll('Select a run in the console to view actual Controller records.', 'The read-only demo uses fixed synthetic records; no Controller connection is available.');
   if (/(?:href|src)="\/(?!\/)/.test(result)) throw new Error('Root-relative navigation in static page.');
   return result;
 }

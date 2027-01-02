@@ -1,5 +1,7 @@
 # Kestrel Verification V4 Benchmark & Comparative Evaluation Harness
 
+**Profile boundary.** The archived seven-rule evaluation and challenge have labels and a receipt budget for the fixed suite only. The integration candidate can contain linked results from PR #31. Those sessions cannot enter this historical scoring profile. A projected scope mismatch survives replay. Retain the original complete records for review.
+
 Bounded, offline-first evaluation harness for Kestrel Verification (`components/verification/`).
 
 ## Rules & Isolation Guarantees
@@ -60,9 +62,11 @@ python -m benchmarks.cli `
    - `--require-blind` requires `--results` + external `--labels` (`label_origin: "evaluator_private"`) and **forbids** both `--cases` (synthetic fixture execution) and `--allow-synthetic-results`.
    - Even in `--require-blind`, `label_origin == "evaluator_private"` alone does **not** certify independent evaluator authority or observation integrity; human verification of the independent evaluator and frozen observation artifacts remains mandatory before certification (mode stays `measured_evaluator_private_pending_certification`).
 
-## V5 live-lab randomized challenge (developer-run)
+## V5 offline replay
 
-### One-command judge rehearsal
+Use `python -m benchmarks.evaluation_v5 <session-folder>` to check one saved synthetic lab trial. The working copy must contain the same session ID, clean source SHA, image digest, current evaluation ID and frozen archive. Refer to the [acceptance guide](../docs/finals/ACCEPTANCE.md) for the exact files and prerequisites. The command only reads local artifacts. It exits with an error if it cannot reconcile the current trial. Each trial captures four exact Controller run IDs and their final records immediately. Other revisions in the same session cannot supply missing measurements.
+
+## V5 one-command judge rehearsal
 
 `benchmarks.judge_challenge` runs one challenge against the already-running local Docker lab without changing the Product website. Ask a judge for a seed after freezing the implementation, then run from the repository root:
 
@@ -80,11 +84,13 @@ The default command requires a clean committed checkout, matching clean lab prov
 
 Run one challenge at a time and wait for its retest before starting another. The host session lock prevents concurrent invocations of this runner, but does not prevent another operator from using V2/V3 or other lab commands: do not run those during a challenge. If a process is forcibly killed, verify it has stopped before removing its stale `judge-challenge.lock` from the active ignored session directory, then run `--reset`. Never delete a lock belonging to a running process. Private results are written exclusively, not overwritten.
 
-`benchmarks.challenge_v5` is an offline selector and scorer for the existing approved 28-case live-lab trial. It never switches target revisions, deploys, scans, or calls a service. The source session must contain `heldout.labels.json`, `heldout.observations.json`, and `heldout.summary.json` from the prior four-configuration trial. Selection creates an ignored host-only private catalog, a private case plan, and a separate private answer file. Only `.live-lab-local/challenges/public/` is mounted read-only into Product. The historical 28-case score remains a separate developer-held-out result; a selected challenge stays pending until new completed runs are imported.
+## V5 judge-seeded lab challenge
 
-If no historical source session exists, start the isolated Docker lab and run `python -m benchmarks.live_v5_eval` from a clean committed checkout first. That command creates the three required `heldout.*.json` files in the active ignored session. It refuses a dirty checkout, and its four developer-selected configurations are source material only; they are not judge-selected challenge runs.
+This offline selector uses four historical configurations on a known synthetic application. Developers control the labels. The optional seed changes the selection and does not establish independent review. Keep the private catalog, answer file and case plan local. Product reads only the public projection. The score remains pending until fresh bound observations are received and finalized.
 
-From the repository root in PowerShell, substitute the session directory containing those three historical files:
+Legacy catalog import accepts three historical files containing labels, observations and their summary. A current trial also requires the frozen archive and provenance above. The historical score never becomes a fresh challenge result.
+
+From the repository root in PowerShell, substitute the session directory containing the relevant historical evidence:
 
 ```powershell
 python -m benchmarks.challenge_v5 prepare --source-session .live-lab-local/docker/sessions/<historical-session-id>

@@ -14,22 +14,21 @@ import math
 import random
 import re
 import secrets
-import statistics
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from benchmarks.evaluation_v5 import (
+    CATEGORIES,
+    accepted,
+    fixed_profile,
+    rates,
+    timing,
+    validate,
+)
+from benchmarks.evaluation_v5 import latency as _latency
 from integration.live_lab.cli import ROOT
 
-CATEGORIES = {
-    "access_control": "outcome",
-    "business_logic": "business_outcome",
-    "authentication": "auth_outcome",
-    "data_exposure": "exposure_outcome",
-    "api_hygiene": "hygiene_outcome",
-    "injection": "injection_outcome",
-    "server_side": "server_outcome",
-}
 BASE = ROOT / ".live-lab-local" / "challenges"
 SEED_PATTERN = re.compile(r"[A-Za-z0-9._-]{1,128}\Z")
 RUN_PATTERN = re.compile(r"run-[A-Za-z0-9._-]{1,124}\Z")
@@ -156,6 +155,19 @@ def prepare(source_session: Path, *, base: Path = BASE) -> dict:
         (revision, category) for revision in grouped for category in CATEGORIES
     }:
         raise ValueError("historical observations are incomplete")
+    if (
+        len(set(source_runs.values())) != len(grouped)
+        or historical_counts["inconclusive"]
+    ):
+        raise ValueError(
+            "source must have four distinct runs and complete binary decisions"
+        )
+    if "evaluation_id" in summary:
+        provenance = _read(source_session / "provenance.json")
+        if provenance.get("session") != source_session.name:
+            raise ValueError("source session provenance mismatch")
+        validate(source_session, source_session.name, provenance["implementation"])
+        historical_counts.update(unsupported=0, missing=0)
     if summary.get("counts") != historical_counts:
         raise ValueError(
             "historical summary counts do not match its observations and labels"
@@ -365,9 +377,13 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
             raise ValueError("duplicate run ID in Controller export")
         by_id[row["run_id"]] = row
     selected = {str(c["ordinal"]): c for c in selection["configurations"]}
+    if len(set(bindings.values())) != len(bindings):
+        raise ValueError("duplicate run in challenge bindings")
     if set(bindings) - set(selected):
         raise ValueError("binding references an unselected configuration")
     observed = []
+    identities = set()
+    revisions = set()
     run_measurements = []
     run_metrics = []
     for ordinal, run_id in sorted(bindings.items(), key=lambda item: int(item[0])):
@@ -387,6 +403,8 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
             raise ValueError(
                 f"bound run {run_id} is not a completed approved laboratory evaluation"
             )
+        if not fixed_profile(detail):
+            raise ValueError("challenge labels exclude linked records")
         if run_id in selection["historical_run_ids"]:
             raise ValueError(
                 f"bound run {run_id} belongs to the historical source trial"
@@ -396,6 +414,45 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
             raise TypeError(f"bound run {run_id} has no verification or measurements")
         if not isinstance(detail.get("receipts"), list) or not detail["receipts"]:
             raise ValueError(f"bound run {run_id} has no Warden execution receipts")
+        # Older imported fixtures lack acceptance fields. Never ignore an
+        # explicit review state or a failed audit in a newer Controller export.
+        if any(
+            key in detail
+            for key in (
+                "accepted",
+                "review_required",
+                "audit_integrity",
+                "warden_audit",
+            )
+        ) and not accepted(run):
+            raise ValueError("challenge record requires evidence review")
+        if run["revision"] in revisions:
+            raise ValueError("duplicate run revision in challenge")
+        revisions.add(run["revision"])
+        identity_fields = ("session", "implementation_sha", "image_digest")
+        if any(
+            k in run and k in detail and run[k] != detail[k] for k in identity_fields
+        ):
+            raise ValueError("contradictory challenge source provenance")
+        identities.add(tuple(run.get(k, detail.get(k)) for k in identity_fields))
+        if len(identities) != 1:
+            raise ValueError("challenge records span unrelated builds or sessions")
+        if "accepted" in detail:
+            timing(detail)
+            if not all(next(iter(identities))) or "rules" not in detail:
+                raise ValueError("missing challenge source identity or rule decisions")
+        if "rules" in detail:
+            rows = detail["rules"]
+            if (
+                not isinstance(rows, list)
+                or len(rows) != len(CATEGORIES)
+                or {item["category"] for item in rows} != set(CATEGORIES)
+                or any(
+                    item["outcome"] != verification.get(CATEGORIES[item["category"]])
+                    for item in rows
+                )
+            ):
+                raise ValueError("inconsistent or duplicate challenge rules")
         for case in selected[ordinal]["cases"]:
             outcome = verification.get(CATEGORIES[case["category"]], "unavailable")
             if outcome not in OUTCOMES:
@@ -438,6 +495,12 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
     snapshot = {
         "challenge_id": challenge_id,
         "recorded_at": _now(),
+        "source_identity": dict(
+            zip(
+                ("session", "implementation_sha", "image_digest"),
+                next(iter(identities)),
+            )
+        ),
         "controller_export_sha256": hashlib.sha256(runs_path.read_bytes()).hexdigest(),
         "actual_results": observed,
         "run_metrics": run_metrics,
@@ -485,7 +548,14 @@ def finalize(challenge_id: str, *, base: Path = BASE) -> dict:
         return public
     if public["status"] != "predictions_recorded":
         raise ValueError("predictions must be recorded before scoring")
-    expected = _read(folder / "answers.private.json")["labels"]
+    answers = _read(folder / "answers.private.json")
+    if (
+        answers["challenge_id"] != challenge_id
+        or selection["challenge_id"] != challenge_id
+        or public["challenge_id"] != challenge_id
+    ):
+        raise ValueError("challenge evidence identity mismatch")
+    expected = answers["labels"]
     selected_case_ids = {
         case["case_id"]
         for config in selection["configurations"]
@@ -502,6 +572,27 @@ def finalize(challenge_id: str, *, base: Path = BASE) -> dict:
     }
     if len(actual) != len(predictions["actual_results"]) or set(actual) - set(expected):
         raise ValueError("recorded predictions do not match selected cases")
+    bindings = _read(folder / "bindings.private.json")
+    bound = {
+        case["case_id"]: bindings[str(config["ordinal"])]
+        for config in selection["configurations"]
+        if str(config["ordinal"]) in bindings
+        for case in config["cases"]
+    }
+    ids = [item["run_id"] for item in predictions["run_metrics"]]
+    if (
+        any(
+            item["observed_result"] not in OUTCOMES
+            or item["run_id"] != bound.get(item["case_id"])
+            for item in predictions["actual_results"]
+        )
+        or set(actual) != set(bound)
+        or set(ids) != set(bindings.values())
+        or len(ids) != len(set(ids))
+        or predictions["actual_results"] != public["actual_results"]
+        or ids != public["run_ids"]
+    ):
+        raise ValueError("recorded decisions differ from the frozen run bindings")
     counts = {
         name: 0
         for name in ("tp", "fp", "tn", "fn", "inconclusive", "unsupported", "missing")
@@ -518,23 +609,7 @@ def finalize(challenge_id: str, *, base: Path = BASE) -> dict:
             counts["tp" if truth == "violation" else "fp"] += 1
         else:
             counts["fn" if truth == "violation" else "tn"] += 1
-    precision = (
-        counts["tp"] / (counts["tp"] + counts["fp"])
-        if counts["tp"] + counts["fp"]
-        else None
-    )
-    recall = (
-        counts["tp"] / (counts["tp"] + counts["fn"])
-        if counts["tp"] + counts["fn"]
-        else None
-    )
-    f1 = (
-        2 * precision * recall / (precision + recall)
-        if precision is not None and recall is not None and precision + recall
-        else (0.0 if precision is not None and recall is not None else None)
-    )
-    if counts["missing"] or counts["inconclusive"] or counts["unsupported"]:
-        precision = recall = f1 = None
+    binary = sum(counts[name] for name in ("tp", "tn", "fp", "fn"))
     metrics = predictions["run_metrics"]
     latency = _latency([item["total_run_ms"] for item in metrics])
     finding_latency = _latency([item["change_to_finding_ms"] for item in metrics])
@@ -544,9 +619,13 @@ def finalize(challenge_id: str, *, base: Path = BASE) -> dict:
         "total_selected": len(expected),
         "submitted_cases": len(actual),
         **counts,
-        "precision": precision,
-        "recall": recall,
-        "f1": f1,
+        **rates(counts, complete=binary == len(expected)),
+        "coverage_pct": 100 * binary / len(expected),
+        "completion_pct": 100 * len(actual) / len(expected),
+        "duplicates": len(predictions["actual_results"]) - len(actual),
+        "failed_runs": None
+        if counts["missing"]
+        else len(selection["configurations"]) - len(metrics),
         "latency_ms": latency,
         "finding_latency_ms": finding_latency,
         "request_count": sum(requests)
@@ -568,17 +647,6 @@ def finalize(challenge_id: str, *, base: Path = BASE) -> dict:
     _write(public_path, public)
     _write(base / "public" / "public.json", public)
     return public
-
-
-def _latency(values: list[int | float | None]) -> dict:
-    measured = sorted(value for value in values if value is not None)
-    return {
-        "n": len(measured),
-        "median": statistics.median(measured) if measured else None,
-        "p95_nearest_rank": measured[math.ceil(len(measured) * 0.95) - 1]
-        if measured
-        else None,
-    }
 
 
 def main(argv: list[str] | None = None) -> int:

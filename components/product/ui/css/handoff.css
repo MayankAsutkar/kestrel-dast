@@ -1,0 +1,27 @@
+.labHandoff {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.labHandoff .handoffActions {
+  display: flex;
+  gap: .65rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 1rem;
+}
+.labHandoff .btn {
+  white-space: normal;
+  line-height: 1.4;
+  min-height: 44px;
+  max-width: 100%;
+}
+.labHandoff :is(summary, .btn):focus-visible {
+  outline: 2px solid #ccff00;
+  outline-offset: 3px;
+}
+.labHandoff details { margin-top: 1rem; }
+.labHandoff [role=status]:empty { margin: 0; }
+.labHandoff [role=status] { color: #ddd; }
+@media (max-width: 540px) {
+  .labHandoff .btn { width: 100%; }
+}

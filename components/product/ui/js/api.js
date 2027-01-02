@@ -32,7 +32,7 @@ export async function request(method, path, body, { idempotencyKey, timeoutMs = 
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let response;
+  let response, json;
   try {
     response = await fetch(path, {
       method,
@@ -43,16 +43,14 @@ export async function request(method, path, body, { idempotencyKey, timeoutMs = 
       redirect: 'error',
       signal: controller.signal,
     });
+    json = await response.json();
   } catch (err) {
+    if (response && !controller.signal.aborted) {
+      throw new ApiError({ status: response.status, code: 'invalid_response', message: 'Non-JSON response', retryable: false });
+    }
     throw new ApiError({ status: 0, code: 'network_error', message: 'Product server unreachable or timed out', retryable: true });
   } finally {
     clearTimeout(timer);
-  }
-  let json;
-  try {
-    json = await response.json();
-  } catch {
-    throw new ApiError({ status: response.status, code: 'invalid_response', message: 'Non-JSON response', retryable: false });
   }
   try {
     return parseEnvelope(json, response.status);
@@ -61,7 +59,7 @@ export async function request(method, path, body, { idempotencyKey, timeoutMs = 
   }
 }
 
-export const get = (path) => request('GET', path);
+export const get = (path, options) => request('GET', path, undefined, options);
 export const post = (path, body, opts) => request('POST', path, body, opts);
 export const del = (path) => request('DELETE', path, undefined);
 

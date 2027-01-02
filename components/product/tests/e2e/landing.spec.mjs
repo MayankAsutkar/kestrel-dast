@@ -10,13 +10,13 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await expect(page.locator('.siteFooter a[href="/index.html#/overview"]')).toHaveCount(2);
   await expect(page.locator('#siteStatus')).toContainText('DEMO ENVIRONMENT');
   await expect(page.locator('#birdStage.webglReady canvas')).toBeVisible();
-  await page.locator('.heroVisual').screenshot({ path: 'evidence/screenshots/landing-hero-3d.png' });
+  await page.locator('.heroVisual').screenshot({ path: 'test-results/evidence/screenshots/landing-hero-3d.png' });
   await page.locator('[data-arch="3"]').click();
   await expect(page.locator('#archDetail')).toContainText('safety enforcement');
   await page.locator('[data-stage="4"]').click();
   await expect(page.locator('#stageDetail')).toContainText(/deterministic verification/i);
   await expect(page.locator('.orbital .orbitCanvas')).toBeVisible();
-  await page.locator('.orbital').screenshot({ path: 'evidence/screenshots/landing-lifecycle-3d.png' });
+  await page.locator('.orbital').screenshot({ path: 'test-results/evidence/screenshots/landing-lifecycle-3d.png' });
   await page.locator('[data-preview="4"]').click();
   await expect(page.locator('#previewContent')).toContainText('Warden');
   await page.locator('[data-policy="5"]').click();
@@ -24,18 +24,22 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await expect(page.locator('.wardenCore.webglReady canvas')).toBeVisible();
   await page.locator('.wardenDemoStates [data-state="blocked"]').click();
   await expect(page.locator('#policyDetail')).toContainText('BLOCKED');
-  await page.locator('.safetyRoute').screenshot({ path: 'evidence/screenshots/landing-warden-3d.png' });
+  await page.locator('.safetyRoute').screenshot({ path: 'test-results/evidence/screenshots/landing-warden-3d.png' });
   await page.locator('#apiFilter').selectOption('shadow');
   await expect(page.locator('#apiRows tr:visible')).toHaveCount(1);
   await page.locator('#graphZoomIn').click();
   await page.locator('.graphNode[data-node="Booking endpoint"]').click();
   await expect(page.locator('#graphInspector')).toContainText('BOOKING ENDPOINT');
+  for (const name of ['Application', 'Workflow']) {
+    await page.getByLabel('Search synthetic graph nodes').fill(name);
+    await expect(page.locator('.graphNode.selected')).toHaveAttribute('data-node', name);
+  }
   await page.getByRole('button', { name: '3D view' }).click();
   await expect(page.locator('.graph3DViewport canvas')).toBeVisible();
-  await page.locator('.graph3DViewport').screenshot({ path: 'evidence/screenshots/landing-graph-3d.png' });
+  await page.locator('.graph3DViewport').screenshot({ path: 'test-results/evidence/screenshots/landing-graph-3d.png' });
   await page.getByRole('button', { name: '2D view' }).click();
   await expect(page.locator('#demoGraph')).toBeVisible();
-  await page.screenshot({ path: 'evidence/screenshots/landing-desktop.png', fullPage: true });
+  await page.screenshot({ path: 'test-results/evidence/screenshots/landing-desktop.png', fullPage: true });
   expect(errors).toEqual([]);
 
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
@@ -47,7 +51,7 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await expect(mobile.locator('#siteNav')).not.toHaveClass(/open/);
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflow).toBe(false);
-  await mobile.screenshot({ path: 'evidence/screenshots/landing-mobile.png', fullPage: true });
+  await mobile.screenshot({ path: 'test-results/evidence/screenshots/landing-mobile.png', fullPage: true });
   expect(errors).toEqual([]);
   await page.close();
   await mobile.close();

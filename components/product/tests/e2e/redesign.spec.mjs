@@ -3,7 +3,7 @@ import { mkdir, writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { E2E_TOKEN } from '../../playwright.config.mjs';
 
-const shots = 'evidence/screenshots/final';
+const shots = 'test-results/evidence/screenshots/final';
 
 const sizes = [
   ['1920x1080', 1920, 1080],
@@ -517,7 +517,7 @@ test('Edge lab performance and resource measurements', async ({ browser }) => {
   }
 
   const result = {
-    label: 'Edge headless local lab, 1440x900, standalone synthetic fixture; not real-user Web Vitals',
+    label: browser.version() + ' headless local lab, 1440x900, standalone synthetic fixture. Synthetic timings only.',
 
     measuredAt: new Date().toISOString(),
 
@@ -542,12 +542,12 @@ test('Edge lab performance and resource measurements', async ({ browser }) => {
     failedRequests,
   };
 
-  await mkdir('evidence/performance', {
+  await mkdir('test-results/evidence/performance', {
     recursive: true,
   });
 
   await writeFile(
-    join('evidence/performance', 'lab-metrics.json'),
+    join('test-results/evidence/performance', 'lab-metrics.json'),
     JSON.stringify(result, null, 2)
   );
 
