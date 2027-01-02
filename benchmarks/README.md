@@ -60,13 +60,17 @@ python -m benchmarks.cli `
    - `--require-blind` requires `--results` + external `--labels` (`label_origin: "evaluator_private"`) and **forbids** both `--cases` (synthetic fixture execution) and `--allow-synthetic-results`.
    - Even in `--require-blind`, `label_origin == "evaluator_private"` alone does **not** certify independent evaluator authority or observation integrity; human verification of the independent evaluator and frozen observation artifacts remains mandatory before certification (mode stays `measured_evaluator_private_pending_certification`).
 
-## V5 live-lab randomized challenge (developer-run)
+## V5 offline replay
 
-`benchmarks.challenge_v5` is an offline selector and scorer for the existing approved 28-case live-lab trial. It never switches target revisions, deploys, scans, or calls a service. The source session must contain `heldout.labels.json`, `heldout.observations.json`, and `heldout.summary.json` from the prior four-configuration trial. Selection creates an ignored host-only private catalog, a private case plan, and a separate private answer file. Only `.live-lab-local/challenges/public/` is mounted read-only into Product. The historical 28-case score remains a separate developer-held-out result; a selected challenge stays pending until new completed runs are imported.
+Use `python -m benchmarks.evaluation_v5 <session-folder>` to check one saved synthetic lab trial. The working copy must contain the same session ID, clean source SHA, image digest, current evaluation ID and frozen archive. Refer to the [acceptance guide](../docs/finals/ACCEPTANCE.md) for the exact files and prerequisites. The command only reads local artifacts. It exits with an error if it cannot reconcile the current trial. Each trial captures four exact Controller run IDs and their final records immediately. Other revisions in the same session cannot supply missing measurements.
 
-If no historical source session exists, start the isolated Docker lab and run `python -m benchmarks.live_v5_eval` from a clean committed checkout first. That command creates the three required `heldout.*.json` files in the active ignored session. It refuses a dirty checkout, and its four developer-selected configurations are source material only; they are not judge-selected challenge runs.
+## V5 judge-seeded lab challenge
 
-From the repository root in PowerShell, substitute the session directory containing those three historical files:
+This offline selector uses four historical configurations on a known synthetic application. Developers control the labels. The optional seed changes the selection and does not establish independent review. Keep the private catalog, answer file and case plan local. Product reads only the public projection. The score remains pending until fresh bound observations are received and finalized.
+
+Legacy catalog import accepts three historical files containing labels, observations and their summary. A current trial also requires the frozen archive and provenance above. The historical score never becomes a fresh challenge result.
+
+From the repository root in PowerShell, substitute the session directory containing the relevant historical evidence:
 
 ```powershell
 python -m benchmarks.challenge_v5 prepare --source-session .live-lab-local/docker/sessions/<historical-session-id>
