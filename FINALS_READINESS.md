@@ -163,7 +163,9 @@ foreach ($job in 'product','verification','discovery','warden') {
 & $verify -m ruff check benchmarks
 & $verify -m ruff format --check benchmarks
 git diff --exit-code -- components/warden/evidence components/product/evidence
-git diff --check a05c891 HEAD
+git diff --check 8eb594f HEAD
+git diff --exit-code 8eb594f HEAD -- components/warden
+git -c core.whitespace=cr-at-eol diff --check a05c891 HEAD
 ```
 
 On a host with Compose use `docker compose -f compose.yaml -f compose.candidate.yaml config --quiet`. The equivalent local parser command on this machine was the following.

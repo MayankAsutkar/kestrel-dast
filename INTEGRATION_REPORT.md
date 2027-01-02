@@ -81,6 +81,7 @@ The candidate was 1 ms slower than the finals branch and 18 ms slower than main 
 
 - Ruff lint and format checks passed in all six scopes. The integrated format checks covered 287 files. Main's broader Discovery check flagged ten files, now clean. All five dependency checks, contract export verification and the existing 13-case synthetic calculation command passed.
 - Combined Compose configuration parsed successfully under WSL. The CI-equivalent commands were run separately. No images were built, no container rehearsal took place and no remote CI run was triggered. The local Python version differs from the CI matrix.
+- The ordinary whitespace check against main passed. Against the older finals parent, Git flagged 264 carriage returns in four Warden files inherited byte-for-byte from main. The comparison passed with CRLF recognized as a line ending. No Warden files were reformatted.
 - The second review checked marker and index state, imports, syntax, duplicate definitions and route registrations, conflicting status fields, credential patterns, debug statements, unchanged protected evidence and unchanged Warden code. These checks are bounded review evidence.
 - See [reproduction commands](FINALS_READINESS.md#14-reproducing-the-checks) for the complete local suite. Compare each checked-out UI using `KESTREL_UI_ROOT` and the same `--measure` command. The local comparison logs and screenshots are outside Git under the sibling `integration-validation` directory. Synthetic examples are not detector evidence.
 
