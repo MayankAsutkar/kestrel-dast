@@ -515,6 +515,12 @@ function needsReviewFinding(finding) {
 /** What a person still has to do about a finding, in words. */
 export function approvalStatus(finding) {
   const status = finding?.review?.status;
+  if (finding?.status === 'open' && ['high', 'critical'].includes(finding.severity)
+    && (finding.reviewable === false || needsReviewFinding(finding))) {
+    return { label: 'review required', cls: 'b-high', waiting: false, ticket: false };
+  }
+  if (finding?.status === 'resolved' && ['confirmed', 'dismissed'].includes(status))
+    return { label: 'prior decision recorded', cls: 'b-muted', waiting: false, ticket: false };
   if (!status) return { label: 'not recorded', cls: 'b-muted', waiting: false, ticket: false };
   if (status === 'waiting' && finding.status !== 'open') return { label: 'fixed before approval', cls: 'b-muted', waiting: false, ticket: false };
   return {

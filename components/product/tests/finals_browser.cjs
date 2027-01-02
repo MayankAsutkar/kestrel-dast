@@ -109,6 +109,69 @@ async function layout(page,route,label) {
   }
   tested++;
 }
+async function mixedRecords(page) {
+  const current = run(), d = current.detail;
+  const seen = { ...item, path:'/api/me', classification:'active', observation_source:'direct',
+    observed_at:'2026-05-02T12:00:00Z', owner_ref:'Identity team', owner_source:'sample',
+    traffic:{source:'sample', window_days:90, requests_30d:2, requests_90d:9, last_seen_days_ago:3, opened_without_login:0} };
+  const script = { ...item, observation_source:'script', reachable:null, observed_fields:[] };
+  d.inventory = [script, seen];
+  d.traffic = { source:'sample', window_days:90, only_in_traffic:[{method:'GET', path:'/log-only', requests_90d:1, requests_30d:0}] };
+  d.inferred_openapi.paths[seen.path] = { get:{'x-evidence-refs':[seen.evidence_ref]} };
+  d.release_checks = { status:'completed', run_id:id+'-ext',
+    rules:[{ title:'Recorded access review', business_rule:'Recorded access review', outcome:'inconclusive',
+      finding_id:'finding-optional', checks:[] }],
+    receipts:[{receipt_id:'rcp-linked', started_ms:Date.parse(at), outcome:'completed'}] };
+  d.extra_tests = {status:'none',rules:[],tests:[],suggested:[]};
+  records['/api/lab/runs']=[current];
+  await render(page,'inventory');
+  const table = page.getByRole('table',{name:'Observed API endpoints'});
+  const first = table.locator('tbody tr').first();
+  assert.match(await first.innerText(), /api\/me/);
+  await first.locator('summary').click();
+  assert.match(await first.innerText(), /Identity team/);
+  assert.match(await first.innerText(), /9 in 90 days/);
+  await page.getByRole('heading',{name:'Seen only in sample traffic',exact:true}).waitFor();
+  const filter = page.getByLabel('Filter API classification').first();
+  await filter.selectOption('shadow');
+  assert.equal(await table.locator('tbody tr').count(), 1);
+  assert.match(await first.innerText(), /items/);
+  await filter.selectOption('all');
+  const search = page.getByLabel('Search API inventory').first();
+  await search.fill('Identity team');
+  assert.equal(await table.locator('tbody tr').count(), 1);
+  await search.fill('');
+  await page.getByLabel('Sort inventory').first().selectOption('last');
+  assert.match(await first.innerText(), /api\/me/);
+  const [download] = await Promise.all([page.waitForEvent('download'),
+    page.getByRole('button',{name:'Download inferred OpenAPI JSON'}).click()]);
+  const spec = JSON.parse(fs.readFileSync(await download.path(),'utf8'));
+  assert.deepEqual(Object.keys(spec.paths).sort(),[seen.path,script.path]);
+  assert.equal(spec.paths[seen.path].get['x-sample-owner'],'Identity team');
+  assert.equal(spec.paths[seen.path].get['x-sample-traffic'].requests_90d,9);
+  assert.equal(spec.paths[script.path].get['x-observation-source'],'script');
+  assert.equal(spec.paths[script.path].get['x-reachable'],null);
+  assert.equal(spec.paths[script.path].get['x-sample-traffic'],null);
+  await render(page,'plan');
+  assert.match(await page.locator('#content').innerText(), /Recorded access review/);
+  for (const route of ['overview','scan','reports','retest','deployments','finding?id='+caseId]) {
+    await render(page,route);
+    const content = await page.locator('#content').innerText();
+    assert.match(content, /violation/i, route);
+    assert.doesNotMatch(content, /all (?:[0-9]+|reviewed) rules returned a secure|all rules secure/i, route);
+    if (route==='scan') assert.match(content, /rcp-linked/);
+    if (route==='reports') {
+      assert.match(content, /Review required/i);
+      const [file] = await Promise.all([page.waitForEvent('download'),
+        page.getByRole('button',{name:'Download JSON'}).click()]);
+      const report = JSON.parse(fs.readFileSync(await file.path(),'utf8'));
+      assert.equal(report.verdict,'violation');
+      assert.equal(report.review_required,true);
+      assert.deepEqual(report.additional.map(part=>part.uncertain),[true,false]);
+    }
+  }
+  records['/api/lab/runs']=[run()];
+}
 async function checks(page) {
   await page.setViewportSize({width:1440,height:900});
   await render(page,'overview');
@@ -128,6 +191,7 @@ async function checks(page) {
     await page.locator('#content h1').first().waitFor();
     await page.locator('#nav a[aria-current=page][href="#/'+dest+'"]').waitFor();
   }
+  await mixedRecords(page);
   await render(page,'inventory');
   await page.getByRole('button',{name:'Compare synthetic registry records'}).click();
   await page.getByText('Complete fixture window').waitFor();

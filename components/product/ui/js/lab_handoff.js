@@ -139,6 +139,10 @@ export function ticketPanel(finding, data) {
       } finally { link.disabled = false; }
     }) : null;
     if (!ticket.ticket_id) {
+      if (open && ['confirmed', 'dismissed'].includes(current.review?.status)) {
+        mount(slot, note('Prior decision recorded without a matching local ticket. Review the original evidence before proceeding.'));
+        return;
+      }
       mount(slot, note('No local draft has been recorded for this finding.'), link,
         allowed && open ? action('Create local draft', () => refresh('draft')) :
           note(open ? 'Only a lab operator can create a draft.' : 'Historical finding. Decision unavailable.'));

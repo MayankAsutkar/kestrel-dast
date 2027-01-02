@@ -182,3 +182,46 @@ test('multi-page PDF has accurate byte offsets, page tree, labels and reading or
     assert.ok(pdf.slice(Number(match[1])).startsWith(`${index + 1} 0 obj\n`));
   }
 });
+
+test('additional groups affect every export while free text and unrelated proof stay out', () => {
+  const item = run();
+  const d = item.detail;
+  const finding_id = 'finding-extra-login';
+  const check = { name: 'demo', role: 'check', evidence_ref: 'ev-extra', status_code: 200 };
+  d.extra_tests = { run_id: 'run-extra', status: 'completed', rules: [
+    { category: 'authentication', outcome: 'violation', finding_id, title: 'PRIVATE_NOTE', checks: [check] },
+  ], verification: { receipt_ids: { demo: 'rcp-21' } } };
+  d.follow_up_tests = { status: 'completed', rules: [{ outcome: 'inconclusive', title: 'PRIVATE_NOTE' }] };
+  d.findings.push({ run_id: d.run_id, evidence_run_id: d.extra_tests.run_id, finding_id, category: 'authentication',
+    status: 'open', severity: 'high', evidence_refs: ['ev-extra'], review: { note: 'PRIVATE_NOTE' } });
+  const report = labReport(item, { runs: [item] });
+  assert.equal(report.verdict, 'violation');
+  assert.equal(report.accepted, false);
+  assert.equal(report.review_required, true);
+  assert.deepEqual(report.findings[0].receipt_refs, ['rcp-21']);
+  assert.equal(report.findings[0].title, 'Additional tests');
+  assert.equal(report.additional[0].rules[0].checks[0].evidence_ref, 'ev-extra');
+  assert.equal(report.additional[1].uncertain, true);
+  for (const text of [JSON.stringify(report), handoffMarkdown(report), labPdf(report)]) {
+    assert.match(text, /VIOLATION/);
+    assert.match(text, /Follow-up tests/);
+    assert.match(text, /rcp-21/);
+    assert.doesNotMatch(text, /PRIVATE_NOTE/);
+  }
+});
+
+test('a linked group with a claimed acceptance requires its own proof', () => {
+  const item = run(), d = item.detail;
+  const proof = run(0, 3).detail;
+  proof.rules = [{ finding_id: 'finding-additional', outcome: 'secure' }];
+  proof.status = 'completed';
+  proof.revision = item.revision;
+  d.extra_tests = proof;
+  assert.equal(labReport(item, {}).accepted, true);
+  proof.receipts[0].run_id = d.run_id;
+  assert.equal(labReport(item, {}).accepted, false);
+  assert.notEqual(labReport(item, {}).verdict, 'secure');
+  delete d.extra_tests;
+  assert.equal(labReport(item, {}).accepted, true);
+  assert.deepEqual(labReport(item, {}).additional, []);
+});

@@ -228,8 +228,8 @@ function integrityPanel(item) {
     receipts ? h('p', { class: 'small' }, 'Request reconciliation · ', cell(receipts.received), ' / ', cell(receipts.expected),
       receiptMatch(d) ? ' matched' : ' · review required') : null,
     stop ? kv([['Stop requested', timed(stop.requested_at)], ['Acknowledged', timed(stop.acknowledged_at)],
-      ['In flight', cell(stop.in_flight)], ['Final receipts', cell(stop.final_receipt_count)],
-      ['Unfinished checks', cell(stop.unfinished_checks)]]) : null);
+      ['In flight', cell(stop.in_flight)], ['Final fixed-run receipts', cell(stop.final_receipt_count)],
+      ['Unfinished fixed checks', cell(stop.unfinished_checks)]]) : null);
 }
 
 // The first observed revision has no predecessor: its endpoints form the initial inventory.
@@ -308,8 +308,8 @@ function summary(data, ctx, view, dedicated = false) {
       metric(`Confirmed in ${item?.revision || 'run'}`, d ? String(mine.confirmed.length) : '—',
         d ? (mine.resolved.length ? `${mine.resolved.length} resolved by this run` : 'violations verified in this run') : 'no run', mine.confirmed.length ? 'bad' : 'neutral'),
       isActiveRun(item)
-        ? metric('Warden requests', 'counting', `${d?.tests?.length || 0} checks dispatched; total taken from Warden receipts at completion`, 'neutral')
-        : metric('Warden requests', requests !== undefined && requests !== null ? (budget ? `${requests} / ${budget}` : String(requests)) : '—',
+        ? metric('Fixed-run Warden requests', 'counting', `${d?.tests?.length || 0} checks dispatched; total taken from Warden receipts at completion`, 'neutral')
+        : metric('Fixed-run Warden requests', requests !== undefined && requests !== null ? (budget ? `${requests} / ${budget}` : String(requests)) : '—',
           budget ? `per-run budget, policy ${d?.warden_policy?.policy_ref || 'pol-lab'}` : 'budget not reported', 'neutral'),
       metric('Production activation', data.health.production_activation === false ? 'Disabled' : cell(data.health.production_activation),
         'approved synthetic lab only', data.health.production_activation === false ? 'good' : 'bad')),
@@ -457,7 +457,7 @@ function targets(data, ctx) {
   return [...title('Targets & Runs', 'Approved laboratory target and its recent deployment runs.'),
     card('Approved target', table(['Target', 'Environment', 'Runs'], ids.map(t => [h('span', { class: 'mono' }, t),
       'Isolated synthetic travel application', String(data.runs.filter(r => r.detail?.target_ref === t).length)]), 'Lab target identities')),
-    card('Runs', table(['Revision', 'Run', 'State', 'Outcome', 'Received', 'Warden requests'], data.runs.map(r => [
+    card('Runs', table(['Revision', 'Run', 'State', 'Outcome', 'Received', 'Fixed-run requests'], data.runs.map(r => [
       h('a', { href: runHref('scan', r, sel) }, r.revision), h('span', { class: 'mono' }, r.run_id), runState(r),
       outcomeBadge(overallVerdict(r)), timed(r.detail?.timestamps?.T0),
       cell(r.detail?.metrics?.request_count)]), 'Live lab runs')),
@@ -469,9 +469,12 @@ const validMillis = ms => Number.isFinite(ms) && Number.isFinite(new Date(ms).ge
 function timeline(d) {
   const entries = Object.entries(d?.timestamps || {}).filter(([key, value]) => BOUNDARIES[key] && value)
     .map(([key, value]) => ({ at: value, label: BOUNDARIES[key], ref: d.run_id }));
-  for (const receipt of Array.isArray(d?.receipts) ? d.receipts : []) {
-    if (validMillis(receipt?.started_ms)) entries.push({ at: new Date(receipt.started_ms).toISOString(),
-      label: `Warden dispatch · ${receiptLabel(receipt.plan_id)} · ${cell(receipt.outcome)}`, ref: receipt.receipt_id });
+  const groups = [['Fixed checks', d], ...linkedResults(d).map(group => [group.label, d[group.key]])];
+  for (const [group, part] of groups) {
+    for (const receipt of Array.isArray(part?.receipts) ? part.receipts : []) {
+      if (validMillis(receipt?.started_ms)) entries.push({ at: new Date(receipt.started_ms).toISOString(),
+        label: [group, 'Warden dispatch', receiptLabel(receipt.plan_id), cell(receipt.outcome)].join(' · '), ref: receipt.receipt_id });
+    }
   }
   for (const [field, label] of [['requested_at', 'Stop requested'], ['acknowledged_at', 'Stop acknowledged']]) {
     if (d?.stop?.[field]) entries.push({ at: d.stop[field], label, ref: d.stop.halt_ref || d.run_id });
@@ -485,7 +488,7 @@ const receiptLabel = (planId) => /^obs-/.test(planId || '') ? 'Discovery observa
 function scan(data, ctx) {
   const sel = selectRun(data.runs, ctx.runId);
   const d = sel.run?.detail;
-  return [...title('Activity Timeline', 'Recorded run boundaries and every Warden dispatch for the selected deployment.'),
+  return [...title('Activity Timeline', 'Recorded run boundaries and time-stamped Warden receipts for the selected deployment.'),
     selectionNotice(sel, 'scan'), integrityPanel(sel.run),
     !d ? unavailable('No deployment received yet.') : [
       h('section', { class: 'statusHero compact' },
@@ -953,7 +956,7 @@ function warden(data, ctx) {
     !d ? unavailable('No deployment received yet.') : [
       h('p', { class: 'sectionTag live' }, `RECORDED LAB RUN · ${d.revision}`),
       h('div', { class: 'metricGrid four' },
-        metric('Warden requests', Number.isFinite(used) ? String(used) : '—', 'dispatched for this run', 'neutral'),
+        metric('Fixed-run Warden requests', Number.isFinite(used) ? String(used) : '—', 'dispatched for this run', 'neutral'),
         metric('Per-run budget', budget ? String(budget) : 'Not reported', `policy ${d.warden_policy?.policy_ref || 'not reported'}`, 'neutral'),
         metric('Budget remaining', budget && Number.isFinite(used) ? String(budget - used) : '—', 'requests beyond the budget are refused', budget && Number.isFinite(used) ? used <= budget ? 'good' : 'bad' : 'neutral'),
         metric('Production activation', data.health.production_activation === false ? 'Disabled' : cell(data.health.production_activation), 'approved synthetic lab only', data.health.production_activation === false ? 'good' : 'bad')),
@@ -1004,13 +1007,14 @@ function cost(data, ctx) {
           h('p', { class: 'small muted' }, Number.isFinite(value) ? `${value.toLocaleString('en-US')} ms exact` : (why || (isActiveRun(sel.run) ? 'Run still in progress.' : 'Not measured for this run.'))));
       })),
       card('Execution and model usage', kv([
-        ['Warden requests', cell(m.request_count)], ['Verification calls', cell(m.verification_calls)],
+        ['Fixed-run Warden requests', cell(m.request_count)], ['Fixed verification calls', cell(m.verification_calls)],
+        ...linkedResults(d).map(group => [group.label + ' · Warden requests', cell(d[group.key]?.request_count)]),
         ['Evidence reads', cell(m.evidence_reads)],
         ['AI model calls', m.llm_calls ? cell(m.llm_calls) + ' · ' + cell(d.ai_plan?.model) + ' · suggestions only' :
           d.ai_plan?.status === 'off' ? 'AI planner is off' : cell(m.llm_calls)],
         ['AI model tokens', cell(m.tokens)], ['External model cost', m.external_model_cost_minor === null ? 'Depends on your AI account; not measured here' : `${cell(m.external_model_cost_minor)} (minor units)`],
       ])),
-      card('Recent revisions and selected history', table(['Revision', 'Total run', 'Change → verified finding', 'Change → retest', 'Warden requests'], data.runs.map(r => [
+      card('Recent revisions and selected history', table(['Revision', 'Total run', 'Change → verified finding', 'Change → retest', 'Fixed-run requests'], data.runs.map(r => [
         h('a', { href: runHref('cost', r, sel) }, r.revision), seconds(r.detail?.metrics?.total_run_ms),
         r.detail?.metrics?.change_to_finding_ms ? seconds(r.detail.metrics.change_to_finding_ms) : h('span', { class: 'muted' }, 'not applicable'),
         r.detail?.metrics?.retest_ms ? seconds(r.detail.metrics.retest_ms) : h('span', { class: 'muted' }, 'not applicable'),
@@ -1039,8 +1043,8 @@ function reports(data, ctx) {
     integrityPanel(item), reportDownloads(item, data, ctx),
     h('div', { class: 'metricGrid' },
       metric('Observed endpoints', Array.isArray(d.inventory) ? String(d.inventory.length) : '—', 'from discovery', 'neutral'),
-      metric('Checks executed', Array.isArray(d.tests) ? String(d.tests.length) : '—', 'through the Warden', 'neutral'),
-      metric('Warden receipts', Array.isArray(d.receipts) ? String(d.receipts.length) : '—', 'available receipt records', 'neutral'),
+      metric('Checks executed', Array.isArray(d.tests) ? String(d.tests.length) : '—', 'fixed run through Warden', 'neutral'),
+      metric('Warden receipts', Array.isArray(d.receipts) ? String(d.receipts.length) : '—', 'fixed run only', 'neutral'),
       metric('Confirmed in this run', String(mine.confirmed.length), 'violation records', mine.confirmed.length ? 'bad' : 'neutral'),
       metric('Resolved by this run', String(mine.resolved.length), 'verified retests', mine.resolved.length ? 'good' : 'neutral')),
     rules.length ? card('Rule verdicts', table(['Business rule', 'Verdict', 'Observation'], rules.map(r => [

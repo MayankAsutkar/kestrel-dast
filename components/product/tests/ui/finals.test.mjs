@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LAB_RULES, ruleSummary, overallVerdict, runFindings, deploymentStages, isSafeId, labReady,
-  classificationHistory, paymentSummary, selectRun } from '../../ui/js/logic.js';
+import { LAB_RULES, approvalStatus, ruleSummary, overallVerdict, runFindings, deploymentStages, isSafeId, labReady,
+  classificationHistory, paymentSummary, selectRun, canDownloadTicket, ruleRecord, trafficText } from '../../ui/js/logic.js';
 import { inventoryRows, offlineSnapshot, projectOpenApi } from '../../ui/js/lab_inventory.js';
 import { request } from '../../ui/js/api.js';
 
@@ -167,4 +167,130 @@ test('contradictory classification and wrong-revision projections are withheld',
   assert.equal(inventoryRows([row], true)[0].classification, 'unknown');
   assert.equal(projectOpenApi({ info:{version:'v1'}, openapi:'3.1.0', 'x-inferred':true,
     paths:{ [item.path]:{ get:{'x-evidence-refs':['ev-one']} } } }, inventoryRows([item]), 'v2'), null);
+});
+
+test('omitted groups and recorded no-work groups differ from incomplete linked results', () => {
+  const run = sample();
+  assert.equal(ruleSummary(run.detail).linked.length, 0);
+  run.detail.extra_tests = { status: 'none', rules: [], tests: [], suggested: [] };
+  assert.equal(overallVerdict(run), 'secure');
+  assert.equal(ruleSummary(run.detail).linked.length, 1);
+  for (const key of ['release_checks', 'extra_tests', 'follow_up_tests']) {
+    for (const group of [null, {}, { status: 'halted' }, { status: 'completed', rules: [] },
+      { status: 'none', suggested: [{}] }, { status: 'completed', rules: [null] },
+      { status: 'completed', rules: [{ outcome: 'secure' }], not_run: ['remaining'] },
+      { status: 'completed', rules: [{ outcome: 'inconclusive' }] },
+      { status: 'completed', rules: [{ outcome: 'secure' }], audit_integrity: 'invalid' },
+      { status: 'completed', rules: [{ outcome: 'secure' }], review_required: true }]) {
+      const current = sample();
+      current.detail[key] = group;
+      assert.equal(overallVerdict(current), 'inconclusive');
+      assert.equal(deploymentStages(current)[4].detail, 'inconclusive');
+      current.detail.verification.auth_outcome = 'violation';
+      assert.equal(overallVerdict(current), 'violation');
+      assert.ok(ruleSummary(current.detail).uncertain.includes(key));
+    }
+  }
+});
+
+test('linked results retain their own findings, contradictory rows and raw positives', () => {
+  const run = sample();
+  run.detail.rules[0].finding_id = 'first';
+  run.detail.release_checks = { status: 'completed', rules: [
+    { finding_id: 'second', category: 'access_control', outcome: 'secure' },
+  ], verification: { results: { second: { outcome: 'violation' } } } };
+  assert.equal(ruleRecord(run.detail, 'second', 'access_control'), run.detail.release_checks.rules[0]);
+  assert.equal(ruleRecord(run.detail, 'unrelated', 'access_control'), null);
+  assert.equal(overallVerdict(run), 'violation');
+  assert.deepEqual(ruleSummary(run.detail).uncertain, ['release_checks']);
+  run.detail.release_checks.rules[0].outcome = 'violation';
+  assert.deepEqual(ruleSummary(run.detail).uncertain, []);
+  run.detail.release_checks.rules.push({ ...run.detail.release_checks.rules[0] });
+  assert.equal(ruleRecord(run.detail, 'second'), null);
+  assert.equal(overallVerdict(run), 'violation');
+  assert.deepEqual(ruleSummary(run.detail).uncertain, ['release_checks']);
+  run.status = 'halted';
+  assert.equal(overallVerdict(run), 'halted');
+  assert.equal(ruleSummary(run.detail).outcome, 'violation');
+});
+
+test('partial older records remain readable without using a single result as an all-clear', () => {
+  const run = sample();
+  assert.equal(ruleRecord(run.detail, 'legacy', 'authentication'), run.detail.rules[2]);
+  delete run.detail.rules;
+  run.detail.verification = { outcome: 'secure' };
+  assert.equal(overallVerdict(run), 'inconclusive');
+  run.detail.extra_tests = { status: 'completed', rules: [{ outcome: 'violation' }] };
+  assert.equal(overallVerdict(run), 'violation');
+});
+
+test('a ticket download requires a current, unambiguous decision on serious findings', () => {
+  const run_id = 'run-one', finding_id = 'finding-privacy';
+  const decision = { run_id, decision: 'confirm', at: '2026-12-20T12:00:00.200000Z' };
+  const ticket = { status: 'approved', run_id, finding_id };
+  for (const severity of ['critical', 'high']) {
+    const finding = { finding_id, run_id, severity, status: 'open', evidence_refs: ['ev-1'],
+      review: { status: 'confirmed', history: [decision] } };
+    assert.equal(canDownloadTicket(finding, ticket), true);
+    for (const patch of [{ status: 'resolved' }, { latest_run_id: 'run-next' }, { accepted: false },
+      { audit_integrity: 'invalid' }, { reviewable: false }, { review_required: true }, { evidence_refs: [] },
+      { review: { status: 'confirmed', history: [decision, decision] } },
+      { review: { status: 'confirmed', history: [{ ...decision, run_id: 'run-older' }] } },
+      { review: { status: 'confirmed', history: [{ ...decision, at: 'invalid' }] } },
+      { review: { status: 'dismissed', history: [decision] } }, { review: { status: 'not_required' } }])
+      assert.equal(canDownloadTicket({ ...finding, ...patch }, ticket), false);
+    for (const patch of [{ status: 'rejected' }, { status: 'draft' }, { status: 'awaiting_review' },
+      { run_id: 'run-old' }, { finding_id: 'other' }])
+      assert.equal(canDownloadTicket(finding, { ...ticket, ...patch }), false);
+  }
+  const medium = { finding_id, run_id, severity: 'medium', status: 'open', evidence_refs: ['ev-1'] };
+  const draft = { ...ticket, status: 'draft' };
+  assert.equal(canDownloadTicket(medium, draft), true);
+  assert.equal(canDownloadTicket({ ...medium, review: { status: 'not_required', history: [decision] } }, draft), false);
+});
+
+test('synthetic 90-day traffic and owners never imply legitimate activity or authentication', () => {
+  const traffic = { requests_30d: 0, requests_90d: 34, opened_without_login: 4, last_seen_days_ago: 41 };
+  const sampleRecord = { ...item, observation_source: 'script', owner_ref: 'Identity team',
+    owner_source: 'sample', traffic: { source: 'sample', window_days: 90, ...traffic, note: 'PRIVATE_NOTE' } };
+  const [row] = inventoryRows([sampleRecord]);
+  assert.equal(row.sample_owner, 'Identity team');
+  assert.equal(row.owner_ref, null);
+  assert.equal(row.auth_exposure, 'unknown');
+  assert.equal(row.last_seen, null);
+  assert.equal(row.legitimate, null);
+  assert.equal(trafficText(row.traffic).last, '41 days ago');
+  const spec = { openapi: '3.1.0', 'x-inferred': true, paths: {
+    [item.path]: { get: { 'x-evidence-refs': [item.evidence_ref] } },
+    '/traffic-only': { get: { 'x-evidence-refs': [item.evidence_ref] } },
+  } };
+  const projection = projectOpenApi(spec, [row], 'rev1');
+  const operation = projection.paths[item.path].get;
+  assert.deepEqual(operation['x-sample-traffic'], traffic);
+  assert.equal(operation['x-sample-owner'], 'Identity team');
+  assert.equal(operation['x-observation-source'], 'script');
+  assert.equal(operation['x-reachable'], null);
+  assert.doesNotMatch(JSON.stringify(projection), /PRIVATE|traffic-only/);
+  assert.equal(inventoryRows([{ ...item, traffic }])[0].traffic, null);
+  assert.deepEqual(inventoryRows([{ ...item, traffic }], false, true)[0].traffic, traffic);
+  assert.equal(inventoryRows([{ ...item, traffic: { ...traffic, requests_90d: -2 } }], false, true)[0].traffic, null);
+  assert.equal(inventoryRows([sampleRecord, { ...item, traffic: {} }])[0].traffic, null);
+});
+
+test('unknown sample history differs from an explicit recorded window without traffic', () => {
+  const sampleOnly = note => inventoryRows([{ ...item, traffic: { note } }], false, true)[0].traffic;
+  assert.equal(sampleOnly('Not recorded'), null);
+  assert.equal(trafficText(sampleOnly('Not used once in 90 days of traffic.')).use, 'None in 90 days');
+  assert.equal(trafficText(sampleOnly('Not used once in 90 days of sample traffic. Actual use is unknown.')).use, 'None in 90 days');
+  assert.deepEqual(trafficText({}), { last: 'unknown', use: 'No traffic data' });
+});
+
+test('a historical decision does not authorize a contradictory or resolved record', () => {
+  const f = { status:'open', severity:'critical', review:{ status:'confirmed' } };
+  for (const change of [{ reviewable:false }, { accepted:false }, { review_required:true }]) {
+    const state = approvalStatus({ ...f, ...change });
+    assert.equal(state.label, 'review required');
+    assert.equal(state.ticket, false);
+  }
+  assert.equal(approvalStatus({ ...f, status:'resolved' }).ticket, false);
 });
