@@ -28,6 +28,10 @@ test('public experience is interactive and usable at desktop and mobile widths',
   await page.locator('#graphZoomIn').click();
   await page.locator('.graphNode[data-node="Booking endpoint"]').click();
   await expect(page.locator('#graphInspector')).toContainText('BOOKING ENDPOINT');
+  for (const name of ['Application', 'Workflow']) {
+    await page.getByLabel('Search synthetic graph nodes').fill(name);
+    await expect(page.locator('.graphNode.selected')).toHaveAttribute('data-node', name);
+  }
   await page.getByRole('button', { name: '3D view' }).click();
   await expect(page.locator('.graph3DViewport canvas')).toBeVisible();
   await page.locator('.graph3DViewport').screenshot({ path: 'test-results/evidence/screenshots/landing-graph-3d.png' });

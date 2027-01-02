@@ -49,6 +49,28 @@ test('login and dashboard links open the public pages', async ({ page }) => {
   await expect(page).toHaveURL('/demo.html');
 });
 
+test('a persistent event gap is reported and polled at the normal pace', async ({ page }) => {
+  await signIn(page);
+  const reply = (data) => ({ json: { schema_version: '1.0', request_id: 'gap', data } });
+  let reads = 0;
+  await page.route('**/api/v1/runs/gap-run', (route) => route.fulfill(reply({
+    run_id: 'gap-run', target_ref: 'tgt-fixture', revision: 'rev-1', status: 'running', stage: 'EXECUTE',
+    started_at: '2026-05-01T12:00:00Z', ended_at: null,
+  })));
+  await page.route('**/api/v1/runs/gap-run/events?**', (route) => {
+    reads += 1;
+    return route.fulfill(reply({ next_cursor: null, items: [{ seq: 2, stage: 'DETECT', status: 'completed',
+      source: 'fixture', reason_code: 'recorded', summary: 'Recorded event', evidence_refs: [],
+      occurred_at: '2026-05-01T12:00:00Z' }] }));
+  });
+  await page.goto('/#/scan?run=gap-run');
+  await expect(page.locator('#content')).toContainText('Event sequence gap detected');
+  await page.waitForTimeout(1200);
+  // One immediate refetch, then the two second interval. Never a request loop.
+  expect(reads).toBeLessThanOrEqual(3);
+  await expect(page.locator('#content')).toContainText('Refetching the full ordered stream.');
+});
+
 for (const status of [200, 501]) {
   test(`a late Candidate ${status} cannot replace the next page`, async ({ page }) => {
     await signIn(page);

@@ -408,6 +408,11 @@ def run_status_lines(records, *, show_open_count=False):
 _MONEY = ("fare_minor", "paid_minor", "refunded_minor")
 
 
+def _percent(part, whole):
+    """Round exact halves up, as the dashboard does, so both show the same figure."""
+    return (20000 * part + whole) // (2 * whole) / 100 if whole else None
+
+
 def financial_record(records):
     """Describe the observed cumulative total, without inferring a transaction count or currency."""
     facts = {"unit": "minor units", "currency": None, "kind": "insufficient_evidence"}
@@ -444,8 +449,8 @@ def financial_record(records):
         kind = "fare_mismatch"
     else:
         kind = "within_rule"
-    refund_pct = round(100 * excess / paid, 2) if paid else None
-    shortfall_pct = round(100 * shortfall / fare, 2) if fare else None
+    refund_pct = _percent(excess, paid)
+    shortfall_pct = _percent(shortfall, fare)
     facts.update(
         kind=kind,
         excess_minor=excess,
@@ -458,9 +463,7 @@ def financial_record(records):
             if excess and shortfall
             else refund_pct
             if excess
-            else round(100 * abs(paid - fare) / fare, 2)
-            if fare
-            else None
+            else _percent(abs(paid - fare), fare)
         ),
     )
     return facts

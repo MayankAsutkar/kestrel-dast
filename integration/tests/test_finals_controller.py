@@ -94,6 +94,15 @@ def test_financial_explanations(change, kind, excess, shortfall, percent):
         assert "No actual loss" in text["potential_impact"]
 
 
+def test_percentages_round_exact_halves_up_like_the_dashboard():
+    def facts(**change):
+        return financial_record({"alice": FIXTURE_FARE | change, "bob": CONTROL})
+
+    assert facts(refunded_minor=12015)["refund_excess_percent"] == 0.13
+    assert facts(paid_minor=11985)["shortfall_percent"] == 0.13
+    assert facts(paid_minor=12015)["discrepancy_percent"] == 0.13
+
+
 @pytest.mark.parametrize(
     "row",
     [
@@ -912,8 +921,37 @@ def test_case_history_and_restart(controller, monkeypatch):
         assert client.get(path, headers={"Authorization": "bad"}).status_code == 401
 
 
+@pytest.fixture
+def agreeing_rows(controller, monkeypatch):
+    """Compare each saved run row with its evidence. Reports refuse a row that disagrees."""
+    states, write = [], controller._store_run
+
+    def checked(db, detail):
+        write(db, detail)
+        *row, saved = db.execute(
+            "SELECT run_id,revision,status,detail FROM runs WHERE run_id=?",
+            (detail["run_id"],),
+        ).fetchone()
+        saved = json.loads(saved)
+        assert row == [saved["run_id"], saved["revision"], saved["state"]]
+        states.append(row[2])
+
+    monkeypatch.setattr(controller, "_store_run", checked)
+    return states
+
+
+@pytest.mark.parametrize("violations", [[], ["business_logic"]])
+def test_completed_runs_never_disagree_with_their_evidence(
+    controller, agreeing_rows, monkeypatch, violations
+):
+    asyncio.run(RecordedRun(controller, 1, violations).play(monkeypatch))
+    assert set(agreeing_rows) == {"running", "completed"}
+
+
 @pytest.mark.parametrize("failure", [None, "missing_halt"])
-def test_stop_while_waiting_for_mocked_result(controller, monkeypatch, failure):
+def test_stop_while_waiting_for_mocked_result(
+    controller, agreeing_rows, monkeypatch, failure
+):
     async def play():
         recorded = RecordedRun(controller, 1, [], failure)
         recorded.trigger = asyncio.Event()
@@ -956,6 +994,7 @@ def test_stop_while_waiting_for_mocked_result(controller, monkeypatch, failure):
         return result
 
     result = asyncio.run(play())
+    assert set(agreeing_rows) == {"running", "stopping", result["state"]}
     importlib.reload(controller)
     assert asyncio.run(controller.run(result["run_id"], VIEWER)) == result
 

@@ -136,7 +136,7 @@ class ControllerClient:
                 object_pairs_hook=_reject_duplicates,
                 parse_constant=_reject_constant,
             )
-        except ValueError as exc:
+        except (ValueError, RecursionError) as exc:
             raise UpstreamError(502, "invalid_upstream", "Controller returned non-JSON data") from exc
         if not isinstance(body, dict):
             raise UpstreamError(502, "invalid_upstream", "Controller envelope invalid")

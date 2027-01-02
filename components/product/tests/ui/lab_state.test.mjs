@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 import {
   approvalStatus, classificationHistory, deploymentStages, findingTotals, formatDuration, historicalResolutions, overallOutcome, refundExposure, ruleRecord,
-  runFindings, safeHref, selectRun, trafficText,
+  runCases, runEvidence, runFindings, safeHref, selectRun, trafficText,
 } from '../../ui/js/logic.js';
 
 const run = (n, status = 'completed', extra = {}) => ({ run_id: `run-${n}`, revision: `lab-rev-${n}`, status,
@@ -84,6 +84,28 @@ test('historical retests remain visible after findings reopen', () => {
   assert.deepEqual(history.map((item) => item.current_status), ['open', 'open']);
   assert.deepEqual(history.map((item) => item.retest_evidence_refs), [['second-retest'], ['retest']]);
   assert.equal(historicalResolutions(runs, []).length, 2, 'missing current catalogue entries do not erase acquired retests');
+});
+
+test('a run that disagrees with its evidence keeps violations and reports no resolution', () => {
+  const inventory = [{ method: 'GET', path: '/api/me', classification: 'active' }];
+  const saved = () => run(3, 'completed', { state: 'completed', inventory, findings: [
+    { finding_id: 'a', status: 'resolved', run_id: 'run-2', retest_run_id: 'run-3' },
+    { finding_id: 'b', status: 'open', run_id: 'run-3' }] });
+  const ids = (cases) => [cases.confirmed.map((f) => f.finding_id), cases.resolved.map((f) => f.finding_id)];
+  assert.deepEqual(ids(runCases(saved())), [['b'], ['a']]);
+  assert.equal(historicalResolutions([saved()], []).length, 1);
+  for (const change of [
+    (item) => { item.run_id = 'run-9'; }, (item) => { item.detail.run_id = 'run-9'; },
+    (item) => { item.revision = 'lab-rev-9'; }, (item) => { item.status = 'halted'; },
+  ]) {
+    const item = saved();
+    change(item);
+    assert.deepEqual(ids(runCases(item)), [['b'], []]);
+    assert.deepEqual(historicalResolutions([item], []), []);
+    assert.deepEqual(classificationHistory([item]).revisions, []);
+    assert.equal(runEvidence(item), item.run_id === item.detail.run_id ? item.detail : undefined);
+  }
+  assert.deepEqual(runCases(undefined), { confirmed: [], resolved: [] });
 });
 
 test('refund exposure is computed from recorded amounts and never invented', () => {

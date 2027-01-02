@@ -50,12 +50,13 @@ const records = {
   ['/api/lab/findings/'+caseId+'/history']:{items:[{id:2,revision:'earlier',run_id:'run-early',lifecycle:'new',outcome:'violation'}],next_before:null},
 };
 const errors = [], calls = {}, failures = [];
-let sequence = 0, posts = 0, tested = 0;
+let sequence = 0, posts = 0, tested = 0, haltStatus = 200, live = false;
 async function intercepted(route) {
   const u = new URL(route.request().url()), p = u.pathname;
   if (u.origin === origin && route.request().method() === 'GET') {
     if (Object.hasOwn(records,p)) {
       calls[p] = (calls[p] || 0) + 1;
+      if (live && p === '/api/lab/runs') records[p][0].detail.metrics = { request_count:calls[p] };
       return route.fulfill({json:{schema_version:'1.0',request_id:'fixture',data:records[p]}});
     }
     if (p==='/' || /^\/(?:js\/[\w.-]+\.js|css\/[\w.-]+\.css|fonts\/[\w.-]+\.woff2|data\/(?:evaluation-summary|inventory-review)\.json|favicon\.svg)$/.test(p)) {
@@ -64,6 +65,8 @@ async function intercepted(route) {
   }
   if (u.origin === origin && p==='/api/lab/runs/'+id+'/halt' && route.request().method()==='POST') {
     posts++;
+    if (haltStatus !== 200) return route.fulfill({status:haltStatus,json:{schema_version:'1.0',request_id:'fixture',
+      error:{code:'halt_refused',message:'Refused',retryable:false}}});
     return route.fulfill({json:{schema_version:'1.0',request_id:'fixture',data:{status:'halted'}}});
   }
   errors.push('Unexpected request '+p);
@@ -108,6 +111,48 @@ async function layout(page,route,label) {
     await page.screenshot({path:path.join(out,label+'-'+route.split('?')[0]+'.png'), fullPage:true, animations:'disabled'});
   }
   tested++;
+}
+// A run in progress changes on every read, so its page is rebuilt every second. Read the page in one step:
+// a located element can be replaced before a second step uses it.
+async function activeRun(page) {
+  const rebuilt = async () => { for (const from=calls['/api/lab/runs']; calls['/api/lab/runs']<from+3;) await page.waitForTimeout(100); };
+  const stop = page.locator('.haltBar button'), before = posts;
+  live = true;
+  records['/api/lab/runs']=[run('running'), {...run(), run_id:'run-early', detail:{...run().detail, run_id:'run-early'}}];
+  records['/api/lab/role']={role:'operator'};
+  haltStatus=409;
+  await render(page,'overview');
+  await stop.focus();
+  await rebuilt();
+  const [focused,x,y]=await page.evaluate(()=>{
+    const el=document.querySelector('.haltBar button'), box=el.getBoundingClientRect();
+    return [el===document.activeElement, box.x+box.width/2, box.y+box.height/2];
+  });
+  assert.ok(focused, 'the stop button keeps the keyboard');
+  await page.mouse.move(x,y);
+  await page.mouse.down();
+  await page.waitForTimeout(1300);
+  await page.mouse.up();
+  const refused='This run is already stopping or has ended. Check its recorded state.';
+  await page.locator('.haltBar').getByText(refused).waitFor();
+  assert.equal(posts,before+1);
+  await rebuilt();
+  assert.ok((await page.locator('.haltBar').innerText()).includes(refused), 'a refused stop stays visible');
+  assert.ok(await stop.isEnabled());
+  errors.splice(errors.findIndex(e=>/409/.test(e)),1);
+  haltStatus=200;
+  await render(page,'finding?id='+caseId);
+  await page.getByRole('button',{name:'Load older observations'}).click();
+  await page.locator('a[href="#/reports?run=run-early"]').last().waitFor();
+  await rebuilt();
+  const log=page.locator('[data-card="Case history"]');
+  assert.match(await log.innerText(),/2 of 2 recorded observations displayed/);
+  assert.ok(await log.getByRole('button').isHidden(), 'nothing older is offered');
+  await render(page,'inventory');
+  await page.getByText('Review evidence and ownership').first().click();
+  await rebuilt();
+  assert.ok(await page.evaluate(()=>document.querySelector('#content details').open), 'opened details stay open');
+  live = false;
 }
 async function mixedRecords(page) {
   const current = run(), d = current.detail;
@@ -172,6 +217,51 @@ async function mixedRecords(page) {
   }
   records['/api/lab/runs']=[run()];
 }
+// A run that disagrees with its evidence keeps its violation and loses acceptance and resolutions.
+async function conflictingRecords(page) {
+  const older = { ...finding, finding_id:'finding-closed', title:'Closed earlier', category:'authentication',
+    status:'resolved', lifecycle:'resolved', run_id:'run-early', retest_run_id:id, retest_revision:revision, retest_evidence_refs:['ev-closed'] };
+  for (const [reason, change] of [
+    [null, () => {}],
+    ['Run ID mismatch', r => { r.detail.run_id = 'run-' + 'c'.repeat(32); }],
+    ['Revision mismatch', r => { r.detail.revision = 'lab-rev-9'; }],
+    ['Run status mismatch', r => { r.detail.state = 'incomplete'; }],
+  ]) for (const secure of [false, true]) {
+    const current = run(), d = current.detail;
+    d.findings = secure ? [older] : [finding, older];
+    if (secure) { d.rules[1].outcome = 'secure'; d.verification.business_outcome = 'secure'; }
+    change(current);
+    if (reason) d.accepted = true;
+    records['/api/lab/runs'] = [current];
+    records['/api/lab/findings'] = [finding, older];
+    for (const route of ['overview','scan','deployments','warden','retest','inventory','graph','cost',
+      'finding?id='+caseId,'finding?id='+older.finding_id,'reports']) {
+      await render(page, route);
+      const content = await page.locator('#content').innerText(), at = [reason, secure, route].join(' / ');
+      assert.equal(/Run ID mismatch|Revision mismatch|Run status mismatch/.test(content), reason !== null, at);
+      if (reason) assert.ok(content.includes(reason), at);
+      if (route === 'overview') {
+        assert.match(content, secure ? reason ? /inconclusive/i : /secure/i : /violation/i, at);
+        assert.equal(/1 resolved by this run/.test(content), reason === null, at);
+        assert.equal(/Sign-off withheld/.test(content), reason !== null, at);
+      }
+      if (route === 'retest') assert.equal(content.includes('Closed earlier'), reason === null, at);
+      if (route.endsWith(older.finding_id)) assert.match(content,
+        reason ? new RegExp('Retest evidence status\\s+inconclusive · ' + reason, 'i') : /Retest evidence status\s+secure/i, at);
+      if (route !== 'reports') continue;
+      assert.ok(content.includes('Run report · ' + revision) && content.includes(id), at);
+      const [file] = await Promise.all([page.waitForEvent('download'),
+        page.getByRole('button',{name:'Download JSON'}).click()]);
+      const report = JSON.parse(fs.readFileSync(await file.path(),'utf8'));
+      assert.equal(report.record_conflict, reason ?? undefined, at);
+      assert.equal(report.verdict, secure ? reason ? 'inconclusive' : 'secure' : 'violation', at);
+      assert.deepEqual([report.findings.length, report.resolved.length], [secure ? 0 : 1, reason ? 0 : 1], at);
+      if (reason) assert.deepEqual([report.accepted, report.review_required], [false, true], at);
+    }
+  }
+  records['/api/lab/runs']=[run()];
+  records['/api/lab/findings']=[finding];
+}
 async function checks(page) {
   await page.setViewportSize({width:1440,height:900});
   await render(page,'overview');
@@ -192,6 +282,7 @@ async function checks(page) {
     await page.locator('#nav a[aria-current=page][href="#/'+dest+'"]').waitFor();
   }
   await mixedRecords(page);
+  await conflictingRecords(page);
   await render(page,'inventory');
   await page.getByRole('button',{name:'Compare synthetic registry records'}).click();
   await page.getByText('Complete fixture window').waitFor();
@@ -228,15 +319,25 @@ async function checks(page) {
   records['/api/lab/role']={role:'operator'};
   await render(page,'overview');
   assert.match(await page.locator('.integrity').innerText(),/pending/i);
+  haltStatus=409;
+  const refused=page.waitForEvent('console',m=>/409/.test(m.text()));
+  await bar.locator('button').click();
+  await bar.getByText('This run is already stopping or has ended. Check its recorded state.').waitFor();
+  await refused;
+  const logged=errors.findIndex(e=>/409/.test(e)); // Chrome logs every refused request.
+  assert.ok(logged>=0);
+  errors.splice(logged,1);
+  haltStatus=200;
   await bar.locator('button').evaluate(el=>{el.click();el.click();});
   await bar.getByText(/Halt requested/).waitFor();
-  assert.equal(posts,1);
+  assert.equal(posts,2);
   const stopped=run('halted');
   stopped.detail.stop={requested_at:at,acknowledged_at:at,final_receipt_count:1,in_flight:0,unfinished_checks:20};
   records['/api/lab/runs']=[stopped];
   await page.locator('#content[data-latest-status=halted]').waitFor();
   assert.match(await page.locator('.integrity').innerText(),/stop requested/i);
   assert.equal(await bar.count(),0);
+  await activeRun(page);
   records['/api/lab/runs']=[];
   records['/api/lab/findings']=[];
   await render(page,'overview');

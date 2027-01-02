@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 
 import pytest
 
@@ -261,3 +262,22 @@ def test_static_shell_and_entry_scripts_are_not_cached(harness):
         "/js/challenge_page.js",
     ):
         assert harness.client.get(path).headers["cache-control"] == "no-store"
+
+
+def test_everything_the_console_loads_is_served_without_caching(harness):
+    """After an update, one cached module beside newer ones could break the console."""
+    page = harness.client.get("/index.html").text
+    found = set(re.findall(r'(?:src|href)="(/(?:js|css)/[\w.-]+)', page))
+    found |= {"/data/evaluation-summary.json", "/data/inventory-review.json"}
+    assert "/js/boot.js" in found and "/css/app.css" in found
+    queue = sorted(found)
+    while queue:
+        path = queue.pop()
+        response = harness.client.get(path)
+        assert response.status_code == 200, path
+        assert response.headers["cache-control"] == "no-store", path
+        if path.endswith(".js"):
+            modules = {f"/js/{name}" for name in re.findall(r"""['"]\./([\w-]+\.js)['"]""", response.text)}
+            queue += sorted(modules - found)
+            found |= modules
+    assert {"/js/api.js", "/js/dom.js", "/js/lab_report.js"} <= found

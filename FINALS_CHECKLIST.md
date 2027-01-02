@@ -31,6 +31,8 @@ Common baseline `a05c891`. The integration branch joins `8eb594f` from PR #31 wi
 | I4 | P1 | Sample log and Discovery | Keep separate provenance, unknowns, filters, sorting and matching safe download. | Local browser and unit checks passed |
 | I5 | P1 | Plan and historical UI probe | 16 sidebar links. Current proof requires 62 checks and five screenshots. | Offline checks passed. Fresh probe pending |
 | I6 | P0 | Evaluation scope | Withhold rates on mixed profiles. Do not truncate or relabel records to qualify. | Negative tests passed. Combined profile decision pending |
+| I7 | P0 | Run records that disagree with their evidence | A different run ID, revision or state withholds acceptance and resolutions. Recorded violations stay visible in the dashboard and all exports. | Offline regressions passed |
+| I8 | P1 | Five-component review | Every issue in the [final release report](FINAL_RELEASE_REPORT.md) is fixed or listed as left unchanged with a reason. The report names the test for each fix that has one. | Completed. Independent approval pending |
 
 ## Outstanding validation and ownership
 
@@ -38,7 +40,7 @@ Common baseline `a05c891`. The integration branch joins `8eb594f` from PR #31 wi
 |---|---|---|---|---|
 | R1 | P0 | Integrated profile, A01, release decisions D01–D07 | Original services and authorization, independent containment and all release evidence reviewed | Blocked |
 | R2 | P0 | Finals target, organizer authorization | Written decision on permitted demonstration, staging access and fallback, scope and evidence rules | External |
-| R3 | P0 | Workflow and release candidate | An approved revision with all remote jobs green and enforcement verified by an administrator | Pending, no push |
+| R3 | P0 | Workflow and release candidate | An approved revision with all remote jobs green and enforcement verified by an administrator | Pending. The [final release report](FINAL_RELEASE_REPORT.md) records the current status |
 | R4 | P1 | A12–A14, A19–A20, A22, A24 | One clean cold rehearsal, image digests, prior shutdown, same-session failure, stop, timings, browser and evaluation artifacts | Pending |
 | R5 | P1 | A21 and A23 | Real authorized identity evidence and agreed criterion with independent reviewer | Not assessed |
 | R6 | P1 | Accuracy and inventory | Independently retained labels, fresh cases, a verified registry and legitimate activity window | External |

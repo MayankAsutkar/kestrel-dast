@@ -4,6 +4,18 @@ The entries below describe the original finals branch. The [integration report](
 
 All paths below are relative to the local branch rooted at `a05c891`. Each section identifies the implementation, why it changed and how to verify it. See [test counts and reproduction](FINALS_READINESS.md) and the [issue register](FINALS_CHECKLIST.md).
 
+## Evidence hardening and component review
+
+These changes followed the integration. The [final release report](FINAL_RELEASE_REPORT.md) explains each numbered issue.
+
+| Files | Purpose | Verification |
+|---|---|---|
+| `components/product/ui/js/{logic,lab_report,lab_pages}.js` | Withhold acceptance and resolutions when a run and its evidence disagree, and keep every recorded violation visible. Export the name of every lab check. Issues 1 to 3 and 7. | `tests/ui/{lab_state,lab_handoff}.test.mjs`, `tests/finals_browser.cjs` |
+| `components/product/ui/js/{lab_pages,lab_handoff}.js`, `components/product/ui/css/app.css` | Keep stop requests and their answers, open tickets, typed notes, loaded history and the keyboard position while the page refreshes. Hide buttons that are marked hidden. Issues 4, 6 and 15. | `tests/finals_browser.cjs`, `tests/ui/handoff_browser.cjs` |
+| `components/product/server/{app,controller_client}.py`, `components/product/ui/js/{pages,landing}.js` | Load the TLS certificates once, explain a refused stop, serve all console files without caching, refuse deeply nested JSON, limit polling after an event gap, and correct two warnings and one search highlight. Issues 5, 8 to 11, 14 and 16. | Product contract, unit and standalone browser tests |
+| `components/discovery/discovery/api.py` | Refuse deeply nested JSON as invalid input. Issue 10. | `tests/test_service_auth.py` |
+| `integration/live_lab/{run_review,verification}.py` | Round percentages as the dashboard does. Require the evidence format and policy revision for additional checks. Issues 12 and 13. | `integration/tests/{test_finals_controller,test_live_lab_linked_evidence}.py` |
+
 ## Run decisions, safety and provenance
 
 | Files | Purpose | Verification |

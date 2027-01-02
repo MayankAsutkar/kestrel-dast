@@ -70,6 +70,7 @@ async function exercise(browser, width, height, action, decision) {
   const review = action === 'approve' ? 'confirm' : 'dismiss';
   const ticket = { finding_id, run_id, can_review: true, status: 'not_created', ticket_id: null,
     reviewable: true, decisions: [] };
+  let live = false, reads = 0;
   await context.route('**/*', route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     const reply = data => route.fulfill({ json: { schema_version: '1.0', request_id: 'offline', data } });
@@ -107,6 +108,12 @@ async function exercise(browser, width, height, action, decision) {
       return route.abort();
     }
     if (p === endpoint) return reply(ticket);
+    if (p === '/api/lab/runs' && live) {
+      // A run in progress changes on every read, so the page is rebuilt every second.
+      const active = { run_id: 'run-' + 'b'.repeat(16), revision: 'lab-rev-3', state: 'running', target_ref: 'tgt-synthetic-lab',
+        timestamps: { T0: at }, metrics: { request_count: ++reads }, rules: [], findings: [], inventory: [], tests: [] };
+      return reply([{ run_id: active.run_id, revision: active.revision, status: active.state, detail: active }, ...records[p]]);
+    }
     if (Object.hasOwn(records, p)) return reply(records[p]);
     if (p === '/' || /^\/(?:js\/[\w.-]+\.js|css\/[\w.-]+\.css|fonts\/[\w.-]+\.woff2|favicon\.svg)$/.test(p)) {
       const file = path.join(ui, p === '/' ? 'index.html' : p.slice(1));
@@ -141,6 +148,8 @@ async function exercise(browser, width, height, action, decision) {
   const pdf = await download('Download PDF', `kestrel-${run_id}.pdf`);
   assert.match(pdf, /^%PDF-/);
   assert.match(pdf, /VIOLATION/);
+  live = true;
+  const rebuilt = async () => { for (const seen = reads; reads < seen + 2;) await page.waitForTimeout(100); };
   await visit('finding?id=' + finding_id, 2);
   await button('Open local ticket').press('Enter');
   await button('Create local draft').press('Enter');
@@ -155,8 +164,13 @@ async function exercise(browser, width, height, action, decision) {
     assert.equal(writes.length, 1);
   }
   await panel.getByLabel('Reviewer note').fill(note);
+  await panel.getByLabel('Reviewer note').press('Home');
+  await rebuilt();
+  assert.deepEqual(await page.evaluate(() => [document.activeElement.value, document.activeElement.selectionStart]), [note, 0]);
   await button(action === 'approve' ? 'Approve draft' : 'Reject draft').press('Enter');
   await panel.getByText(decision === 'approved' ? 'Approved' : 'Rejected', { exact: true }).waitFor();
+  await rebuilt();
+  assert.ok((await panel.innerText()).includes('Local record saved.'));
   await panel.getByText('Recent reviewer decisions').click();
   await panel.getByText(/lab operator .* (approved|rejected) /).waitFor();
   await panel.getByText('Reviewer notes').click();
@@ -176,6 +190,7 @@ async function exercise(browser, width, height, action, decision) {
     assert.equal(await panel.getByRole('link', { name:'Download ticket Markdown' }).count(), 0);
   }
   assert.deepEqual(downloads, action === 'approve' ? [run_id, run_id] : []);
+  live = false;
   finding.review = { status:'waiting', history:[] };
   Object.assign(ticket, { can_review: false, status: 'awaiting_review', decisions: [] });
   await visit('finding?id=' + finding_id, 3);

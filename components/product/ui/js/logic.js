@@ -374,6 +374,16 @@ export function needsReview(d, requireProof = false) {
     || (d?.receipt_reconciliation !== undefined && !receiptMatch(d));
 }
 
+// Review the run envelope independently of the verdict. Older records can omit a revision.
+export function runRecordConflict(item) {
+  const d = item?.detail;
+  if (item?.run_id && d?.run_id !== item.run_id) return 'Run ID mismatch';
+  if (item?.revision !== undefined && d?.revision !== undefined && item.revision !== d.revision)
+    return 'Revision mismatch';
+  if (item?.status != null && d?.state !== undefined && item.status !== d.state) return 'Run status mismatch';
+  return null;
+}
+
 export function overallVerdict(item) {
   const d = item?.detail;
   const state = item?.status ?? d?.state;
@@ -383,7 +393,7 @@ export function overallVerdict(item) {
   }
   const verdict = ruleSummary(d).outcome;
   if (verdict === 'violation') return verdict;
-  if ((d?.state !== undefined && d.state !== state) || (item.run_id && d?.run_id !== item.run_id)) return 'inconclusive';
+  if (runRecordConflict(item)) return 'inconclusive';
   return needsReview(d) ? 'review required' : verdict;
 }
 
@@ -440,6 +450,17 @@ export function runFindings(detail) {
     resolved: items.filter((f) => f.status === 'resolved' && f.retest_run_id === detail.run_id),
   };
 }
+
+// A conflicting record keeps every violation filed under either run ID. It can never report a resolution.
+export function runCases(item) {
+  const cases = runFindings(item?.detail);
+  if (!runRecordConflict(item)) return cases;
+  const filed = runFindings({ ...item.detail, run_id: item.run_id });
+  return { confirmed: [...new Set([...cases.confirmed, ...filed.confirmed])], resolved: [] };
+}
+
+// Evidence that names another run never supports this run's findings.
+export const runEvidence = (item) => (item?.detail?.run_id === item?.run_id ? item?.detail : undefined);
 
 // Compatibility for historical callers that ask for a single recorded outcome.
 // Every dashboard and export uses overallVerdict, which requires all seven rules.
@@ -533,7 +554,7 @@ export function approvalStatus(finding) {
 
 export function historicalResolutions(runs, findings) {
   const currentStatus = new Map(findings.map((finding) => [finding.finding_id, finding.status]));
-  return runs.flatMap((run) => runFindings(run.detail).resolved.map((finding) => ({
+  return runs.flatMap((run) => runCases(run).resolved.map((finding) => ({
     ...finding,
     current_status: currentStatus.get(finding.finding_id) || 'not in current catalogue',
   })));
@@ -579,7 +600,8 @@ export function paymentSummary(record) {
 
 // Classification of each observed path across revisions, oldest first.
 export function classificationHistory(runs) {
-  const ordered = [...runs].filter((r) => !r.historical && Array.isArray(r.detail?.inventory) && r.detail.inventory.length).reverse();
+  const ordered = [...runs].filter((r) => !r.historical && !runRecordConflict(r)
+    && Array.isArray(r.detail?.inventory) && r.detail.inventory.length).reverse();
   const paths = [...new Set(ordered.flatMap((r) => r.detail.inventory.map((i) => `${i.method} ${i.path}`)))];
   return {
     revisions: ordered.map((r) => ({ revision: r.revision, run_id: r.run_id })),

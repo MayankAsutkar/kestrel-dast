@@ -350,6 +350,7 @@ async function scan(root, ctx) {
   let events = [];
   let failures = 0;
   let polls = 0;
+  let gaps = 0;
 
   function renderEvents() {
     mount(list, events.length ? events.map((e) => h('li', {},
@@ -395,10 +396,16 @@ async function scan(root, ctx) {
       renderRun(run);
       renderEvents();
       if (outcome === 'gap') {
-        mount(pollBox, alertBox('warn', 'Event sequence gap detected', 'Refetching the full ordered stream.'));
-        setTimeout(tick, 0);
+        // Refetch at once the first time. A gap that persists is polled like any other run.
+        gaps += 1;
+        const paused = polls >= MAX_POLLS;
+        mount(pollBox, alertBox('warn', 'Event sequence gap detected', paused
+          ? `Stopped after ${MAX_POLLS} polls to stay bounded.` : 'Refetching the full ordered stream.'),
+        paused ? resumeButton('Resume polling') : null);
+        if (!paused) setTimeout(tick, gaps > 1 ? nextDelay(0) : 0);
         return;
       }
+      gaps = 0;
       if (isTerminal(run.status)) {
         mount(pollBox, alertBox(run.status === 'completed' ? 'ok' : 'warn', `Run is ${run.status}; polling stopped.`,
           run.status === 'uncertain' ? 'In-flight work may not have been confirmed as stopped.' : ''));
@@ -1100,7 +1107,7 @@ async function candidate(root, ctx) {
     if (!isCurrent(ctx.token)) return;
     if (state.meta?.product_mode !== 'standalone' || err.status !== 501 || err.code !== 'unsupported_feature') throw err;
     mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
-      alertBox('warning', 'Candidate projection unavailable',
+      alertBox('warn', 'Candidate projection unavailable',
         'The standalone V1 fixture has no candidate V1.1 inventory, verification evidence or receipts. Its V1 findings remain synthetic fixture records.'));
     return;
   }
@@ -1108,7 +1115,7 @@ async function candidate(root, ctx) {
   if (page.source !== 'synthetic_candidate' || page.verified_live_finding !== false) throw Object.assign(new Error('Invalid candidate provenance'), { code: 'invalid_upstream' });
   const inventoryData = page.inventory.status === 'available' ? page.inventory.data.endpoints : null;
   mount(root, ...header('Synthetic candidate', 'SYNTHETIC CANDIDATE — NOT ACQUIRED EVIDENCE OR VERIFIED LIVE FINDINGS'),
-    inventoryData ? table(['Method', 'Route', 'Classification'], inventoryData.map((item) => [item.method, item.route_template, item.classification]), 'Candidate inventory') : alertBox('warning', 'Inventory unavailable', 'No candidate snapshot is available.'),
+    inventoryData ? table(['Method', 'Route', 'Classification'], inventoryData.map((item) => [item.method, item.route_template, item.classification]), 'Candidate inventory') : alertBox('warn', 'Inventory unavailable', 'No candidate snapshot is available.'),
     renderCandidateEvidence(page.evidence),
     table(['Operation', 'Receipt state'], page.receipts.items.map((item) => [item.operation_id, item.receipt ? item.receipt.outcome : 'unavailable']), 'Candidate receipts'),
     page.receipts.next_cursor ? h('a', { href: link('candidate', { run: ctx.runId, after: page.receipts.next_cursor }) }, 'Next receipts page (more records remain)') : h('p', {}, 'End of receipt page.'));

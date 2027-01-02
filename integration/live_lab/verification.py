@@ -211,9 +211,11 @@ async def acquire(req: VerifyRequest, expected: dict[str, dict]) -> dict[str, di
             or rec["source"] != "actual_lab"
             or rec["artifact_digest"] != digest
             or len(rec["audit_refs"]) < 2
+            or measurement.get("schema_ref") != "http-observation.v1"
             or measurement["truncated"]
             or measurement["redirect_blocked"]
             or binding.get("policy_ref") != POLICY
+            or binding.get("policy_revision") != 1
             or not str(binding.get("receipt_id", "")).startswith("rcp-")
             or any(binding.get(key) != value for key, value in expected[name].items())
         ):

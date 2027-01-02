@@ -7,7 +7,7 @@ import { handleAuthError, isCurrent, link, updateLabShell } from './app.js';
 import { alertBox, badge, h, kv, mount, svg, table } from './dom.js';
 import {
   approvalStatus, classificationHistory, deploymentStages, findingTotals, formatDuration, formatTime, formatUnits,
-  historicalResolutions, inventoryFields, isActiveRun, paymentSummary, runFindings, selectRun, overallVerdict,
+  historicalResolutions, inventoryFields, isActiveRun, paymentSummary, runCases, runEvidence, selectRun, overallVerdict, runRecordConflict,
   ruleSummary, linkedResults, needsReview, receiptMatch, labReady, isSafeId, severityClass, statusClass, ruleRecord, trafficText,
 } from './logic.js';
 import { reportDownloads, ticketPanel } from './lab_handoff.js';
@@ -122,9 +122,10 @@ async function acquire(ctx, page) {
   if (!health.data || !Array.isArray(runs.data) || !Array.isArray(findings.data))
     throw new Error('Invalid laboratory records');
   const recent = runs.data;
-  if (recent.some(r => !isSafeId(r?.run_id) || r.detail?.run_id !== r.run_id)
+  // Mismatched run IDs stay visible: the verdict withholds acceptance without hiding a violation.
+  if (recent.some(r => !isSafeId(r?.run_id) || !isSafeId(r.detail?.run_id))
       || findings.data.some(f => !isSafeId(f?.finding_id))) throw new Error('Invalid record references');
-  const catalogue = findings.data.map(f => financialFinding(f, recent.find(r => r.run_id === f.run_id)?.detail));
+  const catalogue = findings.data.map(f => financialFinding(f, runEvidence(recent.find(r => r.run_id === f.run_id))));
   const extra = new Map();
   const selected = page === 'finding' && catalogue.find(f => f.finding_id === ctx.params.get('id'));
   const ids = new Set([ctx.runId, selected?.run_id, selected?.first_run_id, selected?.retest_run_id]);
@@ -147,6 +148,12 @@ async function acquire(ctx, page) {
 }
 
 // ---------------------------------------------------------------- shared pieces
+// Pages without the evidence status panel still have to show that a record conflicts.
+function conflictNotice(item) {
+  const conflict = runRecordConflict(item);
+  return conflict ? alertBox('warn', conflict, 'The run and its evidence disagree. Review the record before using this page.') : null;
+}
+
 function selectionNotice(sel, page) {
   if (sel.mode === 'historical') {
     return h('div', { class: 'selNotice historical', role: 'status' },
@@ -187,7 +194,8 @@ function integrityPanel(item) {
   const d = item?.detail;
   if (!d) return null;
   const { uncertain, violations, outcome, malformed } = ruleSummary(d);
-  const review = !isActiveRun(item) && (needsReview(d) || item.status !== 'completed'
+  const conflict = runRecordConflict(item);
+  const review = !isActiveRun(item) && (conflict || needsReview(d) || item.status !== 'completed'
     || malformed || uncertain.length || overallVerdict(item) === 'inconclusive');
   const audit = d.warden_audit;
   const stop = d.stop;
@@ -218,6 +226,7 @@ function integrityPanel(item) {
       h('span', { class: 'small' }, 'Evidence · ' + (isActiveRun(item) ? 'pending' : d.evidence_complete === true ? 'complete' :
         d.evidence_complete === false ? 'incomplete' : cell(audit?.completeness)))),
     reason ? h('p', {}, reason) : null,
+    conflict ? h('p', { class: 'bad' }, conflict + '. The run and its evidence disagree, so its resolutions are withheld.') : null,
     typeof reviewMessage === 'string' ? h('p', {}, reviewMessage) : null,
     review ? h('p', { class: 'small' }, 'Sign-off withheld. Review evidence and Warden receipts before accepting a resolution.') : null,
     outcome === 'violation' ? h('p', { class: 'bad' }, 'Violation observed · ',
@@ -254,7 +263,7 @@ function eventBanner(sel, view) {
   }
   if (view.watching === latest.run_id && latest.status === 'completed') {
     const d = latest.detail || {};
-    const { confirmed, resolved } = runFindings(d);
+    const { confirmed, resolved } = runCases(latest);
     const outcome = overallVerdict(latest);
     const text = confirmed.length ? `${confirmed.length} violation${confirmed.length === 1 ? '' : 's'} verified and opened as findings`
       : resolved.length ? `${resolved.length} finding${resolved.length === 1 ? '' : 's'} resolved by verified retest`
@@ -272,7 +281,7 @@ function summary(data, ctx, view, dedicated = false) {
   const d = item?.detail;
   const totals = findingTotals(data.findings);
   const waiting = data.findings.filter(f => approvalStatus(f).waiting).length;
-  const mine = runFindings(d);
+  const mine = runCases(item);
   const outcome = overallVerdict(item);
   const budget = d?.warden_policy?.max_requests_per_run ?? (sel.mode === 'latest' ? data.health.warden_policy?.max_requests_per_run : null);
   const requests = d?.metrics?.request_count;
@@ -295,7 +304,7 @@ function summary(data, ctx, view, dedicated = false) {
         h('p', { class: 'heroBadge' }, runState(item)),
         h('span', { class: 'microLabel' }, 'VERIFICATION OUTCOME'),
         h('p', { class: 'heroBadge' }, outcomeBadge(outcome)),
-        d?.metrics?.retest_ms ? h('p', { class: 'small muted' }, `Retest resolved findings in ${seconds(d.metrics.retest_ms)}`)
+        mine.resolved.length && d.metrics?.retest_ms ? h('p', { class: 'small muted' }, `Retest resolved findings in ${seconds(d.metrics.retest_ms)}`)
           : d?.metrics?.change_to_finding_ms ? h('p', { class: 'small muted' }, `Violation verified ${seconds(d.metrics.change_to_finding_ms)} after the deployment event`)
             : d?.metrics?.total_run_ms ? h('p', { class: 'small muted' }, `Recorded duration ${seconds(d.metrics.total_run_ms)}`) : null),
       h('div', { class: 'heroCol wide' }, h('span', { class: 'microLabel' }, 'DEPLOYMENT PROGRESS'), tracker(item)))
@@ -315,12 +324,12 @@ function summary(data, ctx, view, dedicated = false) {
         'approved synthetic lab only', data.health.production_activation === false ? 'good' : 'bad')),
     h('div', { class: 'grid2' },
       card('Deployment history', h('ol', { class: 'history' }, data.runs.map(r => {
-        const f = runFindings(r.detail);
+        const f = runCases(r);
         return h('li', { class: r.run_id === item?.run_id ? 'current' : null },
           h('a', { class: 'histRev mono', href: runHref(dedicated ? 'lab' : 'overview', r, sel) }, r.revision),
           outcomeBadge(overallVerdict(r)),
           h('span', { class: 'histNote' }, isActiveRun(r) ? 'processing'
-            : f.confirmed.length ? `${f.confirmed.length} finding${f.confirmed.length === 1 ? '' : 's'} observed` : f.resolved.length ? `${f.resolved.length} findings resolved` : overallVerdict(r) === 'secure' ? 'all rules secure' : 'review run details'),
+            : f.confirmed.length ? `${f.confirmed.length} finding${f.confirmed.length === 1 ? '' : 's'} observed` : f.resolved.length ? `${f.resolved.length} finding${f.resolved.length === 1 ? '' : 's'} resolved` : overallVerdict(r) === 'secure' ? 'all rules secure' : 'review run details'),
           h('span', { class: 'histTime mono' }, clock(r.detail?.timestamps?.T0)));
       }))),
       card('Component health', h('div', { class: 'chips' }, Object.entries(peers).map(([name, ready]) =>
@@ -422,27 +431,32 @@ function metric(name, value, note, tone) {
     h('span', { class: 'microLabel' }, name.toUpperCase()), h('p', { class: 'metricValue' }, value), h('p', { class: 'small muted' }, note));
 }
 
-const stopRequests = new Set();
+// The latest stop request per run. It outlives the control, which every refresh replaces.
+const stopRequests = new Map();
 function haltControl(data) {
   const current = data.runs.find(isActiveRun);
   if (!current) return null;
   const id = current.run_id;
-  const pending = current.status === 'stopping' || stopRequests.has(id);
-  const status = h('span', { role: 'status', class: 'small' }, pending ? 'Stopping · awaiting final receipts' :
+  const asked = stopRequests.get(id);
+  const pending = current.status === 'stopping' || Boolean(asked?.waiting);
+  const status = h('span', { role: 'status', class: 'small' }, asked ? asked.text : pending ? 'Stopping · awaiting final receipts' :
     data.role === 'viewer' ? 'Read only · an operator can halt this run.' :
     data.role === 'operator' ? 'Only the approved lab is in scope.' : 'Role unavailable · halt permission unverified.');
+  const show = (text, waiting) => {
+    stopRequests.set(id, { text, waiting });
+    status.textContent = text;
+    stop.disabled = waiting;
+  };
   const stop = h('button', { type: 'button', disabled: pending, on: { click: async () => {
-    if (stopRequests.has(id) || pending || data.role !== 'operator') return;
-    stopRequests.add(id);
-    stop.disabled = true;
-    status.textContent = 'Stopping · confirming the Warden decision…';
+    if (stopRequests.get(id)?.waiting || pending || data.role !== 'operator') return;
+    show('Stopping · confirming the Warden decision…', true);
     try {
       await post('/api/lab/runs/' + enc(id) + '/halt', {});
-      status.textContent = 'Halt requested. Waiting for persisted state.';
+      show('Halt requested. Waiting for persisted state.', true);
     } catch (err) {
-      stopRequests.delete(id);
-      stop.disabled = false;
-      status.textContent = err.status === 403 ? 'Operator permission required.' : 'Halt not confirmed. Check Warden status before retrying.';
+      show(err.status === 403 ? 'Operator permission required.'
+        : err.status === 409 ? 'This run is already stopping or has ended. Check its recorded state.'
+          : 'Halt not confirmed. Check Warden status before retrying.', false);
     }
   } } }, 'Emergency halt (operator only)');
   return h('section', { class: 'haltBar row', 'aria-label': 'Active laboratory run' },
@@ -546,9 +560,11 @@ function deployments(data, ctx) {
 
 const classBadge = (value) => value ? badge(value, { active: 'b-ok', zombie: 'b-high', shadow: 'b-violet', unknown: 'b-muted' }[value] || 'b-muted') : h('span', { class: 'muted' }, 'not observed');
 
-function inventoryReview(item) {
+function inventoryReview(item, opened) {
   const facts = inventoryFields(item);
-  return h('details', {}, h('summary', {}, 'Review evidence and ownership'), kv([
+  const id = item.method + ' ' + item.path;
+  return h('details', { open: opened.has(id), on: { toggle: e => opened[e.target.open ? 'add' : 'delete'](id) } },
+    h('summary', {}, 'Review evidence and ownership'), kv([
     ['Observation source', item.observation_source],
     ['First observed', timed(item.first)], ['Last observed', timed(item.last)],
     ['Last traffic', facts.lastTraffic], ['Last evidenced legitimate activity', timed(item.legitimate)],
@@ -567,6 +583,7 @@ function inventoryReview(item) {
 }
 
 function inventoryList(items, view) {
+  const opened = view.opened ||= new Set();
   const result = h('div');
   const search = h('input', { type: 'search', placeholder: 'Search path, owner or evidence',
     'aria-label': 'Search API inventory', value: view.search || '',
@@ -588,7 +605,7 @@ function inventoryList(items, view) {
     mount(result, h('p', { class: 'small muted', role: 'status' }, shown.length + ' of ' + items.length + ' observed endpoints'),
       shown.length ? table(['Method', 'Path', 'Inferred class', 'Last observed', 'Use (sample traffic)', 'Evidence', 'Review details'], shown.map(i => [
         i.method, h('span', { class: 'mono' }, i.path), classBadge(i.classification), timed(i.last), trafficText(i.traffic).use,
-        refList(i.refs), inventoryReview(i)]), 'Observed API endpoints') :
+        refList(i.refs), inventoryReview(i, opened)]), 'Observed API endpoints') :
         unavailable(items.length ? 'No matches. Clear the search or change the filter.' : 'No endpoints recorded for this revision.'));
   }
   update();
@@ -664,7 +681,7 @@ function inventory(data, ctx, view) {
   const openapi = projectOpenApi(d?.inferred_openapi, items, d?.revision);
   const second = data.evaluation?.second_application;
   return [...title('API Inventory', 'Observed from navigation and page scripts as each test identity. No API specification was supplied.'),
-    selectionNotice(sel, 'inventory'),
+    selectionNotice(sel, 'inventory'), conflictNotice(sel.run),
     !d ? unavailable('No deployment received yet.') : [
       h('div', { class: 'metricGrid four' },
         metric('Observed endpoints', String(items.length), `${d.revision} discovery`, 'neutral'),
@@ -688,7 +705,7 @@ function inventory(data, ctx, view) {
       second ? card('Second synthetic application · separate controlled evaluation', h('p', { class: 'bigStat' },
         `${second.observed_paths.length} / ${second.expected_paths.length}`), h('p', { class: 'small muted' },
         `Expected routes found without a specification: ${second.observed_paths.join(', ')}. Historical result from session ${short(data.evaluation.session)}; not part of this run.`)) : null,
-    ], offlineReview(view)];
+    ], keepPart(view, 'comparison', null, () => offlineReview(view))];
 }
 
 // ---------------------------------------------------------------- Knowledge Graph
@@ -736,7 +753,7 @@ function graph(data, ctx, view) {
   const restore = endpoints.find(e => e.id === view.selected || e.evidence === view.selected);
   if (restore) queueMicrotask(() => select(view.selected === restore.id ? { kind: 'endpoint', ...restore } : { kind: 'evidence', id: restore.evidence, endpoint: restore.id }));
   return [...title('Knowledge Graph', `Each observed endpoint of ${d.revision} linked to the Warden observation that confirmed it.`),
-    selectionNotice(sel, 'graph'),
+    selectionNotice(sel, 'graph'), conflictNotice(sel.run),
     card('Evidence graph', h('div', { class: 'graphSplit' }, h('div', { class: 'graphView' }, graphSvg), inspector))];
 }
 
@@ -807,7 +824,7 @@ function occurrencePanel(f, ctx) {
   const append = items => {
     for (const event of items) if (event?.id && isSafeId(event.run_id)) loaded.set(event.id, event);
     const list = [...loaded.values()];
-    state.textContent = list.length + ' observations displayed · ' + cell(f.history_count) + ' recorded';
+    state.textContent = `${list.length} of ${cell(f.history_count)} recorded observations displayed`;
     mount(rows, list.length ? table(['Revision', 'Decision', 'Observed', 'Rule', 'Evidence'], list.map(e => [
       h('a', { href: link('reports', { run: e.run_id }), title: e.run_id }, e.revision || e.run_id),
       cell(e.lifecycle), timed(e.observed_at), outcomeBadge(e.outcome), refList(e.evidence_refs),
@@ -821,7 +838,7 @@ function occurrencePanel(f, ctx) {
     ['Opening evidence', refList(f.original_evidence_refs)]]), rows, state, more);
 }
 
-function finding(data, ctx) {
+function finding(data, ctx, view) {
   const id = ctx.params.get('id');
   let f = data.findings.find(item => item.finding_id === id);
   if (!f) return [...title('Finding'), unavailable('The requested finding was not returned by the live lab.')];
@@ -829,9 +846,15 @@ function finding(data, ctx) {
   const original = byId(f.run_id);
   const retest = f.retest_run_id ? byId(f.retest_run_id) : null;
   const closed = f.status === 'resolved';
-  const recordFor = run => ruleRecord(run?.detail, f.finding_id, f.category);
+  const recordFor = run => ruleRecord(runEvidence(run), f.finding_id, f.category);
+  const outcomeIn = run => {
+    const outcome = recordFor(run)?.outcome;
+    return outcome === 'secure' && runRecordConflict(run) ? 'inconclusive' : outcome;
+  };
+  const own = run => run && { ...run, detail: runEvidence(run) };
   const rule = recordFor(original);
-  f = financialFinding(f, original?.detail);
+  f = financialFinding(f, runEvidence(original));
+  if (!view.ticket?.matches(f)) view.ticket = ticketPanel(f, data);
   const history = data.runs.filter(r => recordFor(r) || isActiveRun(r) || r === original || r === retest)
     .sort((a,b) => Date.parse(a.detail.timestamps?.T0) - Date.parse(b.detail.timestamps?.T0));
   return [
@@ -844,7 +867,7 @@ function finding(data, ctx) {
         h('span', { class: 'mono muted small' }, f.finding_id)),
       f.affected_page ? h('p', { class: 'mono' }, f.affected_page) : null,
       f.suggested_by === 'ai' && f.suggestion_reason ? h('p', { class: 'small muted' }, 'Why this test was suggested · ', f.suggestion_reason) : null),
-    ticketPanel(f, data),
+    view.ticket.node,
     h('div', { class: 'grid2' },
       card('Business rule', h('p', { class: 'ruleText' }, cell(f.business_rule)),
         kv([['Expected', cell(f.expected)],
@@ -852,7 +875,7 @@ function finding(data, ctx) {
       card('Potential business impact', h('p', { class: 'impactText' }, cell(f.potential_impact)),
         kv([['Why this severity', cell(f.severity_reason)], ['Sample owner team (synthetic lab)', cell(f.owner_team)]]),
         h('p', { class: 'small muted' }, 'From the reviewed rule description. Synthetic laboratory data: no real customer, payment or loss is involved.'))),
-    f.category === 'business_logic' ? refundPanel(original, retest) : null,
+    f.category === 'business_logic' ? refundPanel(own(original), own(retest)) : null,
     rule ? card(`Checks behind the ${f.revision} verdict`, table(['Check', 'Role', 'Observed status', 'Evidence'],
       (Array.isArray(rule.checks) ? rule.checks : []).filter(Boolean).map(c => [checkLabel(cell(c.name)), c.role === 'control' ? badge('control', 'b-muted') : badge('rule check', 'b-info'),
         cell(c.status_code), h('span', { class: 'mono', title: c.evidence_ref || '' }, short(cell(c.evidence_ref)))]), 'Checks for this rule')) : null,
@@ -860,22 +883,23 @@ function finding(data, ctx) {
       h('div', { class: 'evCol open' },
         h('span', { class: 'evTag' }, `${f.revision} · OPEN`),
         kv([['Run', h('span', { class: 'mono' }, f.run_id)], ['Verdict', outcomeBadge('violation')],
-          ['Confirmed at', timed(f.confirmed_at || original?.detail?.timestamps?.T5)],
+          ['Confirmed at', timed(f.confirmed_at || runEvidence(original)?.timestamps?.T5)],
           ['Violation evidence', refList(f.evidence_refs, 'Violation evidence references')]])),
       h('div', { class: `evCol ${closed ? 'resolved' : 'pending'}` },
         h('span', { class: 'evTag' }, closed ? `${f.retest_revision} · RESOLVED` : 'AWAITING VERIFIED FIX'),
-        closed ? kv([['Retest run', h('span', { class: 'mono' }, f.retest_run_id)], ['Retest evidence status', retest ? outcomeBadge(recordFor(retest)?.outcome) : 'Recorded resolution · run details unavailable'],
-          ['Resolved at', timed(f.resolved_at || retest?.detail?.timestamps?.T7)],
+        closed ? kv([['Retest run', h('span', { class: 'mono' }, f.retest_run_id)], ['Retest evidence status', retest ? h('span', {}, outcomeBadge(outcomeIn(retest)),
+          runRecordConflict(retest) ? ' · ' + runRecordConflict(retest) : null) : 'Recorded resolution · run details unavailable'],
+          ['Resolved at', timed(f.resolved_at || runEvidence(retest)?.timestamps?.T7)],
           ['Why closed', REASONS[f.retest_reason] || cell(f.retest_reason)],
           ['Retest evidence', f.retest_evidence_refs?.length ? refList(f.retest_evidence_refs, 'Retest evidence references') : 'Not recorded for this record']])
           : unavailable('The finding stays open until a later deployment produces a new secure verdict for this rule.')))),
     card('Remediation', h('p', { class: 'ruleText' }, cell(f.remediation))),
-    occurrencePanel(f, ctx),
-    original ? card('Overall result for the recorded revision', outcomeBadge(overallVerdict(original)), integrityPanel(original))
+    keepPart(view, 'history', f, () => occurrencePanel(f, ctx)),
+    original ? card('Overall result for the recorded revision', h('p', {}, outcomeBadge(overallVerdict(original))), integrityPanel(original))
       : unavailable('The original run could not be loaded. See the preserved evidence references.'),
     card('Revision history for this rule', table(['Revision', 'Run', 'Rule verdict', 'Evidence'], history.map(r => {
       const rec = recordFor(r);
-      return [r.revision, h('span', { class: 'mono' }, r.run_id), isActiveRun(r) ? runState(r) : outcomeBadge(rec?.outcome),
+      return [r.revision, h('span', { class: 'mono' }, r.run_id), isActiveRun(r) ? runState(r) : outcomeBadge(outcomeIn(r)),
         rec ? refCount((Array.isArray(rec.checks) ? rec.checks : []).map(c => c?.evidence_ref).filter(Boolean)) : 'Not recorded'];
     }), 'Rule verdict by revision')),
   ];
@@ -935,7 +959,7 @@ function retest(data, ctx) {
       resolved.map(f => [h('a', { href: link('finding', { id: f.finding_id, run: null }) }, f.title), f.revision, f.retest_revision,
         f.current_status, refCount(f.original_evidence_refs || f.evidence_refs), refCount(f.retest_evidence_refs), timed(f.resolved_at)]), 'Historical resolutions from acquired retest runs')),
     card('Verdict per revision', table(['Revision', 'Run', 'Overall verdict', 'Confirmed', 'Resolved', 'Retest latency'], data.runs.map(r => {
-      const f = runFindings(r.detail);
+      const f = runCases(r);
       return [h('a', { href: runHref('reports', r, sel) }, r.revision), h('span', { class: 'mono' }, r.run_id),
         outcomeBadge(overallVerdict(r)),
         String(f.confirmed.length), String(f.resolved.length),
@@ -996,7 +1020,7 @@ function cost(data, ctx) {
   const d = sel.run?.detail;
   const m = d?.metrics || {};
   return [...title('Budget & Cost', 'Measured for each run from recorded boundaries. Missing values are explained, never shown as zero.'),
-    selectionNotice(sel, 'cost'),
+    selectionNotice(sel, 'cost'), conflictNotice(sel.run),
     !d ? unavailable('No deployment received yet.') : [
       h('p', { class: 'sectionTag live' }, `RECORDED · measured for ${d.revision}`),
       h('div', { class: 'metricGrid' }, METRICS.map(([key, label, why]) => {
@@ -1028,15 +1052,15 @@ function reports(data, ctx) {
   const item = sel.run;
   const d = item?.detail;
   if (!d) return [...title('Reports'), selectionNotice(sel, 'reports'), unavailable('No matching deployment available.')];
-  const mine = runFindings(d);
+  const mine = runCases(item);
   const outcome = overallVerdict(item);
   const additional = linkedResults(d).flatMap(group => group.rules.map(row => ({ ...row, group: group.label })));
   const rules = [...rulesOf(d), ...additional];
   mine.confirmed = mine.confirmed.map(f => financialFinding(f, d));
-  return [...title(`Run report · ${d.revision}`, 'Recorded Controller and Warden evidence for this synthetic deployment.'),
+  return [...title(`Run report · ${item.revision}`, 'Recorded Controller and Warden evidence for this synthetic deployment.'),
     selectionNotice(sel, 'reports'),
     h('section', { class: `statusHero compact ${outcome || ''}` },
-      h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'REVISION'), h('p', { class: 'heroRevision' }, d.revision), h('p', { class: 'mono small muted' }, d.run_id)),
+      h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'REVISION'), h('p', { class: 'heroRevision' }, item.revision), h('p', { class: 'mono small muted' }, item.run_id)),
       h('div', { class: 'heroCol' }, h('span', { class: 'microLabel' }, 'VERIFICATION OUTCOME'), h('p', { class: 'heroBadge' }, outcomeBadge(outcome))),
       h('div', { class: 'heroCol' }, kv([['Target', h('span', { class: 'mono' }, cell(d.target_ref))], ['Received', timed(d.timestamps?.T0)],
         ['Completed', timed(d.timestamps?.completed_at)], ['Duration', seconds(d.metrics?.total_run_ms)]]))),
@@ -1126,7 +1150,7 @@ function present(page, data, ctx, view) {
     case 'inventory': return inventory(data, ctx, view);
     case 'graph': return graph(data, ctx, view);
     case 'findings': return findings(data, ctx, view);
-    case 'finding': return finding(data, ctx);
+    case 'finding': return finding(data, ctx, view);
     case 'retest': return retest(data, ctx);
     case 'replay': return replay(data, ctx, view);
     case 'warden': return warden(data, ctx);
@@ -1138,12 +1162,34 @@ function present(page, data, ctx, view) {
   }
 }
 
+// A refresh replaces the controls. Return the keyboard and the text selection to the same one.
+function keepFocus(root, rebuild) {
+  const before = document.activeElement || document.body;
+  const name = el => el.getAttribute('aria-label') || el.textContent;
+  const alike = () => [...root.querySelectorAll(before.localName)].filter(el => name(el) === name(before));
+  const place = alike().indexOf(before);
+  const { selectionStart: from, selectionEnd: to } = before;
+  rebuild();
+  const control = before.isConnected ? before : alike()[place];
+  if (!control || control === document.activeElement) return;
+  control.focus({ preventScroll: true });
+  if (typeof from === 'number') control.setSelectionRange(from, to);
+}
+
+// A part with its own state stays on the page until the record it shows changes.
+function keepPart(view, part, record, build) {
+  const key = JSON.stringify(record);
+  if (view[part]?.key !== key) view[part] = { key, node: build() };
+  return view[part].node;
+}
+
 // Poll quickly only while a deployment is being processed, so progress reflects real boundaries.
 async function page(root, ctx, name) {
   const view = {};
   let busy = false;
   let lastSuccess = null;
   let active = false;
+  let held = 0;
   let lastSignature = null;
   let stamp = null;
   const update = async () => {
@@ -1154,20 +1200,23 @@ async function page(root, ctx, name) {
       if (!isCurrent(ctx.token)) return;
       lastSuccess = new Date().toISOString();
       active = data.runs.some(isActiveRun);
-      for (const id of stopRequests) {
+      for (const id of stopRequests.keys()) {
         if (!data.runs.some(r => r.run_id === id && isActiveRun(r))) stopRequests.delete(id);
       }
       updateLabShell(data.runs, data.health);
       // Unchanged records: keep the rendered page (no flicker, no replaced controls); refresh the time only.
-      const signature = JSON.stringify([data.health, data.runs, data.findings, data.role, Boolean(data.evaluation)]);
+      const signature = JSON.stringify([data.health, data.runs, data.findings, data.role, Boolean(data.evaluation), [...stopRequests]]);
       if (signature === lastSignature && stamp?.isConnected) {
         stamp.textContent = `Last updated ${timed(lastSuccess)}`;
         return;
       }
+      // Replacing a control while it is pressed would lose the click. Wait for the press, but not for long.
+      if (root.querySelector(':active') && held < 3) { held += 1; return; }
+      held = 0;
       lastSignature = signature;
       const keepScroll = document.scrollingElement?.scrollTop || 0;
       stamp = h('p', { class: 'small muted updated' }, `Last updated ${timed(lastSuccess)}`);
-      mount(root, haltControl(data), ...present(name, data, ctx, view), stamp);
+      keepFocus(root, () => mount(root, haltControl(data), ...present(name, data, ctx, view), stamp));
       if (document.scrollingElement && keepScroll) document.scrollingElement.scrollTop = keepScroll;
       root.dataset.state = active ? 'active' : 'idle';
       root.dataset.latestRevision = data.runs[0]?.revision || '';

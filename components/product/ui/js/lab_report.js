@@ -1,6 +1,6 @@
 // Offline projections only. Drop free text, bodies, actor identity and credentials by construction.
 // Labels are reviewed explanations, not observations. Only recorded fields supply results or amounts.
-import { LAB_RULES, receiptMatch, needsReview, overallVerdict, refundExposure, ruleSummary, runFindings, ruleRecord, linkedResults } from './logic.js';
+import { LAB_RULES, receiptMatch, needsReview, overallVerdict, runCases, runEvidence, runRecordConflict, refundExposure, ruleSummary, ruleRecord, linkedResults } from './logic.js';
 
 const catalogue = {
   access_control: ['Booking ownership', 'Bookings API team',
@@ -47,7 +47,12 @@ const ref = (value, pattern) => !value ? null : typeof value === 'string' && pat
   && !/(?:token|password|secret|cookie|bearer|private|api[_-]?key|session[_-]?id)/i.test(value) ? value : redacted;
 const runId = value => ref(value, /^run-[a-z0-9_-]{1,64}$/i);
 const revision = value => ref(value, /^(?:lab-(?:rev|bench)-[1-9]\d{0,8}|v\d{1,6})$/i);
-const findingId = value => ref(value, /^(?:finding-[a-z][a-z-]{1,68}|ui-\d{1,2})$/);
+// "unsigned-token" is the name of a test login in the lab's own check list. It never holds a credential.
+const findingId = value => {
+  const name = typeof value === 'string' ? value.replace('unsigned-token', 'unsigned-login') : value;
+  const shown = ref(name, /^(?:finding-[a-z][a-z-]{1,68}|finding-page-[a-z][a-z0-9-]{1,30}-(?:cross-agency|no-login|expired-login|unsigned-login)|ui-\d{1,2})$/);
+  return shown === name ? value : shown;
+};
 const commit = value => ref(value, /^[0-9a-f]{7,64}$/i);
 const refs = values => [...new Set(list(values).map(value => ref(value, /^(?:ev-[a-z0-9-]{1,72}|ui-only-\d{1,2})$/i)).filter(Boolean))];
 const receipt = value => ref(value, /^rcp-\d{1,10}$/);
@@ -145,7 +150,7 @@ export function labReport(item, data) {
   const d = item.detail || {};
   const rawRules = list(d.rules);
   const summary = ruleSummary(d);
-  const matches = runFindings(d);
+  const matches = runCases(item);
   const audit = d.warden_audit;
   const candidates = list(data.runs).filter(run => run?.run_id !== item.run_id
     && when(run?.detail?.timestamps?.T0) && Date.parse(run.detail.timestamps.T0) < Date.parse(d.timestamps?.T0));
@@ -180,12 +185,13 @@ export function labReport(item, data) {
     };
   });
   const findings = matches.confirmed.map(f => detailsFor(f, d));
-  const resolved = matches.resolved.map(f => detailsFor(f, list(data.runs).find(r => r.run_id === f.run_id)?.detail));
+  const resolved = matches.resolved.map(f => detailsFor(f, runEvidence(list(data.runs).find(r => r.run_id === f.run_id))));
   const severities = ['critical', 'high', 'medium', 'low', 'unknown'];
   const verdict = overallVerdict(item);
   const business = rawRules.find(rule => rule?.category === 'business_logic');
   const source = business?.financial ? business : matches.confirmed.find(f => f.category === 'business_logic');
-  const review = needsReview(d) || d.accepted !== true || item.status !== 'completed'
+  const conflict = runRecordConflict(item);
+  const review = Boolean(conflict) || needsReview(d) || d.accepted !== true || item.status !== 'completed'
     || summary.malformed || summary.uncertain.length > 0 || verdict === 'inconclusive';
   return {
     schema: 'kestrel.lab.report.v1', scope, limitations,
@@ -197,6 +203,7 @@ export function labReport(item, data) {
     received_at: when(d.timestamps?.T0), completed_at: when(d.timestamps?.completed_at),
     execution: state(item.status), verdict, verification: summary.outcome,
     review_required: review,
+    ...(conflict ? { record_conflict: conflict } : {}),
     accepted: d.accepted === true && review ? false : flag(d.accepted), rules, uncertain_rules: summary.uncertain, malformed_rules: summary.malformed || !Array.isArray(d.rules),
     severity_distribution: Object.fromEntries(severities.map(level => [level, findings.filter(f => f.severity === level).length])),
     findings, resolved, additional, financial: finance(source, d),
@@ -214,7 +221,7 @@ export function labReport(item, data) {
     },
     previous_loaded_run: previous ? {
       run_id: runId(previous.run_id), revision: revision(previous.revision), verdict: overallVerdict(previous),
-      received_at: when(previous.detail.timestamps.T0), confirmed_count: runFindings(previous.detail).confirmed.length,
+      received_at: when(previous.detail.timestamps.T0), confirmed_count: runCases(previous).confirmed.length,
     } : null,
   };
 }
@@ -222,7 +229,7 @@ export function labReport(item, data) {
 export function ticketDraft(finding, data, ticket) {
   if (!ticket?.ticket_id || ticket.finding_id !== finding.finding_id || ticket.run_id !== finding.run_id)
     throw new Error('Refresh this finding before export.');
-  const original = list(data.runs).find(r => r.run_id === finding.run_id)?.detail;
+  const original = runEvidence(list(data.runs).find(r => r.run_id === finding.run_id));
   return {
     schema: 'kestrel.lab.ticket.v1', scope, limitations,
     ticket_id: ref(ticket.ticket_id, /^KT-[0-9a-f]{32}$/), created_at: when(ticket.created_at),
@@ -290,6 +297,7 @@ export function handoffSections(report) {
   return [
     ['Executive summary', [['Result', report.summary], ['Scope', report.scope],
       ['Execution', report.execution], ['Verification', report.verification], ['Review required', report.review_required],
+      ...(report.record_conflict ? [['Evidence conflict', report.record_conflict + '. Acceptance and resolutions withheld.']] : []),
       ['Accepted', report.accepted], ['Uncertain rules', report.uncertain_rules.join(', ') || 'None'],
       ['Malformed rule data', report.malformed_rules],
       ['Severity', Object.entries(report.severity_distribution).map(([level, n]) => `${n} ${level}`).join(', ')]]],

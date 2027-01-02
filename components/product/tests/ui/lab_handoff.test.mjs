@@ -52,6 +52,51 @@ test('all 128 combinations have the same headline in JSON, Markdown and PDF', ()
   }
 });
 
+for (const [reason, change] of [
+  ['Revision mismatch', item => { item.detail.revision = 'lab-rev-3'; }],
+  ['Run ID mismatch', item => { item.run_id = 'run-3'; }],
+  ['Run status mismatch', item => { item.detail.state = 'incomplete'; }],
+]) {
+  test(reason + ' withholds sign-off while preserving a recorded violation', () => {
+    for (const mask of [0, 2]) {
+      const item = run(mask);
+      change(item);
+      const result = labReport(item, { runs: [item] });
+      assert.equal(overallVerdict(item), mask ? 'violation' : 'inconclusive');
+      assert.equal(result.verdict, overallVerdict(item));
+      assert.equal(result.accepted, false);
+      assert.equal(result.review_required, true);
+      assert.equal(result.record_conflict, reason);
+      assert.ok(handoffMarkdown(result).includes(reason));
+      assert.ok(labPdf(result).includes(reason));
+      if (mask) assert.equal(result.findings.length, 1);
+    }
+  });
+}
+
+test('a conflicting run exports no resolution and lends no receipts to another run', () => {
+  const opened = run(2, 1), retest = run(0, 3), data = { runs: [retest, opened] };
+  const [finding] = opened.detail.findings;
+  retest.detail.findings = [{ ...finding, status: 'resolved', lifecycle: 'resolved',
+    retest_run_id: 'run-3', retest_revision: 'lab-rev-3', retest_evidence_refs: ['ev-3-1'] }];
+  assert.deepEqual(labReport(retest, data).resolved.map(f => f.receipt_refs), [['rcp-1']]);
+  retest.detail.revision = 'lab-rev-2';
+  const held = labReport(retest, data);
+  assert.equal(held.verdict, 'inconclusive');
+  assert.deepEqual(held.resolved, []);
+  assert.match(held.summary, /Resolved 0$/);
+  for (const text of [handoffMarkdown(held), labPdf(held)]) {
+    assert.ok(text.includes('Acceptance and resolutions withheld.'));
+    assert.ok(!text.includes('Retest /'));
+  }
+  retest.detail.revision = 'lab-rev-3';
+  opened.detail.run_id = 'run-9';
+  assert.deepEqual(labReport(retest, data).resolved.map(f => f.receipt_refs), [[]]);
+  const ticket = { ticket_id: 'KT-' + '0'.repeat(32), finding_id: finding.finding_id, run_id: 'run-1' };
+  assert.deepEqual(ticketDraft(finding, data, ticket).finding.receipt_refs, []);
+  assert.equal(labReport(opened, data).findings.length, 1);
+});
+
 test('financial results and the selected revision are kept separate from historical results', () => {
   const item = run(2), prior = run(0, 1), later = run(127, 3);
   const report = labReport(item, { runs: [later, item, prior] });
@@ -207,6 +252,32 @@ test('additional groups affect every export while free text and unrelated proof 
     assert.match(text, /Follow-up tests/);
     assert.match(text, /rcp-21/);
     assert.doesNotMatch(text, /PRIVATE_NOTE/);
+  }
+});
+
+test('every check name the lab can produce is exported and other credential words stay hidden', () => {
+  const exported = (finding_id) => {
+    const item = run(), d = item.detail;
+    d.release_checks = { status: 'completed', rules: [{ category: 'authentication', outcome: 'violation', finding_id }] };
+    d.findings.push({ finding_id, run_id: d.run_id, category: 'authentication', status: 'open', severity: 'high' });
+    const report = labReport(item, { runs: [item] });
+    const ids = [report.additional[0].rules[0].finding_id, report.findings[0].finding_id];
+    return [...ids, handoffMarkdown(report), labPdf(report)];
+  };
+  const places = ['profile', 'booking', 'summary', 'fare', 'payment', 'refund', 'page-itinerary', 'page-v2-summary'];
+  const names = ['finding-unsigned-token-accepted', 'finding-agent-opens-admin',
+    'finding-page-itinerary-cross-agency', 'finding-page-v2-summary-cross-agency', 'finding-page-v2-summary-no-login',
+    ...places.flatMap((place) => [`finding-${place}-expired-login`, `finding-${place}-unsigned-token`])];
+  for (const name of names) {
+    const [listed, confirmed, markdown, pdf] = exported(name);
+    assert.deepEqual([listed, confirmed], [name, name]);
+    assert.ok(markdown.includes(name) && pdf.includes(name), name);
+  }
+  for (const name of ['finding-token-value', 'finding-unsigned-token-secret', 'finding-page-token-list-no-login',
+    'finding-page-v2-summary', 'finding-a1b2c3d4', 'finding-page-itinerary-password-login', 'unsigned-token']) {
+    const [listed, confirmed, markdown, pdf] = exported(name);
+    assert.deepEqual([listed, confirmed], ['Withheld', 'Withheld']);
+    assert.ok(!markdown.includes(name) && !pdf.includes(name), name);
   }
 });
 

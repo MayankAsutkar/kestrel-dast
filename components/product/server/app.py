@@ -8,10 +8,12 @@ integrated Controller.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
 import secrets
+import ssl
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -86,6 +88,12 @@ CSP = (
     "connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; "
     "frame-ancestors 'none'"
 )
+
+
+@functools.lru_cache(maxsize=1)
+def tls_context() -> ssl.SSLContext:
+    """One verifying TLS context instead of reloading the CA bundle for every Controller call."""
+    return httpx.create_ssl_context(trust_env=False)
 
 
 class ProductError(Exception):
@@ -338,6 +346,8 @@ def create_app(
             "/index.html",
             "/js/boot.js",
             "/js/app.js",
+            "/js/api.js",
+            "/js/dom.js",
             "/js/pages.js",
             "/js/lab_pages.js",
             "/js/lab_inventory.js",
@@ -348,6 +358,8 @@ def create_app(
             "/css/handoff.css",
             "/css/app.css",
             "/js/challenge_page.js",
+            "/data/evaluation-summary.json",
+            "/data/inventory-review.json",
         }:
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Request-ID"] = request.state.request_id
@@ -442,6 +454,9 @@ def create_app(
             },
         )
 
+    def lab_client() -> httpx.AsyncClient:
+        return httpx.AsyncClient(timeout=5, trust_env=False, transport=transport, verify=tls_context())
+
     async def lab_fetch(request: Request, path: str):
         if settings.mode != "lab":
             raise ProductError(404, "not_found", "Live lab is unavailable")
@@ -450,7 +465,7 @@ def create_app(
         session = session_for(request)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False, transport=transport) as client:
+            async with lab_client() as client:
                 response = await client.get(
                     f"{settings.controller_url}{path}", headers={"Authorization": f"Bearer {session.token}"}
                 )
@@ -536,7 +551,7 @@ def create_app(
             session = session_for(request)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False, transport=transport) as client:
+            async with lab_client() as client:
                 result = await client.request(
                     request.method,
                     f"{settings.controller_url}/tickets/{finding_id}",
@@ -591,13 +606,19 @@ def create_app(
         session, _ = mutation_guard(request)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False, transport=transport) as client:
+            async with lab_client() as client:
                 response = await client.post(
                     f"{settings.controller_url}/runs/{run_id}/halt",
                     headers={"Authorization": f"Bearer {session.token}"},
                 )
             if response.status_code in (401, 403):
                 raise ProductError(403, "forbidden", "Operator access required")
+            errors = {
+                404: "Run not found",
+                409: "This run is already stopping or has ended",
+            }
+            if response.status_code in errors:
+                raise ProductError(response.status_code, "halt_refused", errors[response.status_code])
             response.raise_for_status()
             record = _json_strict(response.content)
             if not isinstance(record, dict) or record.get("status") != "halted":
@@ -624,7 +645,7 @@ def create_app(
         data = await body(request, LabDecision)
         await require_compatible()
         try:
-            async with httpx.AsyncClient(timeout=5, trust_env=False, transport=transport) as client:
+            async with lab_client() as client:
                 response = await client.post(
                     f"{settings.controller_url}/findings/{finding_id}/decision",
                     json=data,

@@ -155,7 +155,7 @@ h3 { font-size: 15px; font-weight: 600; margin: 0 0 8px; }
 .card :is(ol, ul):not(.trail, .timeline) { padding-left: 20px; margin: 6px 0 10px; color: var(--ink2); }
 .card :is(ol, ul):not(.trail, .timeline) > li + li { margin-top: 3px; }
 dl.kv + .row, dl.kv + div { margin-top: 16px; }
-.grid2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); align-items: start; }
+.grid2 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); align-items: start; margin-bottom: 16px; }
 .grid2 .card { margin-bottom: 0; }
 .kpi {
   font: 650 34px/1.05 var(--display); letter-spacing: -.02em; color: var(--ink);
@@ -252,6 +252,7 @@ tbody tr:last-child td { border-bottom: 0; }
 tbody tr:hover td { background: rgba(255, 255, 255, .022); }
 
 /* ---------- controls ---------- */
+[hidden] { display: none !important; }
 button, .btn {
   font: inherit; font-size: 14px; font-weight: 600; border-radius: 8px; padding: 8px 15px;
   border: 1px solid var(--border2); background: var(--panel2); color: var(--ink); cursor: pointer;

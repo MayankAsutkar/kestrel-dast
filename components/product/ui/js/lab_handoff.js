@@ -52,9 +52,11 @@ export function reportDownloads(item, data) {
       download('Download Markdown', build, 'md', status)), status);
 }
 
+// Returns the panel and whether it still matches a refreshed finding. A matching panel keeps its
+// state, so a refresh never closes an open ticket or drops a typed note.
 export function ticketPanel(finding, data) {
   if (typeof finding.finding_id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(finding.finding_id))
-    return note('A valid finding reference is required to open a local ticket.');
+    return { node: note('A valid finding reference is required to open a local ticket.'), matches: () => false };
   const slot = h('div');
   const status = h('p', { class: 'small', role: 'status' });
   const endpoint = '/api/lab/tickets/' + enc(finding.finding_id);
@@ -73,6 +75,9 @@ export function ticketPanel(finding, data) {
   const reviewerNote = h('input', { type: 'text', maxlength: 500, 'aria-label': 'Reviewer note',
     placeholder: 'Reason required for rejection', autocomplete: 'off' });
   let pending = false;
+  const observation = f => JSON.stringify([f.finding_id, f.run_id, f.status, f.severity, f.accepted, f.reviewable]);
+  const matches = next => observation(next) === observation(finding)
+    && (pending || JSON.stringify(next.review) === JSON.stringify(current.review));
 
   async function refresh(command) {
     if (pending) return;
@@ -177,8 +182,8 @@ export function ticketPanel(finding, data) {
   }
 
   mount(slot, action('Open local ticket', () => refresh()));
-  return h('section', { class: 'card labHandoff', 'data-card': 'Local ticket' },
+  return { matches, node: h('section', { class: 'card labHandoff', 'data-card': 'Local ticket' },
     title, notes,
     note('One draft follows this finding across revisions. A decision applies to the displayed violation only. It cannot close the finding or authorize execution.'),
-    slot, status);
+    slot, status) };
 }

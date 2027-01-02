@@ -94,6 +94,7 @@ test('payment boundary and cumulative refund each use the right denominator', ()
   assert.match(money(9000, 600).text, /25%/);
   assert.doesNotMatch(money(9000, 600).text, /refund/i);
   assert.match(money(12000, 15000).text, /3,000 minor units \(25%\)/);
+  assert.match(money(12000, 12015).text, /0\.13%/, 'exact halves round up, as in the Controller');
   assert.equal(money(8000, 10000).kind, 'underpayment_and_excess_refund');
   assert.equal(money(13000, 0).kind, 'fare_mismatch');
   assert.match(money(0, 1).text, /percentage unavailable/);

@@ -119,6 +119,7 @@ def test_client_sends_token_and_envelope_and_unwraps():
     ("response", "code"),
     [
         (httpx.Response(200, content=b"not json"), "invalid_upstream"),
+        (httpx.Response(200, content=b"[" * 100_000), "invalid_upstream"),
         (
             httpx.Response(200, content=b'{"schema_version":"1.0","request_id":"r","data":{},"data":{}}'),
             "invalid_upstream",

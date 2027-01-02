@@ -27,7 +27,7 @@
 
 This branch is for controlled, synthetic evidence review. The hosted console is outside this change. Integrated execution and production activation remain blocked. The Docker lab uses dedicated Controller, Discovery and Verification adapters alongside the original Warden and Product packages. The command-line standalone lab has a smaller request allowance and cannot complete the full three-revision suite.
 
-Start with the [integration report](INTEGRATION_REPORT.md), [merge audit](MERGE_AUDIT.md), [review and rollback checklist](docs/finals/RELEASE_REVIEW.md), [engineering report](FINALS_READINESS.md), [issue checklist](FINALS_CHECKLIST.md), [problem statement map](PS_COMPLIANCE.md), [five-minute presentation](DEMO_GUIDE.md), [judge questions](JUDGE_QA.md), [acceptance prerequisites](docs/finals/ACCEPTANCE.md) and [change log](CHANGELOG_FINALS.md).
+Start with the [final release report](FINAL_RELEASE_REPORT.md), [integration report](INTEGRATION_REPORT.md), [merge audit](MERGE_AUDIT.md), [release review and rollback plan](docs/finals/RELEASE_REVIEW.md), [engineering report](FINALS_READINESS.md), [issue checklist](FINALS_CHECKLIST.md), [problem statement map](PS_COMPLIANCE.md), [five-minute presentation](DEMO_GUIDE.md), [judge questions](JUDGE_QA.md), [acceptance prerequisites](docs/finals/ACCEPTANCE.md) and [change log](CHANGELOG_FINALS.md).
 
 ### Reviewing the evidence
 
@@ -234,7 +234,7 @@ The [legacy directory](legacy/README.md) preserves earlier prototype assets in t
 
 The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-The last reviewed [main workflow at a05c891](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/52813679563) failed two formatting checks. The [local validation record](FINALS_READINESS.md) describes the corrections, locked checks and remaining platform differences. Remote checks for this feature branch are pending. The badge above tracks main.
+The latest reviewed [main workflow at 8eb594f](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53187960267) passed. The [final release report](FINAL_RELEASE_REPORT.md) gives the results and remote status of this branch, and the [local validation record](FINALS_READINESS.md) lists the commands. The badge above tracks main.
 
 For a quick offline UI regression, install the locked Product development dependencies once and use a local Chrome installation. The three browser checks intercept requests and require no user account or running services.
 

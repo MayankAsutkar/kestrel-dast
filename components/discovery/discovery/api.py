@@ -70,7 +70,7 @@ async def parse(request, dto):
         if envelope.schema_version != VERSION:
             raise Problem(409, "invalid_schema", "Expected contract version 1.0")
         return dto.model_validate(envelope.data)
-    except (ValidationError, ValueError, UnicodeDecodeError):
+    except (ValidationError, ValueError, UnicodeDecodeError, RecursionError):
         raise Problem(400, "invalid_schema", "Invalid request fields") from None
 
 

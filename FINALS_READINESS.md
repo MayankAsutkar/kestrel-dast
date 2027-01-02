@@ -1,6 +1,6 @@
 # Kestrel finals engineering report
 
-**Integration scope** · The [integration report](INTEGRATION_REPORT.md) covers candidate `ca894b8` on `integration/finals-release`, based on PR #31 at `8eb594f` and the original finals branch at `04acc7d`. See the [three-way audit](MERGE_AUDIT.md) for each of the 11 shared paths. Both source branches remain intact. This was a local integration with no push, merge into main, deployment, external scan, live model or identity-provider session.
+**Integration scope** · The [integration report](INTEGRATION_REPORT.md) covers candidate `ca894b8` on `integration/finals-release`, based on PR #31 at `8eb594f` and the original finals branch at `04acc7d`. See the [three-way audit](MERGE_AUDIT.md) for each of the 11 shared paths. Both source branches remain intact. Evidence hardening and a five-component review followed. The [final release report](FINAL_RELEASE_REPORT.md) lists those issues and the current release status, and sections 6 to 8 below include the new results. There was no merge into main, deployment, external scan, live model or identity-provider session.
 
 ## 1. Decision summary
 
@@ -30,9 +30,9 @@ The [issue register](FINALS_CHECKLIST.md) records each priority, acceptance crit
 |---|---:|---:|
 | Incorrect secure headlines among 127 cases with a violation | 63 | 0 |
 | Supplied Chrome groups passed | 2 of 8 | 8 of 8 |
-| Windows Python tests passed | 874 | 1,135 |
+| Windows Python tests passed | 874 | 1,154 |
 | Windows platform skips | 2 | 2, both subsequently passed in WSL |
-| Node unit tests passed | 31 | 64 |
+| Node unit tests passed | 31 | 70 |
 | Ruff files failing the two required jobs | 2 | 0 |
 | Additional Discovery files flagged by a whole-component format check | 10 | 0 |
 | Initial run-list reads per dashboard opening | 2 | 1 |
@@ -46,18 +46,18 @@ The table counts the final run once per suite. Core includes the integrated fixt
 
 | Suite | Main | Finals branch | Integrated passed | Failed | Skipped |
 |---|---:|---:|---:|---:|---:|
-| Controller and integration | 279 | 394 | 429 | 0 | 0 |
-| Product backend and contracts | 291 | 295 | 308 | 0 | 0 |
+| Controller and integration | 279 | 394 | 441 | 0 | 0 |
+| Product backend and contracts | 291 | 295 | 314 | 0 | 0 |
 | Verification | 157 | 157 | 157 | 0 | 0 |
 | Benchmark calculations | 58 | 101 | 117 | 0 | 0 |
-| Discovery | 13 | 13 | 13 | 0 | 0 |
+| Discovery | 13 | 13 | 14 | 0 | 0 |
 | Warden on Windows | 111 | 105 | 111 | 0 | 2 |
-| **Windows Python total** | **909** | **1,065** | **1,135** | **0** | **2** |
+| **Windows Python total** | **909** | **1,065** | **1,154** | **0** | **2** |
 | Linux rerun of platform skips | — | — | 2 | 0 | 0 |
-| Node unit and DOM checks | 35 | 51 | 64 | 0 | 0 |
-| Local standalone fixture Playwright | 17 | 17 | 17 | 0 | 0 |
+| Node unit and DOM checks | 35 | 51 | 70 | 0 | 0 |
+| Local standalone fixture Playwright | 17 | 17 | 18 | 0 | 0 |
 
-**1,137 distinct Python tests passed across Windows and WSL.** The two namespace cases check isolation and its deliberately broken negative control inside temporary unprivileged namespaces. This establishes neither Docker containment nor production certification. Five upstream deprecation warnings remain across the Windows suites, involving FastAPI telemetry, Starlette TestClient and AnyIO. Dependency pins were preserved.
+**1,156 distinct Python tests passed across Windows and WSL.** The two namespace cases check isolation and its deliberately broken negative control inside temporary unprivileged namespaces. This establishes neither Docker containment nor production certification. Five upstream deprecation warnings remain across the Windows suites, involving FastAPI telemetry, Starlette TestClient and AnyIO. Dependency pins were preserved.
 
 Ruff lint and formatting passed across all six scopes. All five isolated Python environments passed dependency checks. Contract export verification, the 13-case synthetic calculation command, combined Compose configuration validation and the protected evidence diff passed. The CI-equivalent checks were invoked separately because the Windows host lacks the Docker command. Only Compose configuration was parsed. No Docker image was built or started.
 
@@ -67,9 +67,11 @@ Ruff lint and formatting passed across all six scopes. All five isolated Python 
 * The unchanged [expanded check](Kestrel_Merge_Check.cjs) passed 16/16 in both browsers. It exercises missing and duplicate rules, explicit review, all three linked groups, mixed uncertainty, and the secure control.
 * The [additional browser suite](components/product/tests/finals_browser.cjs) passed **198 of 198** layout checks per browser. It traversed all 16 sidebar entries plus the finding and candidate views. It checked 1920×1080, 1536×864, 1366×768, 1280×720, 1024×768, 768×1024, 390×844 and 360×800. Three more profiles emulated 125%, 150% and 200% zoom by adjusting CSS viewport and device scale from 1366×768.
 * There were zero recorded console, page or unexpected request errors and zero detected overflow or control mismatches in that matrix. Each browser captured 55 full-page screenshots across overview, Test Plan, report, inventory and finding details. Desktop and phone examples were visually inspected. The suite also checks keyboard focus, prior-run selection, a degraded peer, read-only viewer, duplicate halt prevention, final stop records, malformed and empty inputs, local inventory comparison and download.
-* The [handoff browser tests](components/product/tests/ui/handoff_browser.cjs) passed both desktop and mobile scenarios on both browsers. They downloaded PDF, JSON, report Markdown and ticket Markdown, checked redaction, exercised approval and rejection, and denied viewer mutation. During the earlier finals review, a representative synthetic three-page A4 PDF passed strict parsing and glyph-bound checks. Its pages were visually reviewed. A renderer issued a Symbol font diagnostic without visible clipping. The current run checked downloads, content markers and redaction. The earlier visual PDF inspection was not repeated. PDF/UA and screen-reader certification remain open.
+* The [handoff browser tests](components/product/tests/ui/handoff_browser.cjs) passed both desktop and mobile scenarios on both browsers. They downloaded PDF, JSON, report Markdown and ticket Markdown, checked redaction, exercised approval and rejection while a run in progress refreshed the page every second, and denied viewer mutation. During the earlier finals review, a representative synthetic three-page A4 PDF passed strict parsing and glyph-bound checks. Its pages were visually reviewed. A renderer issued a Symbol font diagnostic without visible clipping. The current run checked downloads, content markers and redaction. The first three pages of a nine-page report built from real local lab records were also inspected. PDF/UA and screen-reader certification remain open.
 
 ## 9. Performance and reliability
+
+These timings were taken at `ca894b8` with recorded data and were not repeated after the evidence hardening. A later measurement with the real Product server found and removed a separate delay. See issue 5 in the [final release report](FINAL_RELEASE_REPORT.md).
 
 | Measurement | Common ancestor | Main | Finals branch | Integrated |
 |---|---:|---:|---:|---:|
@@ -96,7 +98,7 @@ The archived developer evaluation on `6504ef1` contains 28 correlated decisions 
 ## 11–13. Remaining work, dependencies and next decisions
 
 1. **P0 for release.** Keep integrated execution and the production gate closed. The original Controller, Discovery and Verification packages differ from the lab adapters. A01 remains failed. Independent containment, authorized staging scope, compatible contracts and owner release decisions are still necessary. Ask the organizers whether an isolated lab, a recorded fallback, staging or both are required and which evidence they will accept.
-2. **P0 for freezing a shared build.** Review the local commits. After separate authorization to publish, require successful remote checks on the exact revision and administrator confirmation of branch enforcement. The code review did not change GitHub settings.
+2. **P0 for freezing a shared build.** Publish only this branch, using an account with write access. Then require successful remote checks on the exact revision, an independent approval and administrator confirmation of branch enforcement. The code review did not change GitHub settings.
 3. **P1 for a running demo.** Rehearse from a clean authorized build with recorded base and built image digests. Preserve the explicit predecessor's shutdown and run a complete same-session rehearsal. The standalone process cap of 25 is insufficient for the 29-request sequence. The Docker lab policy remains 30 per run. Keep linked receipts and budgets separate. The old evaluation and acceptance profile refuses mixed evidence. Owners must approve a compatible validation profile before rehearsal. No limits were raised. Keep the stop, failure, UI, regression and evaluation evidence together. The [acceptance guide](docs/finals/ACCEPTANCE.md) explains A12–A14, A19–A20, A22 and A24.
 4. **P1 for full acceptance.** A21 needs authorized live Google sign-in and role evidence. A23 needs a defined criterion and reviewer. Both remain NOT ASSESSED. Obtain independently held labels and reviewed registry and legitimate traffic evidence before making wider claims.
 5. **P2 for handoff.** Have a reviewer outside the team explain one case using only the redacted draft. Check native zoom and assistive technology. Retain the labelled backup from the [demo guide](DEMO_GUIDE.md), and use the [41 judge answers](JUDGE_QA.md) to keep statements consistent.
@@ -220,8 +222,8 @@ The [offline acceptance procedure](docs/finals/ACCEPTANCE.md) separately describ
 | Context | Decision | Basis |
 |---|---|---|
 | Team review | **READY** | Candidate, regression evidence and review checklist are available locally. |
-| Pull request preparation | **READY** | [Draft description](docs/finals/PULL_REQUEST.md) prepared. No PR was opened. |
-| Merge | **NOT READY** | Component-owner review, exact-revision remote checks and confirmation of required checks remain outstanding. |
+| Pull request preparation | **READY** | [Draft description](docs/finals/PULL_REQUEST.md) prepared. The [final release report](FINAL_RELEASE_REPORT.md) records its status. |
+| Merge | **NOT READY** | Independent approval, exact-revision remote checks and confirmation of required checks remain outstanding. |
 | Offline evidence demonstration | **READY** | Labelled intercepted fixtures and archived aggregates can be presented with their limits. |
 | Controlled laboratory rehearsal | **NOT READY** | The fixed-scope acceptance profile cannot certify linked work. Require owner review of the combined profile, an approved environment and a clean image build. |
 | Organizer-provided staging | **NOT READY** | Authorized scope, environment, evidence rules, credentials and integration acceptance are unavailable. |
