@@ -256,3 +256,89 @@ def test_review_rechecks_bound_receipts_after_draft_creation(lab, damage):
         snapshot = client.get(ROUTE, headers=VIEWER).json()
         assert snapshot["reviewable"] is False
         assert snapshot["decisions"] == []
+
+
+def test_journal_insert_failure_rolls_back_decision_and_draft(lab):
+    record(lab, "run-one")
+    with lab.connection() as db:
+        db.execute(
+            "CREATE TRIGGER interrupted BEFORE UPDATE OF evidence ON findings "
+            "BEGIN SELECT RAISE(FAIL, 'simulated failure'); END"
+        )
+    with (
+        pytest.raises(sqlite3.IntegrityError, match="simulated failure"),
+        lab.connection() as db,
+    ):
+        db.execute("BEGIN IMMEDIATE")
+        lab.decide_finding(db, FINDING, "run-one", "confirm")
+    with lab.connection() as db:
+        assert db.execute("SELECT COUNT(*) FROM lab_tickets").fetchone() == (0,)
+        assert db.execute("SELECT COUNT(*) FROM lab_ticket_reviews").fetchone() == (0,)
+        assert "review" not in json.loads(
+            db.execute("SELECT evidence FROM findings").fetchone()[0]
+        )
+
+
+@pytest.mark.parametrize("journal", ["finding", "ticket", "contradictory"])
+def test_reopened_database_preserves_original_review_without_duplicate(lab, journal):
+    original = record(lab, "run-one")
+    at = "2026-01-02T00:00:00Z"
+    approval = {"decision": "confirm", "at": at, "note": "Checked", "run_id": "run-one"}
+    with lab.connection() as db:
+        if journal != "ticket":
+            original["review"] = {"status": "confirmed", "history": [approval]}
+            db.execute("UPDATE findings SET evidence=?", (json.dumps(original),))
+        if journal != "finding":
+            ticket_id = "KT-" + "a" * 32
+            db.execute(
+                "INSERT INTO lab_tickets VALUES(?,?,?)", (FINDING, ticket_id, at)
+            )
+            db.execute(
+                "INSERT INTO lab_ticket_reviews VALUES(?,?,?,?)",
+                (
+                    ticket_id,
+                    "run-one",
+                    "approved" if journal == "ticket" else "rejected",
+                    at,
+                ),
+            )
+    for _ in range(2):
+        with lab.connection() as db:
+            lab.initialize(db)
+    with TestClient(lab.app) as client:
+        [case] = client.get("/findings", headers=VIEWER).json()
+        # Do not promote a pre-merge draft decision into a new finding sign-off.
+        if journal == "ticket":
+            assert "review" not in case
+        else:
+            assert case["review"]["status"] == "confirmed"
+            assert case["review"]["history"] == [approval]
+        assert case["reviewable"] is False
+        snapshot = client.get(ROUTE, headers=VIEWER).json()
+        assert snapshot["reviewable"] is False
+        if journal == "finding":
+            assert not snapshot["decisions"] and snapshot["status"] == "not_created"
+        else:
+            [entry] = snapshot["decisions"]
+            assert entry["decision"] == (
+                "approved" if journal == "ticket" else "rejected"
+            )
+            assert entry["run_id"] == "run-one" and entry["reviewed_at"] == at
+        assert (
+            client.post(
+                f"/findings/{FINDING}/decision",
+                headers=OPERATOR,
+                json={"run_id": "run-one", "decision": "confirm"},
+            ).status_code
+            == 409
+        )
+        if journal == "finding":
+            assert command(client).status_code == 409
+    with lab.connection() as db:
+        assert (
+            json.loads(db.execute("SELECT evidence FROM findings").fetchone()[0])
+            == original
+        )
+        assert db.execute("SELECT COUNT(*) FROM lab_ticket_reviews").fetchone()[
+            0
+        ] == int(journal != "finding")

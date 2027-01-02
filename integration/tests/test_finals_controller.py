@@ -532,6 +532,11 @@ class RecordedRun:
         }
 
     async def play(self, monkeypatch):
+        # These are already recorded responses with no I/O to pace. Run the
+        # real Pacer with the same virtual clock as its dedicated tests.
+        from test_live_lab_pacing import pacer
+
+        monkeypatch.setattr(self.c, "Pacer", lambda: pacer()[0])
         monkeypatch.setattr(self.c, "peer_call", self.peer_call)
         monkeypatch.setattr(self.c, "warden_call", self.warden_call)
         await self.c.execute_run(self.run, self.revision, self.c.timestamp())
@@ -962,6 +967,7 @@ def test_stop_interrupted_by_restart(controller):
         "stopping",
         {
             "stop": {"requested_at": controller.timestamp()},
+            "release_checks": {"run_id": "run-abandoned-ext", "status": "running"},
             "tests": [{"evidence_ref": "ev-existing"}],
         },
     )
@@ -972,3 +978,86 @@ def test_stop_interrupted_by_restart(controller):
     )
     assert row["stop"]["status"] == "unconfirmed" and row["stop"]["requested_at"]
     assert row["tests"][0]["evidence_ref"] == "ev-existing"
+    assert row["release_checks"]["status"] == "incomplete"
+    assert not row["release_checks"]["accepted"]
+
+
+def test_review_does_not_transfer_to_reopened_finding(controller, monkeypatch):
+    def replay(number, violating):
+        return asyncio.run(
+            RecordedRun(
+                controller, number, ["business_logic"] if violating else []
+            ).play(monkeypatch)
+        )
+
+    first = replay(1, True)
+    case = first["finding"]
+    key = case["finding_id"]
+    with controller.connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        controller.decide_finding(db, key, first["run_id"], "confirm", "Checked")
+    assert replay(2, False)["finding"]["lifecycle"] == "resolved"
+    reopened = replay(3, True)["finding"]
+    assert reopened["lifecycle"] == "reopened"
+    assert reopened["review"]["status"] == "waiting"
+    assert [r["run_id"] for r in reopened["review"]["history"]] == [first["run_id"]]
+    with TestClient(controller.app) as client:
+        response = client.get(f"/tickets/{key}", headers={"Authorization": VIEWER})
+        assert response.json()["status"] == "awaiting_review"
+        assert response.json()["decisions"][0]["decision"] == "approved"
+        stale = client.post(
+            f"/findings/{key}/decision",
+            headers={"Authorization": OPERATOR},
+            json={"run_id": first["run_id"], "decision": "confirm"},
+        )
+        assert stale.status_code == 409
+
+
+@pytest.mark.parametrize("acknowledge", [True, False])
+def test_linked_stop_is_not_reported_until_confirmed(
+    controller, monkeypatch, acknowledge
+):
+    root = "run-linked"
+    child = controller.extended_run_id(root, "ext")
+    seen = []
+
+    async def stop_only(method, path, *_):
+        assert method == "POST" and path.endswith("/halt")
+        seen.append(path)
+        if child in path and not acknowledge:
+            raise RuntimeError("missing child acknowledgement")
+        return {"status": "halted", "in_flight_count": 0, "halt_ref": "halt-1"}
+
+    monkeypatch.setattr(controller, "warden_call", stop_only)
+    detail = {
+        "run_id": root,
+        "revision": "lab-rev-9",
+        "timestamps": {"T0": controller.timestamp()},
+        "tests": [],
+        "planned_checks": 0,
+        "metrics": {},
+        "state": "running",
+        "release_checks": {"run_id": child, "status": "running", "rules": []},
+    }
+    controller.save_run(root, detail["revision"], "running", detail)
+
+    async def play():
+        if acknowledge:
+            await controller.halt(root, OPERATOR)
+        else:
+            with pytest.raises(HTTPException) as error:
+                await controller.halt(root, OPERATOR)
+            assert error.value.status_code == 503
+        controller.unfinished(root, detail["release_checks"], RuntimeError())
+        assert detail["release_checks"]["status"] != "halted"
+        await controller.record_interruption(detail, "test_interruption")
+        return await controller.run(root, VIEWER)
+
+    row = asyncio.run(play())
+    assert len(seen) == 2
+    assert (
+        row["state"]
+        == row["release_checks"]["status"]
+        == ("halted" if acknowledge else "incomplete")
+    )
+    assert not row["accepted"] and row["release_checks"]["review_required"]

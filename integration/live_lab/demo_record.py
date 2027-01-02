@@ -10,6 +10,7 @@ from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import sync_playwright
 
 from .docker_cli import SESSION_ROOT, active_session, deploy
+from .run_review import recorded_verdict
 
 
 def snapshot(client: httpx.Client, token: str) -> tuple[list[dict], list[dict]]:
@@ -27,9 +28,19 @@ def wait_for_revision(
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         runs, findings = snapshot(client, token)
-        if any(
-            run["revision"] == revision and run["status"] == "completed" for run in runs
-        ):
+        selected = [run for run in runs if run["revision"] == revision]
+        if len(selected) > 1:
+            raise RuntimeError("Ambiguous rehearsal revision")
+        if selected and selected[0]["status"] == "completed":
+            run = selected[0]
+            detail = run["detail"]
+            expected = "violation" if revision == "lab-rev-2" else "secure"
+            if (
+                recorded_verdict(run) != expected
+                or detail.get("accepted") is not True
+                or detail.get("review_required") is not False
+            ):
+                raise RuntimeError("Rehearsal record requires review")
             return runs, findings
         time.sleep(0.5)
     raise RuntimeError(f"{revision} did not complete within 90 seconds")
@@ -107,14 +118,22 @@ def main() -> None:
             if (
                 len(runs) != 3
                 or len(findings) != 7
-                or any(item["status"] != "resolved" for item in findings)
+                or any(
+                    item["status"] != "resolved"
+                    or item.get("retest_revision") != "lab-rev-3"
+                    or not item.get("retest_evidence_refs")
+                    or set(item["retest_evidence_refs"]).intersection(
+                        item.get("evidence_refs", [])
+                    )
+                    for item in findings
+                )
             ):
                 raise RuntimeError("V3 did not resolve all seven findings")
             page.goto("http://127.0.0.1:8116/#/findings")
             page.get_by_role("heading", name="Findings", exact=True).wait_for()
             page.wait_for_timeout(2000)
             page.goto(f"http://127.0.0.1:8116/#/finding?id={refund['finding_id']}")
-            page.get_by_text("resolved by verified retest", exact=True).wait_for()
+            page.get_by_text("resolved by recorded retest", exact=True).wait_for()
             page.wait_for_timeout(1800)
             context.close()
             video = folder / "demo-rehearsal.webm"

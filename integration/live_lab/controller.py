@@ -72,6 +72,30 @@ def connection():
         yield db
 
 
+def finalize_interrupted_groups(detail):
+    """Only a confirmed stop for this exact group can produce a halted label."""
+    stop = detail.get("stop") or {}
+    for name in LINKED_PARTS:
+        part = detail.get(name)
+        if not isinstance(part, dict) or part.get("status") not in (
+            "running",
+            "stopping",
+            "halted",
+        ):
+            continue
+        confirmed = (
+            stop.get("status") == "halted"
+            and stop.get("acknowledged_at")
+            and part.get("run_id")
+            and part["run_id"] in (stop.get("acknowledged_run_ids") or [])
+        )
+        part.update(
+            status="halted" if confirmed else "incomplete",
+            review_required=True,
+            accepted=False,
+        )
+
+
 def initialize(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS deployments(event_id TEXT PRIMARY KEY, revision TEXT UNIQUE NOT NULL, run_id TEXT NOT NULL, received_at TEXT NOT NULL);
@@ -94,6 +118,7 @@ def initialize(db):
         detail.setdefault("timestamps", {})["completed_at"] = timestamp()
         if detail.get("stop") and not detail["stop"].get("acknowledged_at"):
             detail["stop"]["status"] = "unconfirmed"
+        finalize_interrupted_groups(detail)
         log_review_safely(db, detail)
         db.execute(
             "UPDATE runs SET status='incomplete',detail=? WHERE run_id=?",
@@ -709,7 +734,7 @@ def note_rule(
 
 def unfinished(run_id: str, record: dict, exc: Exception) -> None:
     """Fixed rules keep their own result; an interrupted linked part is reported as such."""
-    record["status"] = "halted" if run_id in halted_runs else "incomplete"
+    record["status"] = "stopping" if run_id in halted_runs else "incomplete"
     record["error"] = "linked_result_unavailable_or_inconsistent"
 
 
@@ -1265,6 +1290,7 @@ async def record_interruption(detail, problem):
                 status, problem = "halted", "operator_halt"
             else:
                 problem = "operator_halt_unconfirmed"
+        finalize_interrupted_groups(detail)
         detail.update(state=status, error=problem, accepted=False, review_required=True)
         finish_times(detail)
         log_review_safely(db, detail)
@@ -1566,6 +1592,7 @@ async def halt(run_id: str, authorization: str = Header(default="")):
             status="halted",
             halt_ref=replies[0]["halt_ref"],
             linked_halt_refs=[reply["halt_ref"] for reply in replies[1:]],
+            acknowledged_run_ids=[run_id, *children],
         )
         return {**stop, "in_flight_count": stop["in_flight"]}
     except (
