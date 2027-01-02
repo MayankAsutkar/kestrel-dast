@@ -171,6 +171,10 @@ function renderRunPicker() {
 
 function renderAuth() {
   const box = document.getElementById('authBox');
+  if (state.session.auth_method === 'local_demo') {
+    mount(box, h('span', { class: 'small muted', title: 'Local operator access. Stop the lab to end access; never expose this mode publicly.' }, 'Local demo · no sign-in'));
+    return;
+  }
   if (!state.session.authenticated) {
     mount(box, h('span', { class: 'small muted' }, 'Not signed in'));
     return;
@@ -198,6 +202,10 @@ function renderAuth() {
 }
 
 function loginView(root) {
+  if (state.meta?.local_demo_enabled) {
+    mount(root, alertBox('error', 'Local demo unavailable', 'The local Controller did not admit a demo session. Check lab status, then reload. No token or Google login is needed in this mode.'));
+    return;
+  }
   const token = h('input', { id: 'tokenInput', type: 'password', autocomplete: 'off', required: true, maxlength: 4096 });
   const showToken = h('button', { type: 'button', class: 'showSecret', 'aria-label': 'Show token', on: { click: () => {
     const showing = token.type === 'password';
@@ -259,7 +267,7 @@ function loginView(root) {
         ? [h('div', { class: 'authDivider' }, h('span', {}, 'OR USE AN EXISTING SCOPED TOKEN')), form]
         : null,
       h('p', { class: 'accessNote' }, 'Access is restricted to authorized Kestrel users.'),
-       h('div', { class: 'loginLinks' }, h('a', { href: '/demo.html' }, 'Explore read-only synthetic demo'), h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
+       h('div', { class: 'loginLinks' }, h('a', { href: '/landing.html' }, 'Return to Kestrel overview')))));
 }
 
 export async function refreshMeta() {
@@ -353,7 +361,11 @@ function isLoginRoute() { return location.hash.startsWith('#/login'); }
 
 (async () => {
   await Promise.all([refreshMeta(), refreshSession()]);
-  if (!state.session.authenticated && !state.authNotice && !isLoginRoute()) {
+  if (state.meta?.local_demo_enabled && location.pathname === '/') {
+    location.replace('/landing.html');
+    return;
+  }
+  if (!state.session.authenticated && !state.meta?.local_demo_enabled && !state.authNotice && !isLoginRoute()) {
     location.replace('/landing.html');
     return;
   }

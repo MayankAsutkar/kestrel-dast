@@ -62,6 +62,24 @@ python -m benchmarks.cli `
 
 ## V5 live-lab randomized challenge (developer-run)
 
+### One-command judge rehearsal
+
+`benchmarks.judge_challenge` runs one challenge against the already-running local Docker lab without changing the Product website. Ask a judge for a seed after freezing the implementation, then run from the repository root:
+
+```powershell
+py -3.14 -m benchmarks.judge_challenge --seed judge-choice-42
+```
+
+The script selects one of 99 combinations of three to seven of the seven supported fault categories. It keeps the selection and answer key in an ignored, host-only session folder. It prints a commitment before injecting the faults into the synthetic target, sends KESTREL only the deployment revision, waits for a completed scan, and saves the full prediction before revealing the answer. At the prompt, show the Test Plan, Inventory, Findings, and evidence in `http://127.0.0.1:8116/#/lab`; then press Enter to reveal the category score and deploy a clean revision for retest. `--no-pause` is available for automated rehearsal. The score and full run records remain in the private session folder printed by the script.
+
+If the presentation is interrupted while a fault revision is active, run `py -3.14 -m benchmarks.judge_challenge --reset` to deploy a clean revision and wait for its retest.
+
+This is 99 fault **combinations**, not 99 new vulnerability classes or an external-site scan. KESTREL knows the seven reviewed rules, but receives neither the selected combination nor its labels. The runner fixes the synthetic target; KESTREL verifies the fix using fresh evidence. This does not demonstrate that an underlying model was not pretrained. Selection uses the judge's seed plus a fresh nonce; the private answer records both for reproducibility.
+
+The default command requires a clean committed checkout, matching clean lab provenance, and all eight running containers using the recorded image. Commit the reviewed changes and rebuild/start the lab from that commit before claiming a frozen demonstration. For development only, add `--rehearsal`; results explicitly identify the host and running-lab provenance and are not frozen evidence. Neither mode permits an unexpected container image. The runner checks provenance again before revealing the answer, binds predictions to completed runs and revisions, and leaves metrics unavailable for inconclusive checks. A successful clean retest requires all seven checks to be secure and all challenge findings resolved.
+
+Run one challenge at a time and wait for its retest before starting another. The host session lock prevents concurrent invocations of this runner, but does not prevent another operator from using V2/V3 or other lab commands: do not run those during a challenge. If a process is forcibly killed, verify it has stopped before removing its stale `judge-challenge.lock` from the active ignored session directory, then run `--reset`. Never delete a lock belonging to a running process. Private results are written exclusively, not overwritten.
+
 `benchmarks.challenge_v5` is an offline selector and scorer for the existing approved 28-case live-lab trial. It never switches target revisions, deploys, scans, or calls a service. The source session must contain `heldout.labels.json`, `heldout.observations.json`, and `heldout.summary.json` from the prior four-configuration trial. Selection creates an ignored host-only private catalog, a private case plan, and a separate private answer file. Only `.live-lab-local/challenges/public/` is mounted read-only into Product. The historical 28-case score remains a separate developer-held-out result; a selected challenge stays pending until new completed runs are imported.
 
 If no historical source session exists, start the isolated Docker lab and run `python -m benchmarks.live_v5_eval` from a clean committed checkout first. That command creates the three required `heldout.*.json` files in the active ignored session. It refuses a dirty checkout, and its four developer-selected configurations are source material only; they are not judge-selected challenge runs.

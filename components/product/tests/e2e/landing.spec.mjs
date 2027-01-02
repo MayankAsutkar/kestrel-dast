@@ -6,6 +6,8 @@ test('public experience is interactive and usable at desktop and mobile widths',
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/landing.html');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Security that');
+  await expect(page.locator('a[href="/demo.html"]')).toHaveCount(0);
+  await expect(page.locator('.siteFooter a[href="/index.html#/overview"]')).toHaveCount(2);
   await expect(page.locator('#siteStatus')).toContainText('DEMO ENVIRONMENT');
   await expect(page.locator('#birdStage.webglReady canvas')).toBeVisible();
   await page.locator('.heroVisual').screenshot({ path: 'evidence/screenshots/landing-hero-3d.png' });

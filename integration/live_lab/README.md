@@ -1,5 +1,13 @@
 # V5 isolated live laboratory
 
+## Direct local demo (no browser sign-in)
+
+For a presentation on your own computer, use `py -3.14 -m integration.live_lab.docker_cli start --direct-demo`. If a session is already running, stop it first with `py -3.14 -m integration.live_lab.docker_cli stop`; its evidence is retained. Open `http://127.0.0.1:8116/landing.html` and click **Launch Console** to enter Command Center without Google or token entry.
+
+This opt-in mode gives anyone who can access this computer's loopback port lab operator access. Do not expose it through a tunnel, reverse proxy, LAN binding, or public deployment. Product holds the existing scoped credential server-side; Controller admission, internal service authentication, session cookies, CSRF checks, and Warden policy remain active. The browser shows `Local demo · no sign-in`; stop the lab to end access. Starting without the flag restores the normal sign-in flow. Direct demo is refused outside lab mode and cannot be combined with Google OAuth.
+
+Use `py -3.14 -m integration.live_lab.ui_probe --direct-demo` for browser validation of this mode. Its separately named report is not authenticated-mode acceptance evidence: it deliberately does not claim signed-out redirects or a logout access gate. Google login still requires real project-owned OAuth credentials, the exact registered callback, enrollment, and an interactive test; a deployment-branch merge cannot supply those credentials.
+
 From the repository root in Windows PowerShell, with Docker Desktop and Python installed:
 
 ```powershell

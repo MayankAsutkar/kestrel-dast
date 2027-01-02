@@ -33,20 +33,17 @@ async function signIn(page) {
   await expect(authBox).toContainText(/Console access|Scoped token session/);
 }
 
-test('login and dashboard links open the public pages', async ({ page }) => {
+test('login links return to the public landing page', async ({ page }) => {
   for (const [selector, destination] of [
     ['.loginBrand', '/landing.html'],
     ['.loginLinks a:has-text("Return to Kestrel overview")', '/landing.html'],
-    ['.loginLinks a:has-text("Explore read-only synthetic demo")', '/demo.html'],
   ]) {
     await page.goto('/#/login');
     await page.locator(selector).click();
     await expect(page).toHaveURL(destination);
   }
-
-  await signIn(page);
-  await page.getByRole('link', { name: 'Explore synthetic demo' }).click();
-  await expect(page).toHaveURL('/demo.html');
+  await page.goto('/#/login');
+  await expect(page.locator('.loginLinks a[href="/demo.html"]')).toHaveCount(0);
 });
 
 for (const status of [200, 501]) {
