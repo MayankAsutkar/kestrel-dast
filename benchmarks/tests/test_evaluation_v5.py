@@ -345,3 +345,45 @@ def test_completed_flag_cannot_replace_full_v5_audit_and_verification(issue):
     else:
         assert summary["failed_runs"] == (4 if issue == "one_receipt" else 1)
         assert summary["request_count"] is None
+
+
+@pytest.mark.parametrize("group", ["release_checks", "extra_tests", "follow_up_tests"])
+@pytest.mark.parametrize("outcome", ["violation", "inconclusive", "secure"])
+def test_fixed_evaluation_never_silently_drops_linked_scope(group, outcome):
+    trial = sample()
+    row = trial["records"][0]
+    row["detail"][group] = {
+        "status": "completed",
+        "rules": [{"outcome": outcome, "note": "private extra data"}],
+    }
+    projected = scoring.projection(row)
+    assert "private extra data" not in json.dumps(projected)
+    assert not scoring.accepted(row) and not scoring.accepted(projected)
+    assert scoring.projection(projected) == projected
+    assert scoring.evaluate(**trial)["summary"]["status"] != "complete"
+
+
+def test_optional_unused_round_is_distinct_from_unaccounted_requests():
+    trial = sample()
+    row = trial["records"][0]
+    row["detail"]["follow_up_tests"] = {"status": "none", "rules": [], "tests": []}
+    assert scoring.accepted(row)
+    row["detail"]["metrics"]["extra_request_count"] = 1
+    assert not scoring.accepted(scoring.projection(row))
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        {"booking_views": []},
+        {"extra_tests": {"status": "none", "rules": [], "audit_integrity": "invalid"}},
+        {"extra_tests": {"status": "none", "rules": [], "evidence_complete": False}},
+        {"follow_up_tests": {"status": "none", "rules": [], "receipts": []}},
+        {"extra_tests": {"status": "none", "rules": [], "verification": {}}},
+    ],
+)
+def test_mixed_or_failed_records_cannot_masquerade_as_unused_rounds(detail):
+    row = sample()["records"][0]
+    row["detail"].update(detail)
+    assert not scoring.accepted(row)
+    assert not scoring.accepted(scoring.projection(row))

@@ -319,6 +319,7 @@ def test_cli_auto_seed_and_bad_measured_latency(tmp_path: Path, capsys) -> None:
     "problem",
     (
         "foreign_session",
+        "linked",
         "different_build",
         "duplicate",
         "review",
@@ -345,6 +346,8 @@ def test_malformed_selected_records_do_not_enter_scores(tmp_path, problem):
         records.append(row)
     if problem == "foreign_session":
         records[0]["session"] = "other"
+    elif problem == "linked":
+        records[0]["detail"]["extra_tests"] = {"status": "incomplete", "rules": []}
     elif problem == "different_build":
         records[0]["implementation_sha"] = "b" * 40
     elif problem == "same_revision":

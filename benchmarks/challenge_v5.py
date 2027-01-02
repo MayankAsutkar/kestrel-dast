@@ -18,7 +18,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from benchmarks.evaluation_v5 import CATEGORIES, accepted, rates, timing, validate
+from benchmarks.evaluation_v5 import (
+    CATEGORIES,
+    accepted,
+    fixed_profile,
+    rates,
+    timing,
+    validate,
+)
 from benchmarks.evaluation_v5 import latency as _latency
 from integration.live_lab.cli import ROOT
 
@@ -396,6 +403,8 @@ def record(challenge_id: str, runs_path: Path, *, base: Path = BASE) -> dict:
             raise ValueError(
                 f"bound run {run_id} is not a completed approved laboratory evaluation"
             )
+        if not fixed_profile(detail):
+            raise ValueError("challenge labels exclude linked records")
         if run_id in selection["historical_run_ids"]:
             raise ValueError(
                 f"bound run {run_id} belongs to the historical source trial"

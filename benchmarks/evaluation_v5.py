@@ -129,6 +129,52 @@ def timing(detail: dict) -> dict:
     }
 
 
+def fixed_profile(detail: dict) -> bool:
+    """The frozen labels and 29-request receipt budget cover only the fixed suite."""
+    if (
+        "booking_views" in detail
+        or detail.get("additional_records_present", False) is not False
+    ):
+        return False
+    metrics = detail.get("metrics", {})
+    if not isinstance(metrics, dict) or any(
+        type(metrics.get(k, 0)) is not int or metrics.get(k, 0) != 0
+        for k in ("release_request_count", "extra_request_count")
+    ):
+        return False
+    for name in ("release_checks", "extra_tests", "follow_up_tests"):
+        if name not in detail:
+            continue
+        part = detail[name]
+        # Only the two optional rounds have an explicit unused form.
+        if (
+            name == "release_checks"
+            or not isinstance(part, dict)
+            or part.get("status") != "none"
+            or part.get("rules") != []
+            or part.get("review_required", False) is not False
+            or part.get("accepted", True) is not True
+            or any(part.get(key, []) != [] for key in ("tests", "suggested", "not_run"))
+            or any(
+                key in part
+                for key in (
+                    "error",
+                    "verification",
+                    "request_count",
+                    "receipts",
+                    "warden_audit",
+                    "audit_integrity",
+                    "evidence_complete",
+                    "execution_complete",
+                    "receipt_reconciliation",
+                    "metrics",
+                )
+            )
+        ):
+            return False
+    return True
+
+
 def accepted(row: dict) -> bool:
     """Check finalized controller state and independently reconcile execution receipts."""
     d = row["detail"]
@@ -140,7 +186,8 @@ def accepted(row: dict) -> bool:
     cap = d.get("warden_policy", {}).get("max_requests_per_run")
     match = d.get("receipt_reconciliation", {})
     return (
-        row.get("status") == d.get("state") == "completed"
+        fixed_profile(d)
+        and row.get("status") == d.get("state") == "completed"
         and d.get("run_id") == row["run_id"]
         and d.get("revision") == row["revision"]
         and d.get("target_ref") == "tgt-synthetic-lab"
@@ -222,6 +269,9 @@ def projection(row: dict) -> dict:
             "evaluation_id",
         ),
     )
+    # Redact linked content but keep the scope mismatch through every replay.
+    if not fixed_profile(detail):
+        data["additional_records_present"] = True
     for name, keys in (
         ("warden_policy", ("max_requests_per_run",)),
         ("warden_audit", ("integrity", "completeness", "record_count", "checked_at")),
