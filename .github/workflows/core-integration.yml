@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - fix/finals-readiness
+      - integration/finals-release
       - completion/yasharth-engineering
       - completion/mayank-runtime
       - integration/mayank-completion
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - Kestrel_UI_Check.cjs
+      - Kestrel_Merge_Check.cjs
       - components/**
       - contracts/**
       - integration/**
@@ -73,6 +75,7 @@ jobs:
           KESTREL_UI_BROWSER: chromium
         run: |
           node Kestrel_UI_Check.cjs
+          node Kestrel_Merge_Check.cjs
           node components/product/tests/finals_browser.cjs
           node components/product/tests/ui/handoff_browser.cjs
 

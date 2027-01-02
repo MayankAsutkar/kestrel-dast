@@ -23,6 +23,8 @@ def test_source_manifest_covers_components_and_combined_deployment(
         "compose.yaml",
         "compose.candidate.yaml",
         "Kestrel_UI_Check.cjs",
+        "Kestrel_Merge_Check.cjs",
+        "integration/live_lab/sample_traffic.csv",
         "components/product/tests/finals_browser.cjs",
         "components/controller/evidence/generated.json",
         "benchmarks/evaluator_private/fixture-only.json",
