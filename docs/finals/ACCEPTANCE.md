@@ -1,5 +1,7 @@
 # Kestrel lab acceptance
 
+**Integration boundary.** The historical assessment below uses a fixed seven-rule profile. The frozen evaluator and demo matrix do not accept deployments that also contain release checks or additional linked work. Evidence imported under a different profile must remain separate. The owners need to decide how to validate linked receipts, labels and limits before a new combined rehearsal can satisfy those gates.
+
 ## What the result means
 
 The [frozen Product summary](../../components/product/ui/data/evaluation-summary.json) reports **22 PASS, 1 FAIL, 2 NOT ASSESSED** for clean build `dafe88a4ecad41fafb9eb4a6a0001fc983612698`, session `6c6ee0eb97f14a3eb07ae6c396164a2e`. Its matrix predates the current changes. The original session directories, private labels, per-request evidence and local images are outside this repository. The matrix below explains the recorded decisions and the evidence now required to repeat them. A test with fabricated inputs verifies the checker only.
@@ -48,7 +50,7 @@ The historical status is taken from the frozen matrix. References below describe
 | A11 | PASS | The separate budget probe records thirty 200 responses then one 429. The final attempt is refused. |
 | A12 | PASS | The first operation completes, halt reports zero in flight, and the next attempt returns 409. This is a sequential check. Concurrent stop behavior has separate mock coverage in [Controller tests](../../integration/tests/test_finals_controller.py). |
 | A13 | PASS | Same-session `failure.json` matches SHA, image, dirty status and applicable diff. A dependency failure leaves the run incomplete with a recorded error, zero checks dispatched and restored health. Absence fails A13. |
-| A14 | PASS | Same-session `ui-probe-<revision>.json` for the current observed revision follows its verification timestamp. It binds the implementation, all 60 required checks and five local PNGs with hashes. Product requires unauthenticated 401, viewer login and both reads 200. No browser probe means NOT ASSESSED. A stale or inconsistent probe fails. |
+| A14 | PASS | Same-session `ui-probe-<revision>.json` for the current observed revision follows its verification timestamp. It binds the implementation, all 62 current checks including Test Plan and its origin (60 in the older profile) and five local PNGs with hashes. Product requires unauthenticated 401, viewer login and both reads 200. No browser probe means NOT ASSESSED. A stale or inconsistent probe fails. |
 | A15 | PASS | Seven distinct V2 finding IDs and categories match V3 retest IDs, revision and run. |
 | A16 | PASS | Every retested finding is resolved and has fresh evidence disjoint from its original references. |
 | A17 | PASS | Legacy search moves from active to inferred zombie. With no history it remains unknown. Reports is a shadow candidate from a script reference. Impact stays partial and includes the changed legacy path. This cannot establish 30–90 days of legitimate traffic. |

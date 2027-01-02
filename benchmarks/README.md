@@ -1,5 +1,7 @@
 # Kestrel Verification V4 Benchmark & Comparative Evaluation Harness
 
+**Profile boundary.** The archived seven-rule evaluation and challenge have labels and a receipt budget for the fixed suite only. The integration candidate can contain linked results from PR #31. Those sessions cannot enter this historical scoring profile. A projected scope mismatch survives replay. Retain the original complete records for review.
+
 Bounded, offline-first evaluation harness for Kestrel Verification (`components/verification/`).
 
 ## Rules & Isolation Guarantees

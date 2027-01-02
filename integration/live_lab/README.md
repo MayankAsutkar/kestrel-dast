@@ -4,7 +4,7 @@
 
 Use the [saved evidence walkthrough](../../DEMO_GUIDE.md) for an offline presentation. Read the [full acceptance prerequisites and A01–A25 breakdown](../../docs/finals/ACCEPTANCE.md) before planning a rehearsal. The historical score and matrix belong to different builds. Neither certifies this checkout.
 
-The lab records verification, execution, reconciliation and audit state separately. A run can retain a violation while sign-off is withheld. A halt requires the operator role. Reports, case history and ticket drafts are local. Critical decisions identify a role, without individual reviewer attribution.
+The lab records verification, execution, reconciliation and audit state separately. A run can retain a violation while sign-off is withheld. A halt requires the operator role. Reports, case history and ticket drafts are local. High and critical decisions identify a role, without individual reviewer attribution. Ticket delivery requires approval for the current observation. The fixed-run acceptance profile cannot certify additional linked work. Obtain component-owner agreement on accounting and evidence before a new rehearsal.
 
 ## Quick demonstration in an already authorized isolated environment
 
@@ -62,12 +62,12 @@ The script needs Python 3.11 or later with `httpx` and `pydantic` (`python -m pi
 .\integration\live_lab\docker-demo.ps1 release --page invoice
 ```
 
-The second command publishes the same page without the bug, so the finding is retested and closed. Available bugs are `cross_agency`, `no_login`, `forged_token`, `admin_access`, `stale_login` and `stale_payments` (an expired login can read payment records). With `--secret`, the script chooses the bugs itself; `reveal` shows its choice afterwards.
+The second command publishes the same fixture page without the planted fault. Closure requires a fresh secure result and accepted evidence. Available bugs are `cross_agency`, `no_login`, `forged_token`, `admin_access`, `stale_login` and `stale_payments` (an expired login can read payment records). With `--secret`, the script chooses the bugs itself; `reveal` shows its choice afterwards.
 
 - **New pages:** Discovery reads the page name from the deployed script. Warden opens it only if it saw that name itself in the same run, and only in this synthetic lab. This works for pages under one booking (`/api/bookings/{id}/NAME`), not for any address.
 - **AI planner (optional):** `ai-key` asks for a Gemini key, stores it in the Git-ignored `.live-lab-local` folder and makes one test call. `ai-check` repeats the test call. Restart the lab afterwards. Without a key the planner is off. It receives route and field names of the synthetic application, and which checks passed or failed, never logins, tokens or booking data. On Gemini's free tier Google may use that content to improve its products.
 - **What the AI may do:** choose extra login tests from an approved list, at most six each time, twice per scan. First it sees what changed. Then it sees which checks passed or failed and chooses what to test next, or stops. It cannot remove a check, name an address or decide a result. If it fails or is slow, all other checks still run.
 - **Login tests on added pages:** always run, with or without the AI. `stale_payments` is on an older page outside the fixed suite, so a scan finds it only if the AI chooses that test.
 - **Budgets:** the fixed suite, the new-page checks and the two rounds of extra login tests use separate Warden runs, each limited to 30 requests. A run therefore sends more than the 29 requests of the fixed suite.
-- **Approval:** high and critical findings wait for the operator to approve or dismiss them. A ticket can be downloaded only after approval. A decision never closes a finding, and the lab does not message anyone.
+- **Approval:** high and critical findings wait for the operator to approve or dismiss them. A high or critical ticket requires confirmation for download. An authenticated reader can retrieve a confirmed current ticket. A mismatch or rejection blocks delivery. A decision never closes a finding, and the lab does not message anyone.
 - **Traffic:** the 90-day log is sample data. Addresses seen only in traffic are listed for review and are not tested.

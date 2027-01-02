@@ -10,7 +10,7 @@ A successful response can still contain a booking from another agency or show a 
 
 **2. Which part of this is autonomous?**
 
-In the lab an authenticated deployment event initiates a bounded sequence of discovery, verification and recording. The plans and rules are deterministic. People define policy and scope, assess critical drafts and decide whether a release is acceptable. The historical benchmark recorded zero model calls.
+In the lab an authenticated deployment event initiates a bounded sequence of discovery, verification and recording. Fixed checks remain mandatory. Optional suggestions are limited to a reviewed list and cannot determine a verdict. People define policy and scope, decide on high and critical tickets and review release evidence. The historical benchmark recorded zero model calls.
 
 **3. Which components actually run in the demonstration?**
 
@@ -60,11 +60,11 @@ A later accepted run must return a secure result for the same rule with fresh ev
 
 **14. How do repeated findings avoid duplicate engineering work?**
 
-In the single-target lab a stable finding ID maps to one local ticket. Each critical decision is associated with the relevant violation run. A new violation requires its own review. Generalizing the identity across customers and applications would require explicit tenant and resource boundaries.
+In the single-target lab a stable finding ID maps to one local ticket. Each high or critical decision is associated with the relevant violation run. A new violation requires its own review. Generalizing the identity across customers and applications would require explicit tenant and resource boundaries.
 
 **15. Can a reviewer silently reverse a decision?**
 
-The [local ticket ledger](integration/live_lab/handoff.py) accepts an operator decision once per ticket and violation run. Repeating that decision is idempotent. A conflicting decision or stale run is rejected. The reviewer is known by role only. Named reviewers, independent approval and tamper-resistant external retention remain future requirements.
+The [local ticket ledger](integration/live_lab/handoff.py) accepts an operator decision once per ticket and violation run. The ticket endpoint accepts an identical retry without a second entry. The finding decision endpoint returns a conflict on a second decision. A conflicting decision or stale run is rejected. The reviewer is known by role only. Named reviewers, independent approval and tamper-resistant external retention remain future requirements.
 
 **16. Can judges inspect older evidence after many deployments?**
 
@@ -78,7 +78,7 @@ The isolated [Compose topology](compose.live-lab.yaml) places Warden between the
 
 **18. How is request load bounded?**
 
-The recorded lab configuration specifies a 30-request and 30-step budget per run, 12 requests per second and a three-second request timeout. A historical budget exercise refused attempt 31 with HTTP 429. Read the selected deployment's actual policy before quoting its limit.
+The recorded lab configuration specifies a 30-request and 30-step budget per run, 12 requests per second and a three-second request timeout. A historical budget exercise refused attempt 31 with HTTP 429. Read the selected deployment policy before quoting its limit. The 29 requests in the historical fixed run exclude any additional linked work, which has separate receipts and limits.
 
 **19. Can a viewer halt work or change a ticket?**
 

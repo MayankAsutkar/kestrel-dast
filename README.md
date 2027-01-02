@@ -27,14 +27,14 @@
 
 This branch is for controlled, synthetic evidence review. The hosted console is outside this change. Integrated execution and production activation remain blocked. The Docker lab uses dedicated Controller, Discovery and Verification adapters alongside the original Warden and Product packages. The command-line standalone lab has a smaller request allowance and cannot complete the full three-revision suite.
 
-Start with the [engineering report](FINALS_READINESS.md), [issue checklist](FINALS_CHECKLIST.md), [problem statement map](PS_COMPLIANCE.md), [five-minute presentation](DEMO_GUIDE.md), [judge questions](JUDGE_QA.md), [acceptance prerequisites](docs/finals/ACCEPTANCE.md) and [change log](CHANGELOG_FINALS.md).
+Start with the [integration report](INTEGRATION_REPORT.md), [merge audit](MERGE_AUDIT.md), [review and rollback checklist](docs/finals/RELEASE_REVIEW.md), [engineering report](FINALS_READINESS.md), [issue checklist](FINALS_CHECKLIST.md), [problem statement map](PS_COMPLIANCE.md), [five-minute presentation](DEMO_GUIDE.md), [judge questions](JUDGE_QA.md), [acceptance prerequisites](docs/finals/ACCEPTANCE.md) and [change log](CHANGELOG_FINALS.md).
 
 ### Reviewing the evidence
 
-* The dashboard evaluates all seven required rules. A violation remains visible even if the audit fails. Partial runs retain their execution state. Missing or contradictory decisions prevent an all-clear.
+* The dashboard evaluates all seven required rules and any returned release, additional and follow-up records. A violation remains visible even if the audit fails. Partial runs retain their execution state. Missing or contradictory decisions prevent an all-clear.
 * New accepted records require reconciled Warden receipts, a valid audit, complete evidence and a committed transaction. An operator can request a halt from the dashboard. A viewer can inspect the recorded outcome.
-* Findings keep stable identities, occurrence history and resolution evidence. A repeated observation updates one local draft. Critical decisions are recorded by operator role. Redacted PDF, Markdown and JSON reports are unsigned.
-* Inventory labels are inferences. Open **API Inventory → Compare synthetic registry records** to see the same recorded fixture under two reviewed registry assumptions. The separate JSON file reader stays in the browser. Downloaded inferred OpenAPI is limited to observed, referenced operations.
+* Findings keep stable identities, occurrence history and resolution evidence. A repeated observation updates one local draft. High and critical tickets require an operator decision tied to the latest verified observation. A historical decision alone cannot release a new ticket. Redacted PDF, Markdown and JSON reports are unsigned.
+* Inventory labels are inferences. The 90-day traffic log and sample owners are synthetic. Routes seen only in that log are excluded from the observed API download. Open **API Inventory → Compare synthetic registry records** to see the same recorded fixture under two reviewed registry assumptions. The separate JSON file reader stays in the browser. Downloaded inferred OpenAPI is limited to observed, referenced operations.
 
 ## Archived results at a glance
 
@@ -51,7 +51,7 @@ Start with the [engineering report](FINALS_READINESS.md), [issue checklist](FINA
 
 KESTREL is a change-aware Dynamic Application Security Testing (DAST) prototype designed for business integrity and application security in B2B travel platforms. The final hackathon submission demonstrates its end-to-end verification lifecycle in a controlled synthetic laboratory.
 
-KESTREL combines deployment history, discovery, reviewed business rules, safety controls, evidence and retesting. The synthetic lab retains the fixed plan. The optional planner introduced in PR #31 can only select additional checks from its approved list. It cannot suppress the fixed plan, select an address or decide a verdict. It was not enabled in the offline integration review.
+KESTREL combines deployment history, discovery, reviewed business rules, safety controls, evidence and retesting. The synthetic lab retains the fixed plan. The optional planner introduced in PR #31 can only select additional checks from its approved list. It cannot suppress the fixed plan, select an address or decide a verdict. The offline integration tests used a local stand-in. No external model was contacted.
 
 ### The problem
 

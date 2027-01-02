@@ -1,5 +1,7 @@
 # Kestrel finals change log
 
+The entries below describe the original finals branch. The [integration report](INTEGRATION_REPORT.md) and [merge audit](MERGE_AUDIT.md) supersede the branch-specific review policy, navigation counts, eligibility and validation totals.
+
 All paths below are relative to the local branch rooted at `a05c891`. Each section identifies the implementation, why it changed and how to verify it. See [test counts and reproduction](FINALS_READINESS.md) and the [issue register](FINALS_CHECKLIST.md).
 
 ## Run decisions, safety and provenance
