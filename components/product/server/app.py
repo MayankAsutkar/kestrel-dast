@@ -313,7 +313,13 @@ def create_app(
     @app.middleware("http")
     async def boundary(request: Request, call_next):
         request.state.request_id = str(uuid.uuid4())
-        if request.method not in {"GET", "HEAD", "POST", "DELETE"}:
+        if settings.local_demo_token and (
+            request.headers.get("host") != settings.local_demo_host
+            or request.headers.get("sec-fetch-site", "none") not in {"same-origin", "none"}
+            or not _same_origin(request)
+        ):
+            response = error(request, 403, "denied", "Direct demo accepts only its local origin")
+        elif request.method not in {"GET", "HEAD", "POST", "DELETE"}:
             response = error(request, 405, "invalid_request", "Method not allowed")
         elif request.method in {"POST", "DELETE"} and not _same_origin(request):
             response = error(request, 403, "denied", "Cross-origin request refused")
@@ -451,6 +457,7 @@ def create_app(
                 "controller_capabilities": caps,
                 "unsupported": reports.UNSUPPORTED,
                 "google_auth_enabled": settings.google_oauth_enabled,
+                "local_demo_enabled": bool(settings.local_demo_token),
             },
         )
 
@@ -869,6 +876,8 @@ def create_app(
     @app.post("/api/session")
     async def login(request: Request):
         nonlocal admissions_in_flight
+        if settings.local_demo_token:
+            raise ProductError(403, "denied", "Token sign-in is disabled in direct demo mode")
         if admissions_in_flight >= MAX_SESSION_ADMISSIONS_IN_FLIGHT:
             raise ProductError(429, "rate_limited", "Sign-in temporarily limited", True)
         admissions_in_flight += 1
@@ -904,7 +913,24 @@ def create_app(
 
     @app.get("/api/session")
     async def session_info(request: Request):
+        nonlocal admissions_in_flight
         session = sessions.get(request.cookies.get(COOKIE))
+        created = False
+        if session is None and settings.local_demo_token:
+            if admissions_in_flight >= MAX_SESSION_ADMISSIONS_IN_FLIGHT:
+                raise ProductError(429, "rate_limited", "Demo session temporarily limited", True)
+            admissions_in_flight += 1
+            try:
+                await validate_admission(settings.local_demo_token)
+                try:
+                    session = sessions.rotate(
+                        request.cookies.get(COOKIE), settings.local_demo_token, auth_method="local_demo"
+                    )
+                except SessionCapacityError as exc:
+                    raise ProductError(503, "session_capacity", "Demo temporarily unavailable", True) from exc
+                created = True
+            finally:
+                admissions_in_flight -= 1
         if session is None:
             return envelope(
                 request,
@@ -916,7 +942,7 @@ def create_app(
                     "identity": None,
                 },
             )
-        return envelope(
+        response = envelope(
             request,
             {
                 "authenticated": True,
@@ -926,6 +952,17 @@ def create_app(
                 "identity": session.identity or None,
             },
         )
+        if created:
+            response.set_cookie(
+                COOKIE,
+                session.session_id,
+                max_age=settings.session_ttl_seconds,
+                httponly=True,
+                secure=settings.cookie_secure,
+                samesite="strict",
+                path="/",
+            )
+        return response
 
     @app.delete("/api/session")
     async def logout(request: Request):

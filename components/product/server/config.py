@@ -20,7 +20,7 @@ import ipaddress
 import json
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -51,6 +51,8 @@ class Settings:
     google_redirect_uri: str | None
     google_subject_tokens: dict[str, str]
     challenge_public_path: Path | None
+    local_demo_token: str | None = field(default=None, repr=False)
+    local_demo_host: str | None = None
 
     @property
     def data_origin_label(self) -> str:
@@ -291,6 +293,21 @@ def load_settings(env: dict | None = None) -> Settings:
         cookie_secure=cookie_secure,
     )
 
+    local_demo_token = env.get("KESTREL_LOCAL_DEMO_TOKEN") or None
+    local_demo_host = None
+    if local_demo_token:
+        fixed_container = (
+            env.get("KESTREL_LAB_CONTAINER") == "1"
+            and url == "http://controller:8111"
+            and bind_host == "0.0.0.0"  # noqa: S104
+            and port == 8115
+        )
+        if mode != "lab" or google[0] or not (_is_loopback(bind_host) or fixed_container):
+            raise ConfigError("Direct demo requires a local lab with Google OAuth disabled")
+        if not re.fullmatch(r"[!-~]{1,4096}", local_demo_token):
+            raise ConfigError("Invalid local demo credential")
+        local_demo_host = "127.0.0.1:8116" if fixed_container else f"{bind_host}:{port}"
+
     challenge_path_raw = env.get("KESTREL_CHALLENGE_PUBLIC_PATH", "")
     challenge_path = None
 
@@ -325,4 +342,6 @@ def load_settings(env: dict | None = None) -> Settings:
         google_redirect_uri=google[3],
         google_subject_tokens=google[4],
         challenge_public_path=challenge_path,
+        local_demo_token=local_demo_token,
+        local_demo_host=local_demo_host,
     )

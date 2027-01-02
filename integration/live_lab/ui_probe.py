@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 from datetime import UTC, datetime
@@ -58,6 +59,14 @@ def expected_heading(route: str, runs: list) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--direct-demo", action="store_true")
+    args = parser.parse_args()
+    console_base = (
+        "http://127.0.0.1:8116/index.html"
+        if args.direct_demo
+        else "http://127.0.0.1:8116/"
+    )
     session = active_session()
     folder = SESSION_ROOT / session
     credentials = json.loads((folder / "operator.json").read_text())
@@ -106,13 +115,27 @@ def main() -> None:
             ),
         )
         page.goto("http://127.0.0.1:8116/", wait_until="domcontentloaded")
-        page.wait_for_url("**/landing.html", timeout=15000)
-        checks["signed_out_root_redirects_to_landing"] = page.url.endswith(
-            "/landing.html"
-        )
-        page.goto("http://127.0.0.1:8116/#/login", wait_until="domcontentloaded")
-        page.locator("#tokenInput").fill(credentials["viewer"])
-        page.get_by_role("button", name="Sign in").click()
+        if args.direct_demo:
+            page.wait_for_url("**/landing.html", timeout=15000)
+            page.locator(".headerCta").wait_for(timeout=10000)
+            page.wait_for_function(
+                "document.querySelector('.headerCta')?.getAttribute('href') === '/index.html#/overview'"
+            )
+            page.locator(".headerCta").click()
+            page.get_by_role("heading", name="Command Center", exact=True).wait_for(
+                timeout=15000
+            )
+            checks["direct_demo_landing_opens_console"] = (
+                page.locator("#tokenInput").count() == 0
+            )
+        else:
+            page.wait_for_url("**/landing.html", timeout=15000)
+            checks["signed_out_root_redirects_to_landing"] = page.url.endswith(
+                "/landing.html"
+            )
+            page.goto("http://127.0.0.1:8116/#/login", wait_until="domcontentloaded")
+            page.locator("#tokenInput").fill(credentials["viewer"])
+            page.get_by_role("button", name="Sign in").click()
         page.get_by_role("heading", name="Command Center", exact=True).wait_for(
             timeout=15000
         )
@@ -144,7 +167,7 @@ def main() -> None:
         checks["live_origin"] = healthy_lab_banner(page)
         for route in ROUTES:
             heading = expected_heading(route, runs)
-            page.goto(f"http://127.0.0.1:8116/#/{route}", wait_until="domcontentloaded")
+            page.goto(f"{console_base}#/{route}", wait_until="domcontentloaded")
             try:
                 page.get_by_role("heading", name=heading, exact=True).wait_for(
                     timeout=15000
@@ -220,14 +243,14 @@ def main() -> None:
         if findings:
             fid = findings[0]["finding_id"]
             page.goto(
-                f"http://127.0.0.1:8116/#/finding?id={fid}",
+                f"{console_base}#/finding?id={fid}",
                 wait_until="domcontentloaded",
             )
             page.locator("#content h1").wait_for(timeout=15000)
             checks["finding_detail"] = (
                 page.locator("#content h1").inner_text() == findings[0]["title"]
             )
-        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
         page.get_by_role("heading", name="Command Center", exact=True).wait_for(
             timeout=15000
         )
@@ -251,13 +274,13 @@ def main() -> None:
                 and selected["run_id"] in page.locator("#content").inner_text()
             )
         page.set_viewport_size({"width": 390, "height": 844})
-        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
         page.locator("#content h1").wait_for(timeout=15000)
         checks["mobile_command_center"] = (
             page.locator("#content h1").inner_text() == "Command Center"
         )
         capture("mobile_command_center", f"ui-mobile-{revision}.png")
-        page.goto("http://127.0.0.1:8116/#/challenge", wait_until="domcontentloaded")
+        page.goto(f"{console_base}#/challenge", wait_until="domcontentloaded")
         page.get_by_role(
             "heading", name="Judge-seeded lab challenge", exact=True
         ).wait_for(timeout=15000)
@@ -281,18 +304,23 @@ def main() -> None:
         checks["presentation_route_removed"] = (
             response is not None and response.status == 404
         )
-        page.goto("http://127.0.0.1:8116/#/overview", wait_until="domcontentloaded")
-        page.get_by_role("button", name="Sign out").click()
-        # Signing out returns to the public landing page; lab data must then be refused.
-        page.wait_for_url("**/landing.html", timeout=10000)
-        after = page.request.get("http://127.0.0.1:8116/api/lab/runs")
-        checks["logout_auth_gate"] = (
-            page.url.endswith("/landing.html") and after.status == 401
-        )
+        page.goto(f"{console_base}#/overview", wait_until="domcontentloaded")
+        if args.direct_demo:
+            page.locator("#authBox").get_by_text("Local demo").wait_for(timeout=10000)
+            checks["direct_demo_access_labeled"] = (
+                page.get_by_role("button", name="Sign out").count() == 0
+            )
+        else:
+            page.get_by_role("button", name="Sign out").click()
+            page.wait_for_url("**/landing.html", timeout=10000)
+            after = page.request.get("http://127.0.0.1:8116/api/lab/runs")
+            checks["logout_auth_gate"] = (
+                page.url.endswith("/landing.html") and after.status == 401
+            )
         checks["no_browser_errors"] = not errors
         browser.close()
     report = {
-        "kind": PROBE_KIND,
+        "kind": "developer_direct_demo_route_probe" if args.direct_demo else PROBE_KIND,
         "session": session,
         "recorded_at": datetime.now(UTC).isoformat(),
         "revision": runs[0]["revision"] if runs else None,
@@ -304,7 +332,8 @@ def main() -> None:
         "screenshots": screenshots,
         "screenshot_sha256": screenshot_sha256,
     }
-    path = folder / f"ui-probe-{revision}.json"
+    prefix = "ui-direct-demo" if args.direct_demo else "ui-probe"
+    path = folder / f"{prefix}-{revision}.json"
     path.write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"{path}: {sum(checks.values())}/{len(checks)} checks passed")
     if not all(checks.values()):

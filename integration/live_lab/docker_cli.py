@@ -103,7 +103,7 @@ def ai_check() -> None:
         print(f"- {item['test']}: {item['reason']}")
 
 
-def write_session(session: str, config: dict) -> None:
+def write_session(session: str, config: dict, *, direct_demo: bool = False) -> None:
     config.setdefault("admin", secrets.token_urlsafe(32))
     sys.path.insert(0, str(ROOT / "components" / "warden"))
     from warden.admin import build_lab_policy, principal_entry
@@ -244,6 +244,7 @@ def write_session(session: str, config: dict) -> None:
             "KESTREL_LAB_CONTAINER": "1",
             "KESTREL_CONTROLLER_URL": "http://controller:8111",
             "KESTREL_COOKIE_SECURE": "0",
+            **({"KESTREL_LOCAL_DEMO_TOKEN": config["operator"]} if direct_demo else {}),
         },
     }
     for service, values in configs.items():
@@ -296,7 +297,7 @@ def event(session: str, revision: str) -> dict:
     return response.json()
 
 
-def start(predecessor_session: str | None = None) -> None:
+def start(predecessor_session: str | None = None, *, direct_demo: bool = False) -> None:
     if ACTIVE.exists():
         raise RuntimeError("Docker lab already has an active session; stop it first")
     (STATE / "challenges" / "public").mkdir(parents=True, exist_ok=True)
@@ -307,7 +308,7 @@ def start(predecessor_session: str | None = None) -> None:
     )
     config = private()
     session = uuid.uuid4().hex
-    write_session(session, config)
+    write_session(session, config, direct_demo=direct_demo)
     try:
         subprocess.run(
             [
@@ -354,7 +355,13 @@ def start(predecessor_session: str | None = None) -> None:
         compose(session, "down")
         ACTIVE.unlink(missing_ok=True)
         raise
-    print("LIVE LAB Command Center: http://127.0.0.1:8116/#/lab")
+    if direct_demo:
+        print("LIVE LAB landing page: http://127.0.0.1:8116/landing.html")
+        print(
+            "Click Launch Console. No browser login; anyone on this computer has lab operator access."
+        )
+    else:
+        print("LIVE LAB Command Center: http://127.0.0.1:8116/#/lab")
     print(f"Baseline run: {baseline['run_id']}")
     print(f"Session credentials: {SESSION_ROOT / session / 'operator.json'}")
 
@@ -511,9 +518,18 @@ def main() -> None:
         "--secret", action="store_true", help="pick safe or leaky at random"
     )
     parser.add_argument("--predecessor-session", default=None)
+    parser.add_argument(
+        "--direct-demo",
+        action="store_true",
+        help="start a loopback-only lab without browser sign-in",
+    )
     args = parser.parse_args()
+    if args.direct_demo and args.action != "start":
+        parser.error("--direct-demo is only valid with start")
     {
-        "start": lambda: start(predecessor_session=args.predecessor_session),
+        "start": lambda: start(
+            predecessor_session=args.predecessor_session, direct_demo=args.direct_demo
+        ),
         "v2": lambda: deploy("v2"),
         "v3": lambda: deploy("v3"),
         "release": lambda: release(

@@ -1136,7 +1136,7 @@ const pillar = (name, text) => h('section', { class: 'pillar' }, h('span', { cla
 
 function candidate() {
   return [...title('Synthetic candidate', 'Recorded replay is separate from acquired live laboratory results.'),
-    unavailable('The standalone synthetic candidate fixture is intentionally unavailable in LIVE LAB mode. Use the separate read-only demo to inspect fixture data.')];
+    unavailable('The standalone synthetic candidate fixture is intentionally unavailable in LIVE LAB mode. Select a live run to inspect its recorded results.')];
 }
 
 function present(page, data, ctx, view) {

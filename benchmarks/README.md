@@ -66,6 +66,24 @@ python -m benchmarks.cli `
 
 Use `python -m benchmarks.evaluation_v5 <session-folder>` to check one saved synthetic lab trial. The working copy must contain the same session ID, clean source SHA, image digest, current evaluation ID and frozen archive. Refer to the [acceptance guide](../docs/finals/ACCEPTANCE.md) for the exact files and prerequisites. The command only reads local artifacts. It exits with an error if it cannot reconcile the current trial. Each trial captures four exact Controller run IDs and their final records immediately. Other revisions in the same session cannot supply missing measurements.
 
+## V5 one-command judge rehearsal
+
+`benchmarks.judge_challenge` runs one challenge against the already-running local Docker lab without changing the Product website. Ask a judge for a seed after freezing the implementation, then run from the repository root:
+
+```powershell
+py -3.14 -m benchmarks.judge_challenge --seed judge-choice-42
+```
+
+The script selects one of 99 combinations of three to seven of the seven supported fault categories. It keeps the selection and answer key in an ignored, host-only session folder. It prints a commitment before injecting the faults into the synthetic target, sends KESTREL only the deployment revision, waits for a completed scan, and saves the full prediction before revealing the answer. At the prompt, show the Test Plan, Inventory, Findings, and evidence in `http://127.0.0.1:8116/#/lab`; then press Enter to reveal the category score and deploy a clean revision for retest. `--no-pause` is available for automated rehearsal. The score and full run records remain in the private session folder printed by the script.
+
+If the presentation is interrupted while a fault revision is active, run `py -3.14 -m benchmarks.judge_challenge --reset` to deploy a clean revision and wait for its retest.
+
+This is 99 fault **combinations**, not 99 new vulnerability classes or an external-site scan. KESTREL knows the seven reviewed rules, but receives neither the selected combination nor its labels. The runner fixes the synthetic target; KESTREL verifies the fix using fresh evidence. This does not demonstrate that an underlying model was not pretrained. Selection uses the judge's seed plus a fresh nonce; the private answer records both for reproducibility.
+
+The default command requires a clean committed checkout, matching clean lab provenance, and all eight running containers using the recorded image. Commit the reviewed changes and rebuild/start the lab from that commit before claiming a frozen demonstration. For development only, add `--rehearsal`; results explicitly identify the host and running-lab provenance and are not frozen evidence. Neither mode permits an unexpected container image. The runner checks provenance again before revealing the answer, binds predictions to completed runs and revisions, and leaves metrics unavailable for inconclusive checks. A successful clean retest requires all seven checks to be secure and all challenge findings resolved.
+
+Run one challenge at a time and wait for its retest before starting another. The host session lock prevents concurrent invocations of this runner, but does not prevent another operator from using V2/V3 or other lab commands: do not run those during a challenge. If a process is forcibly killed, verify it has stopped before removing its stale `judge-challenge.lock` from the active ignored session directory, then run `--reset`. Never delete a lock belonging to a running process. Private results are written exclusively, not overwritten.
+
 ## V5 judge-seeded lab challenge
 
 This offline selector uses four historical configurations on a known synthetic application. Developers control the labels. The optional seed changes the selection and does not establish independent review. Keep the private catalog, answer file and case plan local. Product reads only the public projection. The score remains pending until fresh bound observations are received and finalized.
