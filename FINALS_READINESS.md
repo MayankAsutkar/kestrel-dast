@@ -1,6 +1,6 @@
 # Kestrel finals engineering report
 
-**Integration scope** · The [integration report](INTEGRATION_REPORT.md) covers candidate `ca894b8` on `integration/finals-release`, based on PR #31 at `8eb594f` and the original finals branch at `04acc7d`. See the [three-way audit](MERGE_AUDIT.md) for each of the 11 shared paths. Both source branches remain intact. Evidence hardening and a five-component review followed. The [final release report](FINAL_RELEASE_REPORT.md) lists those issues and the current release status, and sections 6 to 8 below include the new results. There was no merge into main, deployment, external scan, live model or identity-provider session.
+**Integration scope** · The [integration report](INTEGRATION_REPORT.md) covers candidate `ca894b8` on `integration/finals-release`, based on PR #31 at `8eb594f` and the original finals branch at `04acc7d`. See the [three-way audit](MERGE_AUDIT.md) for each of the 11 shared paths. Both source branches remain intact. Evidence hardening, a five-component review and a merge of main up to `4e844f4` followed. The [final release report](FINAL_RELEASE_REPORT.md) lists those issues and the current release status, and sections 6 to 8 below include the new results. There was no merge into main, deployment, external scan, live model or identity-provider session.
 
 ## 1. Decision summary
 
@@ -30,7 +30,7 @@ The [issue register](FINALS_CHECKLIST.md) records each priority, acceptance crit
 |---|---:|---:|
 | Incorrect secure headlines among 127 cases with a violation | 63 | 0 |
 | Supplied Chrome groups passed | 2 of 8 | 8 of 8 |
-| Windows Python tests passed | 874 | 1,154 |
+| Windows Python tests passed | 874 | 1,182 |
 | Windows platform skips | 2 | 2, both subsequently passed in WSL |
 | Node unit tests passed | 31 | 70 |
 | Ruff files failing the two required jobs | 2 | 0 |
@@ -47,17 +47,17 @@ The table counts the final run once per suite. Core includes the integrated fixt
 | Suite | Main | Finals branch | Integrated passed | Failed | Skipped |
 |---|---:|---:|---:|---:|---:|
 | Controller and integration | 279 | 394 | 441 | 0 | 0 |
-| Product backend and contracts | 291 | 295 | 314 | 0 | 0 |
+| Product backend and contracts | 291 | 295 | 328 | 0 | 0 |
 | Verification | 157 | 157 | 157 | 0 | 0 |
-| Benchmark calculations | 58 | 101 | 117 | 0 | 0 |
+| Benchmark calculations | 58 | 101 | 131 | 0 | 0 |
 | Discovery | 13 | 13 | 14 | 0 | 0 |
 | Warden on Windows | 111 | 105 | 111 | 0 | 2 |
-| **Windows Python total** | **909** | **1,065** | **1,154** | **0** | **2** |
+| **Windows Python total** | **909** | **1,065** | **1,182** | **0** | **2** |
 | Linux rerun of platform skips | — | — | 2 | 0 | 0 |
 | Node unit and DOM checks | 35 | 51 | 70 | 0 | 0 |
-| Local standalone fixture Playwright | 17 | 17 | 18 | 0 | 0 |
+| Local standalone fixture Playwright | 17 | 17 | 19 | 0 | 0 |
 
-**1,156 distinct Python tests passed across Windows and WSL.** The two namespace cases check isolation and its deliberately broken negative control inside temporary unprivileged namespaces. This establishes neither Docker containment nor production certification. Five upstream deprecation warnings remain across the Windows suites, involving FastAPI telemetry, Starlette TestClient and AnyIO. Dependency pins were preserved.
+**1,184 distinct Python tests passed across Windows and WSL.** The two namespace cases check isolation and its deliberately broken negative control inside temporary unprivileged namespaces. This establishes neither Docker containment nor production certification. Five upstream deprecation warnings remain across the Windows suites, involving FastAPI telemetry, Starlette TestClient and AnyIO. Dependency pins were preserved.
 
 Ruff lint and formatting passed across all six scopes. All five isolated Python environments passed dependency checks. Contract export verification, the 13-case synthetic calculation command, combined Compose configuration validation and the protected evidence diff passed. The CI-equivalent checks were invoked separately because the Windows host lacks the Docker command. Only Compose configuration was parsed. No Docker image was built or started.
 

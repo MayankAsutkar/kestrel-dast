@@ -6,7 +6,7 @@
 
 ## Set up before the audience arrives
 
-Use only the approved synthetic laboratory or a redacted recording of that laboratory. Confirm the permitted presentation format with the organizers. A recorded walkthrough and an operational demonstration are different claims.
+Use only the approved synthetic laboratory or a redacted recording of that laboratory. Confirm the permitted presentation format with the organizers. A recorded walkthrough and an operational demonstration are different claims. For a live lab, follow the team's [presentation runbook](docs/integration/JUDGE_PRESENTATION_RUNBOOK.md). This guide covers recorded material.
 
 - For an available authorized lab session, sign in privately as a viewer. In **Retest History → Verdict per revision**, open the reports for `lab-rev-1`, `lab-rev-2` and `lab-rev-3` in order. Keep the V2 refund finding, Warden and Evaluation views ready. Check that the three run IDs are distinct and belong to the same session. Use the short IDs actually on screen.
 - Check the saved build, base commit, local changes flag, selected revision, run ID, timestamps and evidence references. State any missing fields. Never attribute an earlier evaluation's build to the demonstration. Check the recorded audit and acceptance state separately for each run.

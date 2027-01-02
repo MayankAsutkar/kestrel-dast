@@ -29,10 +29,11 @@ Common baseline `a05c891`. The integration branch joins `8eb594f` from PR #31 wi
 | I2 | P0 | Finding decisions and ticket journal | Rollback is atomic. No duplicate sign-off. Reopening preserves earlier decisions and needs a new decision. | Temporary database and in-process Product checks passed |
 | I3 | P0 | Linked stop and audit | Incomplete or unconfirmed work cannot be accepted or reported as a confirmed stop. | Mocked stop and restart passed |
 | I4 | P1 | Sample log and Discovery | Keep separate provenance, unknowns, filters, sorting and matching safe download. | Local browser and unit checks passed |
-| I5 | P1 | Plan and historical UI probe | 16 sidebar links. Current proof requires 62 checks and five screenshots. | Offline checks passed. Fresh probe pending |
+| I5 | P1 | Plan and historical UI probe | 16 sidebar links. Current proof requires 62 checks and five screenshots. | All 62 passed against local services. Fresh Docker probe pending |
 | I6 | P0 | Evaluation scope | Withhold rates on mixed profiles. Do not truncate or relabel records to qualify. | Negative tests passed. Combined profile decision pending |
 | I7 | P0 | Run records that disagree with their evidence | A different run ID, revision or state withholds acceptance and resolutions. Recorded violations stay visible in the dashboard and all exports. | Offline regressions passed |
 | I8 | P1 | Five-component review | Every issue in the [final release report](FINAL_RELEASE_REPORT.md) is fixed or listed as left unchanged with a reason. The report names the test for each fix that has one. | Completed. Independent approval pending |
+| I9 | P0 | Later commits on main | Direct demo mode, the judge challenge runner and the new console links work with this branch. Signed-out visitors reach the sign-in form. | Local checks passed. Team decision on the frozen source pending |
 
 ## Outstanding validation and ownership
 

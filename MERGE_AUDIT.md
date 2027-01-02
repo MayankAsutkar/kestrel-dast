@@ -10,7 +10,7 @@
 | Finals implementation | `39054f9d4822b12c8345514ed40ab2808a70652d` |
 | `fix/finals-readiness`, second parent of this integration | `04acc7d26dec949e054ae96609af8024884d08b1` |
 
-GitHub reported PR #31 merged. Fetch found no later changes after `8eb594f`. Main's other parent `e403fe6` formatted the challenge runner. Both original checkouts were clean at inspection. Local refs `backup/finals-main-8eb594f` and `backup/finals-fix-04acc7d` preserve their respective source commits. The separate `integration/finals-release` worktree began at the upstream merge. Local `main` was not checked out or updated.
+GitHub reported PR #31 merged. At that time, fetch found no later changes after `8eb594f`. The [last section](#later-commits-on-main) covers two that followed. Main's other parent `e403fe6` formatted the challenge runner. Both original checkouts were clean at inspection. Local refs `backup/finals-main-8eb594f` and `backup/finals-fix-04acc7d` preserve their respective source commits. The separate `integration/finals-release` worktree began at the upstream merge. Local `main` was not checked out or updated.
 
 Each side was compared to the merge base. Main touched 37 files, finals touched 78, and 11 paths overlap. Git's temporary three-way tree showed 34 conflict regions in eight paths. Three other shared paths have no markers, including one byte-identical change. The working merge was paused before committing and each conflicting region reviewed by purpose. Counts are conflict regions, not a count of behavioral defects.
 
@@ -38,5 +38,18 @@ Each side was compared to the merge base. Main touched 37 files, finals touched 
 - **Navigation and evidence.** The route and origin checks for Test Plan raise the current evidence requirement from 60 to 62. The other 60 checks and five PNG bindings remain. Existing files stay intact. A previously valid 60-check record cannot certify this build.
 - **Browser tests.** The prior handoff fixture expected a downloadable rejected draft. The integration checks both reviewer journals on screen and requires the current server decision before an actual ticket download. Report JSON, PDF and Markdown tests remain. The supplied checks are unchanged.
 - **Unchanged boundaries.** Warden, the existing planner, release-check engine, pacing policy and test target packages are inherited from main. No new address, plan, provider, credential or permission is configured here. Live acceptance, independent review and remote CI remain separate decisions.
+
+## Later commits on main
+
+Main gained `bbe7ee4` and `4e844f4` on 2 January 2027. They add a direct demo mode without sign-in, a judge challenge runner, new console links and a presentation runbook. They changed 20 files, and this branch had also changed 12 of them. Four had conflicts.
+
+| File | Resolution |
+|---|---|
+| `benchmarks/README.md` | Keep this branch's text on offline replay. Give the judge rehearsal its own heading, because it needs a running lab. |
+| `integration/live_lab/README.md` | Keep both new sections. |
+| `integration/live_lab/ui_probe.py` | Keep this branch's page title and banner check, and main's addresses. |
+| `integration/tests/test_live_lab_evidence_contract.py` | Keep this branch's assertion, which includes main's. |
+
+Testing the combination showed two faults in the new links. Signed-out visitors could not reach the sign-in form, and the static preview build stopped. Both are fixed in a separate commit, which changes no access rule, Warden file or execution limit.
 
 See the [integration report](INTEGRATION_REPORT.md) for observed results and the [owner checklist and rollback plan](docs/finals/RELEASE_REVIEW.md) for the remaining decisions.

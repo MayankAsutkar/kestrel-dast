@@ -10,14 +10,16 @@ Evidence hardening and a review of all five components followed this integration
 |---|---|
 | Common base | `a05c891326179cfb75380c1da364436ce7cf9d22` |
 | Teammate's `feature/finale-agentic` head from PR #31 | `0b004f1b07763808f81f11e4c1ac43351d152263` |
-| Latest fetched `origin/main` | `8eb594fc667c9e741de38fc3aa2b3ea1871dc78f` |
+| `origin/main` at integration | `8eb594fc667c9e741de38fc3aa2b3ea1871dc78f` |
 | Finals implementation | `39054f9d4822b12c8345514ed40ab2808a70652d` |
 | `fix/finals-readiness` tip | `04acc7d26dec949e054ae96609af8024884d08b1` |
 | Local integration merge | `6d886824f74db32d331fe476373bef452afc4e1b` |
 | Integration validated at | `ca894b8ae45e8ff3de37a34eed69d56418b5e485` |
-| Evidence hardening | The commit titled `Harden evidence` |
+| Evidence hardening | `58f40fc185a1061b5dae8ee782da56420c44bb4b` |
+| Later main, merged after the hardening | `4e844f4c18b85da8603413d5aaba1fc728d62313` |
+| Current results measured at | `b75f58f711043e2b978a6ca434f78a17191d804c` |
 
-The branch is `integration/finals-release`. Use `git rev-parse HEAD` for its tip including this report. Main and finals were preserved in local backup refs. Git and [PR #31](https://github.com/MayankAsutkar/kestrel-dast/pull/31) both confirmed the upstream merge. The fetch showed no subsequent commits. No merge into main or deployment was performed.
+The branch is `integration/finals-release`. Use `git rev-parse HEAD` for its tip including this report. Main and finals were preserved in local backup refs. Git and [PR #31](https://github.com/MayankAsutkar/kestrel-dast/pull/31) both confirmed the upstream merge. The fetch at that time showed no subsequent commits. Main gained two more on 2 January 2027, and the [merge audit](MERGE_AUDIT.md#later-commits-on-main) covers them. No merge into main or deployment was performed.
 
 **11 shared paths. 34 conflict regions across eight files, 34 resolved, zero remaining.** The [merge audit](MERGE_AUDIT.md) covers each overlapping file, including the three paths without markers. The integration merge keeps both parents. Follow-up commits separate evaluation isolation, record integrity, CI coverage and presentation checks. The [finals change log](CHANGELOG_FINALS.md) describes the original work.
 
@@ -47,19 +49,19 @@ The two parent revisions were checked in separate local comparison copies using 
 | Check | Main `8eb594f` | Finals `04acc7d` | Integration `ca894b8` | Now | Failed now | Skipped now |
 |---|---:|---:|---:|---:|---:|---:|
 | Controller and integration | 279 | 394 | 429 | 441 | 0 | 0 |
-| Product backend and contracts | 291 | 295 | 308 | 314 | 0 | 0 |
+| Product backend and contracts | 291 | 295 | 308 | 328 | 0 | 0 |
 | Verification | 157 | 157 | 157 | 157 | 0 | 0 |
-| Benchmark calculations | 58 | 101 | 117 | 117 | 0 | 0 |
+| Benchmark calculations | 58 | 101 | 117 | 131 | 0 | 0 |
 | Discovery | 13 | 13 | 13 | 14 | 0 | 0 |
 | Warden on Windows | 111 | 105 | 111 | 111 | 0 | 2 |
-| **Windows Python total** | **909** | **1,065** | **1,135** | **1,154** | **0** | **2** |
+| **Windows Python total** | **909** | **1,065** | **1,135** | **1,182** | **0** | **2** |
 | Linux-only namespace tests rerun in WSL | — | — | 2 | 2 | 0 | 0 |
 | Node | 35 | 51 | 64 | 70 | 0 | 0 |
-| Standalone browser tests | 17 | 17 | 17 | 18 | 0 | 0 |
+| Standalone browser tests | 17 | 17 | 17 | 19 | 0 | 0 |
 | Original Chrome regression groups | 5/8 | 8/8 | 8/8 | 8/8 | 0 | 0 |
 | Expanded Chrome regression groups | 10/16 | 13/16 | 16/16 | 16/16 | 0 | 0 |
 
-**1,156 distinct Python passes** across Windows and WSL, compared with 1,137 at `ca894b8`. Five upstream deprecation warnings remained on Windows. The two Windows skips require Linux namespaces and both passed there. The original and expanded checks each passed again in Playwright Chromium. In each browser, zero of the 127 violating combinations received an incorrect secure headline, and the secure control passed. These inputs establish presentation behavior only.
+**1,184 distinct Python passes** across Windows and WSL, compared with 1,137 at `ca894b8`. Five upstream deprecation warnings remained on Windows. The two Windows skips require Linux namespaces and both passed there. The original and expanded checks each passed again in Playwright Chromium. In each browser, zero of the 127 violating combinations received an incorrect secure headline, and the secure control passed. These inputs establish presentation behavior only.
 
 ### Browser coverage
 
@@ -84,7 +86,7 @@ The candidate was 1 ms slower than the finals branch and 18 ms slower than main 
 
 ### Other gates and reproducibility
 
-- Ruff lint and format checks passed in all six scopes. The integrated format checks covered 288 files. Main's broader Discovery check flagged ten files, now clean. All five dependency checks, contract export verification and the existing 13-case synthetic calculation command passed.
+- Ruff lint and format checks passed in all six scopes. The integrated format checks covered 291 files. Main's broader Discovery check flagged ten files, now clean. All five dependency checks, contract export verification and the existing 13-case synthetic calculation command passed.
 - Combined Compose configuration parsed successfully under WSL. The CI-equivalent commands were run separately. No images were built, no container rehearsal took place and no remote CI run was triggered. The local Python version differs from the CI matrix.
 - The ordinary whitespace check against main passed. Against the older finals parent, Git flagged 264 carriage returns in four Warden files inherited byte-for-byte from main. The comparison passed with CRLF recognized as a line ending. No Warden files were reformatted.
 - The second review checked marker and index state, imports, syntax, duplicate definitions and route registrations, conflicting status fields, credential patterns, debug statements, unchanged protected evidence and unchanged Warden code. These checks are bounded review evidence.
@@ -102,7 +104,7 @@ The candidate was 1 ms slower than the finals branch and 18 ms slower than main 
 |---|---|---|
 | Team review | **READY** | Local history and evidence are available. |
 | Pull request | **READY for a draft** | [Description prepared](docs/finals/PULL_REQUEST.md). Opening it needs write access to the repository. |
-| Merge | **NOT READY** | Independent approval and exact-revision remote checks remain pending. |
+| Merge | **NOT READY** | Independent approval and exact-revision remote checks remain pending. The team's runbook treats main as frozen. |
 | Offline demonstration | **READY** | Use labelled fixtures and historical evidence with the [demo guide](DEMO_GUIDE.md). |
 | Controlled laboratory rehearsal | **NOT READY** | Combined acceptance scope and an approved clean environment are unresolved. |
 | Organizer staging | **NOT READY** | Scope, environment, identity, containment and organizer acceptance are unverified. |

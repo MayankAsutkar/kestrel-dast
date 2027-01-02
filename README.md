@@ -234,7 +234,7 @@ The [legacy directory](legacy/README.md) preserves earlier prototype assets in t
 
 The repository includes backend unit tests, contract and integration tests, frontend tests, browser validation and synthetic benchmark evaluation.
 
-The latest reviewed [main workflow at 8eb594f](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53187960267) passed. The [final release report](FINAL_RELEASE_REPORT.md) gives the results and remote status of this branch, and the [local validation record](FINALS_READINESS.md) lists the commands. The badge above tracks main.
+The latest reviewed [main workflow at 4e844f4](https://github.com/MayankAsutkar/kestrel-dast/actions/runs/53283516968) passed. The [final release report](FINAL_RELEASE_REPORT.md) gives the results and remote status of this branch, and the [local validation record](FINALS_READINESS.md) lists the commands. The badge above tracks main.
 
 For a quick offline UI regression, install the locked Product development dependencies once and use a local Chrome installation. The three browser checks intercept requests and require no user account or running services.
 

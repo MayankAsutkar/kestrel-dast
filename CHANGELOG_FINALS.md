@@ -16,6 +16,15 @@ These changes followed the integration. The [final release report](FINAL_RELEASE
 | `components/discovery/discovery/api.py` | Refuse deeply nested JSON as invalid input. Issue 10. | `tests/test_service_auth.py` |
 | `integration/live_lab/{run_review,verification}.py` | Round percentages as the dashboard does. Require the evidence format and policy revision for additional checks. Issues 12 and 13. | `integration/tests/{test_finals_controller,test_live_lab_linked_evidence}.py` |
 
+## Later commits on main
+
+The [merge audit](MERGE_AUDIT.md#later-commits-on-main) explains how `bbe7ee4` and `4e844f4` were combined with this branch.
+
+| Files | Purpose | Verification |
+|---|---|---|
+| `components/product/ui/js/app.js` | Show the sign-in form when a signed-out visitor opens the console from the public page. Issue 17. | `tests/e2e/mission_control.spec.mjs` |
+| `deployment/build_static_preview.mjs` | Rewrite the new console links for the static preview. Issue 18. | `deployment/static_preview.spec.mjs` |
+
 ## Run decisions, safety and provenance
 
 | Files | Purpose | Verification |
