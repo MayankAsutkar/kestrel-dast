@@ -5,7 +5,8 @@
 - Integrates the finals correctness work with main up to `4e844f4`. It keeps deployment and Test Plan history, combines all returned results into one verdict, uses a single approval path and separates sample traffic from observations.
 - Withholds acceptance when a run and its evidence disagree on the run ID, revision or state. Recorded violations stay visible in the dashboard and in every export.
 - Corrects the overall result. Main at `4e844f4` can still say secure when a check is inconclusive, missing or duplicated, and passes 5 of 8 and 10 of 16 of the supplied browser checks. This branch passes all of them.
-- Fixes eighteen issues found in a review of all five components and while testing main's latest commits. They include a stop button that could miss a press, a dashboard refresh that took 1.4 seconds and now takes 0.1, and a public page whose console button no longer reached the sign-in form.
+- Fixes the emergency stop button, which could miss a press during a run. In tests with synthetic data, main at `4e844f4` lost 15 of 120 short presses and this branch lost none.
+- Fixes eighteen issues in total, found in a review of all five components and while testing main's latest commits. They include a dashboard refresh that took 1.4 seconds and now takes 0.1, and a public page whose console button no longer reached the sign-in form.
 
 No change to Warden, execution limits, target scope, provider settings or the disabled production state.
 

@@ -15,7 +15,7 @@ All local work is finished and every offline check passed. The branch is on GitH
 
 The review covered all five components and was followed by a second pass over the changes themselves. Both passes were done by the author of the changes with an AI coding assistant. They are technical validation and do not count as independent approval.
 
-**Main changed during this work.** A teammate added a direct demo mode without sign-in, a judge challenge runner and a [presentation runbook](docs/integration/JUDGE_PRESENTATION_RUNBOOK.md). The runbook asks for no source changes after `4e844f4`, which is the current main. Merging this branch would therefore reopen a version the team treats as frozen. That version can still say secure when a check is unclear, as section 8 explains.
+**Main changed during this work.** A teammate added a direct demo mode without sign-in, a judge challenge runner and a [presentation runbook](docs/integration/JUDGE_PRESENTATION_RUNBOOK.md). The runbook asks for no source changes after `4e844f4`, which is the current main. Merging this branch would therefore reopen a version the team treats as frozen. That version can still say secure when a check is unclear, and its emergency stop can miss a press. Section 8 gives the reasons to reopen it.
 
 ## 1. Component review
 
@@ -136,6 +136,13 @@ All eighteen are fixed. Each test listed here fails on the earlier code.
 | 1 | 1,360 ms | 102 ms |
 | 4 | 4,705 ms | 305 ms |
 
+**Effect on the emergency stop.** The stop button on the page of an active run was pressed for about a tenth of a second at a time. The records were synthetic and changed on every refresh.
+
+| Presses that sent nothing | Main `4e844f4` | Now |
+|---|---:|---:|
+| Light load, two browsers open | 15 of 120 | 0 of 120 |
+| Heavy load, six browsers open | 27 of 120 | 0 of 120 |
+
 ### Left unchanged on purpose
 
 - Evidence that does not state its revision or state is treated as an older record and is not a conflict. The supplied patch allows this. The run ID is always required.
@@ -233,7 +240,7 @@ The remote jobs use Python 3.11 and 3.12. This machine used Python 3.13. **No re
 4. The component owners decide which runs with additional checks can count towards A12, A13, A19 and A20.
 5. The team agrees to reopen the frozen source. After a merge, the lab has to be rebuilt from the new commit and rehearsed again.
 
-**Why reopen it.** Main at `4e844f4` passes 5 of 8 and 10 of 16 of the supplied browser checks, which use synthetic results. It can still show an overall result of secure when one of the seven checks is inconclusive, missing or duplicated, or when the run is marked for review. It shows a halted or incomplete run as in progress. This branch passes every one of these checks.
+**Why reopen it.** Main at `4e844f4` passes 5 of 8 and 10 of 16 of the supplied browser checks, which use synthetic results. It can still show an overall result of secure when one of the seven checks is inconclusive, missing or duplicated, or when the run is marked for review. It shows a halted or incomplete run as in progress. This branch passes every one of these checks. Main's emergency stop can also miss a press during a run. Under light load it lost about one in eight, and this branch lost none (section 3).
 
 The [release review](docs/finals/RELEASE_REVIEW.md) lists what has been checked in each area, what still needs a decision, and how to roll back.
 
