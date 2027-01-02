@@ -1,12 +1,20 @@
 # V5 isolated live laboratory
 
+## Finals scope
+
+Use the [saved evidence walkthrough](../../DEMO_GUIDE.md) for an offline presentation. Read the [full acceptance prerequisites and A01–A25 breakdown](../../docs/finals/ACCEPTANCE.md) before planning a rehearsal. The historical score and matrix belong to different builds. Neither certifies this checkout.
+
+The lab records verification, execution, reconciliation and audit state separately. A run can retain a violation while sign-off is withheld. A halt requires the operator role. Reports, case history and ticket drafts are local. Critical decisions identify a role, without individual reviewer attribution.
+
+## Quick demonstration in an already authorized isolated environment
+
 From the repository root in Windows PowerShell, with Docker Desktop and Python installed:
 
 ```powershell
 .\integration\live_lab\docker-demo.ps1 start
 ```
 
-This builds the pinned image, creates a private session under ignored `.live-lab-local/docker/sessions/`, starts eight containers, checks Controller and Product health, and sends an authenticated V1 deployment event. It preserves prior sessions and Docker volumes. Open `http://127.0.0.1:8116/#/lab` and sign in with the operator or viewer token in the session's `operator.json` printed at startup. The Controller API is bound to `127.0.0.1:8112`. Only those two host ports are published.
+This builds a local image using pinned Python dependencies and a mutable Python base tag, creates a private session under ignored `.live-lab-local/docker/sessions/`, starts eight containers, checks Controller and Product health, and sends an authenticated V1 deployment event. It preserves prior sessions and Docker volumes. Open `http://127.0.0.1:8116/#/lab` and sign in with the operator or viewer token in the session's `operator.json` printed at startup. The Controller API is bound to `127.0.0.1:8112`. Only those two host ports are published.
 
 ```powershell
 .\integration\live_lab\docker-demo.ps1 status
@@ -15,7 +23,9 @@ This builds the pinned image, creates a private session under ignored `.live-lab
 .\integration\live_lab\docker-demo.ps1 stop
 ```
 
-For developer validation after V3 completes, run `python -m integration.live_lab.regression`, `python -m integration.live_lab.ui_probe`, then `python -m integration.live_lab.acceptance`. The rendered UI probe needs local Playwright and Chrome or Edge; it writes a screenshot only to the ignored session directory. The acceptance report prints its own path.
+The quick sequence alone cannot reproduce 22 passes. A13 requires a failure record from this session. A14 requires a matching UI capture. A20 requires an isolated, frozen evaluation with the corresponding four runs, labels and decisions. A22 requires the regression evidence. A24 needs the named prior session and its verified shutdown. The full profile also requires A01, A21 and A23. Missing required evidence returns a failing exit code. Use a copy of an existing private bundle for offline replay as described in the [acceptance guide](../../docs/finals/ACCEPTANCE.md).
+
+The separate Python process launcher has an existing 25-request cap. Its health output reports that the full 29-request fixture cannot fit. Do not treat a process health response as proof of full execution.
 
 Wait for each run to complete before switching revisions. V2 changes the separately running main application to its planted vulnerable revision and emits a deployment event. V3 fixes it and triggers a fresh retest. `stop` removes only this Compose project's containers and networks while retaining evidence and audit state. The operator can halt a current run in the Command Center; viewer credentials are read-only.
 

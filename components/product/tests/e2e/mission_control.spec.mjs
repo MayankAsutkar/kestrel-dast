@@ -312,7 +312,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   }
 
   await page.screenshot({
-    path: 'evidence/screenshots/refinement/deployment-intelligence-fixture.png',
+    path: 'test-results/evidence/screenshots/refinement/deployment-intelligence-fixture.png',
     fullPage: true,
   });
 
@@ -355,7 +355,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   ).toHaveAttribute('aria-pressed', 'false');
 
   await page.screenshot({
-    path: 'evidence/screenshots/refinement/mission-replay-fixture.png',
+    path: 'test-results/evidence/screenshots/refinement/mission-replay-fixture.png',
     fullPage: true,
   });
 
@@ -385,7 +385,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   );
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-findings.png',
+    path: 'test-results/evidence/screenshots/fixture-findings.png',
     fullPage: true,
   });
 
@@ -429,7 +429,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   await expect(page.locator('#content')).toContainText('Completeness: unknown');
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-warden.png',
+    path: 'test-results/evidence/screenshots/fixture-warden.png',
     fullPage: true,
   });
 
@@ -444,7 +444,7 @@ test('onboarding → approval → findings → reports → synthetic retest, unt
   await expect(page.locator('#content')).toContainText('completed');
 
   await page.screenshot({
-    path: 'evidence/screenshots/fixture-overview.png',
+    path: 'test-results/evidence/screenshots/fixture-overview.png',
     fullPage: true,
   });
 

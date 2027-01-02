@@ -6,7 +6,7 @@ export const UNKNOWN = 'unknown';
 
 export const TERMINAL_RUN_STATUSES = new Set([
   'completed', 'halted', 'denied', 'failed', 'uncertain', 'budget_exhausted',
-  'expired', 'cancelled', 'inconclusive',
+  'expired', 'cancelled', 'inconclusive', 'incomplete',
 ]);
 
 export const FINDING_GROUPS = [
@@ -25,7 +25,7 @@ const STATUS_BADGE = {
   eligible_for_review: 'b-info', blocked: 'b-crit',
   completed: 'b-ok', running: 'b-info', pending: 'b-info', awaiting_approval: 'b-violet',
   halted: 'b-crit', halt_requested: 'b-high', uncertain: 'b-high', denied: 'b-crit', failed: 'b-crit',
-  budget_exhausted: 'b-high',
+  budget_exhausted: 'b-high', incomplete: 'b-high', stopping: 'b-high', queued: 'b-info', 'review required': 'b-high',
   valid: 'b-ok', invalid: 'b-crit', verified: 'b-ok', approve: 'b-ok', approved: 'b-ok', deny: 'b-crit',
   fixture: 'b-fixture', test_fixture: 'b-fixture', synthetic_candidate: 'b-fixture',
   actual_lab: 'b-info', approved_staging: 'b-info',
@@ -198,7 +198,7 @@ export function safeHref(value) {
 }
 
 const ID_RE = /^[A-Za-z0-9._:-]{1,256}$/;
-export function isSafeId(value) { return typeof value === 'string' && ID_RE.test(value); }
+export function isSafeId(value) { return typeof value === 'string' && value !== '.' && value !== '..' && ID_RE.test(value); }
 
 /** Validate a product envelope. Throws {status, code, message} on anything unexpected. */
 export function parseEnvelope(body, httpStatus) {
@@ -282,8 +282,118 @@ export function selectRun(runs, requestedId) {
   return { run, latest, mode: run.run_id === latest?.run_id ? 'latest' : 'historical' };
 }
 
+// The top-level verification.outcome is only the booking access check.
+// A finding or positive rule remains visible even if the audit did not finish.
+export const LAB_RULES = Object.freeze({
+  access_control: 'outcome', business_logic: 'business_outcome', authentication: 'auth_outcome',
+  data_exposure: 'exposure_outcome', api_hygiene: 'hygiene_outcome', injection: 'injection_outcome',
+  server_side: 'server_outcome',
+});
+
+const linkedSections = {
+  release_checks: 'Release checks', extra_tests: 'Additional tests', follow_up_tests: 'Follow-up tests',
+};
+
+// An older run can omit these groups. A returned group must explicitly have no work
+// or contain completed results. Keep positives even in a partial or malformed group.
+export function linkedResults(detail) {
+  return Object.entries(linkedSections).filter(([key]) => Object.hasOwn(detail || {}, key)).map(([key, label]) => {
+    const part = detail[key];
+    const rows = Array.isArray(part?.rules) ? part.rules : [];
+    const rules = rows.filter(row => row && typeof row === 'object');
+    const ids = rules.map(row => row.finding_id).filter(Boolean);
+    const none = key !== 'release_checks' && part?.status === 'none'
+      && ['rules', 'tests', 'suggested'].every(k => part[k] === undefined || (Array.isArray(part[k]) && !part[k].length));
+    const results = part?.verification?.results;
+    const raw = results && typeof results === 'object' && !Array.isArray(results) ? Object.values(results) : [];
+    const conflicting = results !== undefined && (!raw.length || raw.length !== rules.length
+      || rules.some(row => !row.finding_id || results[row.finding_id]?.outcome !== row.outcome));
+    const complete = part?.status === 'completed' && rows.length && rows.length === rules.length
+      && rules.every(row => ['violation', 'secure'].includes(row.outcome)) && new Set(ids).size === ids.length;
+    const uncertain = (!none && !complete) || conflicting || needsReview(part, !none && detail.accepted === true)
+      || (part?.revision !== undefined && part.revision !== detail.revision)
+      || (part?.not_run !== undefined && (!Array.isArray(part.not_run) || part.not_run.length > 0));
+    return { key, label, rules, status: part?.status, uncertain, violation: [...rules, ...raw].some(row => row?.outcome === 'violation') };
+  });
+}
+
+export function ruleSummary(d) {
+  const rules = Array.isArray(d?.rules) ? d.rules : [];
+  const raw = d?.verification;
+  const rows = Object.entries(LAB_RULES);
+  const uncertain = [];
+  const violations = [];
+  const malformed = rules.some(r => !r || !Object.hasOwn(LAB_RULES, r.category));
+  for (const [category, key] of rows) {
+    const matches = rules.filter(r => r?.category === category);
+    if (matches.some(r => r.outcome === 'violation') || raw?.[key] === 'violation') violations.push(category);
+    if (matches.length !== 1 || !['secure', 'violation'].includes(matches[0]?.outcome)
+        || (raw !== undefined && raw?.[key] !== matches[0]?.outcome)) uncertain.push(category);
+  }
+  const linked = linkedResults(d);
+  for (const group of linked) {
+    if (group.uncertain) uncertain.push(group.key);
+    if (group.violation) violations.push(group.key);
+  }
+  const confirmed = runFindings(d).confirmed.length > 0
+    || (Array.isArray(d?.observations) && d.observations.some(row => row?.outcome === 'violation'));
+  const violation = violations.length || confirmed || d?.overall_verdict === 'violation';
+  const complete = !malformed && !uncertain.length && rules.length === rows.length
+    && (d?.overall_verdict === undefined || d.overall_verdict === 'secure');
+  return { violations, uncertain, malformed, linked, outcome: violation ? 'violation' : complete ? 'secure' : 'inconclusive' };
+}
+
+export function receiptMatch(d) {
+  const reconciliation = d?.receipt_reconciliation;
+  const counts = [reconciliation?.expected, reconciliation?.received, reconciliation?.attempts, reconciliation?.results];
+  return reconciliation?.matched === true && counts.every(n => Number.isSafeInteger(n) && n > 0 && n === counts[0])
+    && counts[0] === d?.metrics?.request_count && Array.isArray(d?.receipts) && counts[0] === d.receipts.length
+    && d.receipts.every(row => isSafeId(row?.receipt_id) && row.run_id === d.run_id
+      && row.state === 'completed' && row.outcome === 'completed' && row.replay_blocked === false)
+    && new Set(d.receipts.map(row => row.receipt_id)).size === counts[0];
+}
+
+export function needsReview(d, requireProof = false) {
+  const audit = d?.warden_audit;
+  const malformed = ['accepted', 'evidence_complete', 'execution_complete', 'review_required']
+    .some(k => d?.[k] !== undefined && typeof d[k] !== 'boolean');
+  const cap = d?.warden_policy?.max_requests_per_run;
+  const checked = Date.parse(audit?.checked_at);
+  const withinRun = Number.isFinite(checked) && Date.parse(d?.timestamps?.verification_completed) <= checked
+    && checked <= Date.parse(d?.timestamps?.completed_at);
+  const missingProof = (requireProof || d?.accepted === true) && (!withinRun || !Number.isSafeInteger(cap) || cap < d?.metrics?.request_count
+    || !Number.isSafeInteger(audit?.record_count) || audit.record_count < d?.metrics?.request_count * 2
+    || d?.execution_complete !== true || d?.evidence_complete !== true
+    || d.audit_integrity !== 'valid' || audit?.integrity !== 'valid' || audit?.completeness !== 'verified'
+    || d.receipt_reconciliation?.matched !== true);
+  const missingGroup = d?.accepted === true && d.booking_views !== undefined
+    && Object.keys(linkedSections).some(key => !Object.hasOwn(d, key));
+  return malformed || missingProof || missingGroup || d?.review_required === true || d?.accepted === false || d?.execution_complete === false
+    || d?.evidence_complete === false || (d?.audit_integrity !== undefined && d.audit_integrity !== 'valid')
+    || (audit !== undefined && (audit?.integrity !== 'valid' || audit?.completeness !== 'verified'))
+    || (d?.receipt_reconciliation !== undefined && !receiptMatch(d));
+}
+
+export function overallVerdict(item) {
+  const d = item?.detail;
+  const state = item?.status ?? d?.state;
+  if (state !== 'completed') {
+    return ['queued', 'running', 'stopping', 'halted', 'incomplete', 'failed', 'cancelled'].includes(state)
+      ? state : 'inconclusive';
+  }
+  const verdict = ruleSummary(d).outcome;
+  if (verdict === 'violation') return verdict;
+  if ((d?.state !== undefined && d.state !== state) || (item.run_id && d?.run_id !== item.run_id)) return 'inconclusive';
+  return needsReview(d) ? 'review required' : verdict;
+}
+
+export function labReady(health) {
+  return health?.ready === true && health.warden_policy?.budget_insufficient !== true && ['warden', 'discovery', 'verification'].every(k => health.peers?.[k] === true)
+    && Object.values(health.peers).every(value => value === true);
+}
+
 export function isActiveRun(item) {
-  return ['queued', 'running'].includes(item?.status);
+  return ['queued', 'running', 'stopping'].includes(item?.status);
 }
 
 // Deployment progress from recorded boundaries only. A stage is "active" only while the run is
@@ -308,49 +418,98 @@ export function deploymentStages(item) {
     else if (running && open) { status = 'active'; open = false; }
     else status = running ? 'pending' : 'not_reached';
     const stage = { key, label, status, at: ts[boundary] || null };
-    if (key === 'discovery') stage.detail = d.inventory?.length ? `${d.inventory.length} endpoints observed` : null;
+    if (key === 'discovery') stage.detail = d.inventory?.length ? `${d.inventory.length} endpoint${d.inventory.length === 1 ? '' : 's'} observed` : null;
     if (key === 'checks') {
       const done = d.tests?.length || 0;
       stage.detail = d.planned_checks ? `${done} of ${d.planned_checks} checks` : (done ? `${done} checks` : null);
     }
-    if (key === 'verify' && d.verification) stage.detail = running ? 'fixed checks judged' : overallOutcome(d);
+    if (key === 'verify' && (d.verification || d.rules)) {
+      stage.detail = running ? 'fixed checks judged' : overallVerdict(item);
+    }
+    if (key === 'complete' && !running) stage.detail = overallVerdict(item);
     return stage;
   });
 }
 
 // Per-run finding view: what this run confirmed and what this run's retest resolved.
 export function runFindings(detail) {
-  const items = detail?.findings || [];
+  const values = Array.isArray(detail?.findings) && detail.findings.length ? detail.findings : [detail?.finding];
+  const items = values.filter(f => f && typeof f === 'object');
   return {
-    confirmed: items.filter((f) => f.status === 'open' && f.run_id === detail.run_id),
+    confirmed: items.filter((f) => ['open', 'new', 'repeated', 'reopened', 'under_review'].includes(f.status) && f.run_id === detail.run_id),
     resolved: items.filter((f) => f.status === 'resolved' && f.retest_run_id === detail.run_id),
   };
 }
 
-/** The seven fixed checks alone cannot call a version secure: new-page and AI-suggested tests count too. */
+// Compatibility for historical callers that ask for a single recorded outcome.
+// Every dashboard and export uses overallVerdict, which requires all seven rules.
 export function overallOutcome(detail) {
+  if (detail?.rules !== undefined) return overallVerdict({ detail, status: detail.state ?? 'completed' });
   const fixed = detail?.verification?.outcome;
-  if (!fixed) return fixed;
-  if (runFindings(detail).confirmed.length) return 'violation';
-  const parts = [detail.release_checks, detail.extra_tests, detail.follow_up_tests].filter(Boolean);
-  const unclear = parts.some((p) => !['completed', 'none'].includes(p.status) || (p.rules || []).some((r) => r.outcome === 'inconclusive'));
-  return fixed === 'secure' && unclear ? 'inconclusive' : fixed;
+  const summary = ruleSummary(detail);
+  if (summary.outcome === 'violation') return 'violation';
+  if (fixed === undefined) return undefined;
+  const legacy = fixed === 'secure' && Object.keys(detail.verification).length === 1;
+  return legacy && !needsReview(detail) && !summary.linked.some(group => group.uncertain) ? fixed : 'inconclusive';
 }
 
-/** The record of one rule in one run, wherever that rule was checked. */
-export function ruleRecord(detail, findingId) {
-  return [detail?.rules, detail?.release_checks?.rules, detail?.extra_tests?.rules, detail?.follow_up_tests?.rules]
-    .flatMap((rules) => rules || []).find((r) => r.finding_id === findingId) || null;
+// Match exact finding identifiers across all recorded groups. Only old mandatory
+// rows with no finding identifier can fall back to a unique matching category.
+export function ruleRecord(detail, findingId, legacyCategory) {
+  const fixed = Array.isArray(detail?.rules) ? detail.rules : [];
+  const linked = linkedResults(detail).flatMap(group => group.rules);
+  const matches = [...fixed, ...linked].filter(row => findingId && row?.finding_id === findingId);
+  if (matches.length) return matches.length === 1 ? matches[0] : null;
+  const legacy = fixed.filter(row => legacyCategory && row?.category === legacyCategory && !row.finding_id);
+  return !linked.length && legacy.length === 1 ? legacy[0] : null;
 }
 
 export function trafficText(traffic) {
-  if (!traffic) return { last: 'unknown', use: 'No traffic data' };
-  if (!traffic.requests_90d) return { last: 'Not seen in 90 days', use: 'None in 90 days' };
+  const unknown = { last: 'unknown', use: 'No traffic data' };
+  if (!traffic || typeof traffic !== 'object') return unknown;
+  // The original sample log explicitly used a note-only record for no matching row.
+  const empty = typeof traffic.note === 'string' && traffic.note.trim() && Object.keys(traffic).length === 1;
+  const { requests_90d: total, requests_30d: recent, last_seen_days_ago: days } = traffic;
+  if (empty || (total === 0 && (recent === 0 || recent === undefined) && days == null))
+    return { last: 'Not seen in 90 days', use: 'None in 90 days' };
+  if (!Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(recent) || recent < 0 || recent > total)
+    return unknown;
   const n = (v) => v.toLocaleString('en-US');
   return {
-    last: `${traffic.last_seen_days_ago} day${traffic.last_seen_days_ago === 1 ? '' : 's'} ago`,
-    use: `${n(traffic.requests_30d)} in 30 days · ${n(traffic.requests_90d)} in 90 days`,
+    last: Number.isSafeInteger(days) && days >= 0 && days <= 90 ? `${days} day${days === 1 ? '' : 's'} ago` : 'unknown',
+    use: `${n(recent)} in 30 days · ${n(total)} in 90 days`,
   };
+}
+
+// The server re-checks current eligibility when the ticket is downloaded.
+export function canDownloadTicket(finding, ticket) {
+  const refs = finding?.evidence_refs;
+  const run = finding?.run_id;
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(run || '') || !/^[a-zA-Z0-9_-]{1,128}$/.test(finding?.finding_id || '')
+    || finding.status !== 'open' || ticket?.run_id !== run || ticket.finding_id !== finding.finding_id
+    || (finding.latest_run_id !== undefined && finding.latest_run_id !== run)
+    || !Array.isArray(refs) || !refs.length || refs.some(r => typeof r !== 'string' || !r.trim())
+    || new Set(refs).size !== refs.length || needsReviewFinding(finding)) return false;
+  const review = finding.review;
+  if (['medium', 'low'].includes(finding.severity)) {
+    return ['draft', 'not_created'].includes(ticket.status) && (review === undefined ||
+      (review?.status === 'not_required' && (!review.history || (Array.isArray(review.history) && !review.history.length))));
+  }
+  const last = Array.isArray(review?.history) ? review.history.at(-1) : null;
+  return ['high', 'critical'].includes(finding.severity) && ticket.status === 'approved'
+    && (finding.reviewable === undefined || finding.reviewable === true)
+    && review?.status === 'confirmed' && last?.run_id === run && last.decision === 'confirm'
+    && review.history.every(entry => entry && typeof entry === 'object')
+    && review.history.filter(entry => entry.run_id === run).length === 1
+    && typeof last.at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?Z$/.test(last.at)
+    && Number.isFinite(Date.parse(last.at));
+}
+
+function needsReviewFinding(finding) {
+  return (finding.accepted !== undefined && finding.accepted !== true)
+    || (finding.review_required !== undefined && finding.review_required !== false)
+    || (finding.audit_integrity !== undefined && finding.audit_integrity !== 'valid')
+    || (finding.evidence_complete !== undefined && finding.evidence_complete !== true);
 }
 
 /** What a person still has to do about a finding, in words. */
@@ -384,18 +543,37 @@ export function findingTotals(findings) {
 
 // Refund integrity from the Verification record of one run: synthetic minor units, no currency.
 export function refundExposure(records) {
-  if (!records || !Number.isFinite(records.paid_minor) || !Number.isFinite(records.refunded_minor)) return null;
+  if (!records || ![records.paid_minor, records.refunded_minor, records.fare_minor]
+    .every(n => Number.isSafeInteger(n) && n >= 0)) return null;
   const paid = records.paid_minor;
   const refunded = records.refunded_minor;
   const excess = Math.max(0, refunded - paid);
   const pct = (value) => (paid > 0 ? Math.round((value / paid) * 1000) / 10 : null);
   return { paid, refunded, fare: records.fare_minor ?? null, excess,
-    refundedPct: pct(refunded), excessPct: pct(excess), withinRule: refunded <= paid };
+    refundedPct: pct(refunded), excessPct: pct(excess), withinRule: refunded <= paid && paid >= records.fare_minor };
+}
+
+export function paymentSummary(record) {
+  const amounts = record?.kind === 'insufficient_evidence' ? null : refundExposure(record);
+  if (!amounts) return { kind: 'insufficient_evidence', text: 'Insufficient financial evidence.' };
+  const { fare, paid, refunded, excess } = amounts;
+  const shortfall = Math.max(0, fare - paid);
+  const describe = (label, n, base) => label + ' ' + formatUnits(n) + ' minor units' +
+    (base === 0 ? ' (percentage unavailable)' : ' (' + Math.round(10000 * n / base) / 100 + '%)');
+  const details = [];
+  if (shortfall) details.push(describe('Underpayment of', shortfall, fare));
+  if (paid > fare) details.push(describe('Payment above fare by', paid - fare, fare) +
+    '. The minimum-payment check does not test overcharging');
+  if (excess) details.push(describe('Cumulative refund above payment by', excess, paid));
+  const kind = shortfall && excess ? 'underpayment_and_excess_refund' : shortfall ? 'underpayment' :
+    excess ? 'excess_refund' : paid !== fare ? 'fare_mismatch' : 'within_rule';
+  return { kind, shortfall, excess, fare, paid, refunded,
+    text: details.length ? details.join(' · ') : 'Paid fare covered and cumulative refund within payment.' };
 }
 
 // Classification of each observed path across revisions, oldest first.
 export function classificationHistory(runs) {
-  const ordered = [...runs].filter((r) => r.detail?.inventory?.length).reverse();
+  const ordered = [...runs].filter((r) => !r.historical && Array.isArray(r.detail?.inventory) && r.detail.inventory.length).reverse();
   const paths = [...new Set(ordered.flatMap((r) => r.detail.inventory.map((i) => `${i.method} ${i.path}`)))];
   return {
     revisions: ordered.map((r) => ({ revision: r.revision, run_id: r.run_id })),

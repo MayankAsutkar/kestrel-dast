@@ -1,12 +1,13 @@
 // Mission Control shell: router, session, data-origin banner, run picker.
 import { del, get, post, setCsrf } from './api.js';
 import { alertBox, h, mount } from './dom.js';
-import { explainError, isSafeId } from './logic.js';
+import { explainError, isSafeId, labReady } from './logic.js';
 import { PAGES } from './pages.js';
 import { LAB_PAGES } from './lab_pages.js';
 
 export const state = {
   meta: null,
+  labHealth: null,
   authNotice: '',
   session: { authenticated: false, run_ids: [] },
   route: { page: 'overview', params: new URLSearchParams() },
@@ -33,8 +34,12 @@ const NAV = [
   ['Security operations', [['scan', 'Activity Timeline'], ['replay', 'Mission Replay'], ['findings', 'Findings']]],
   ['Governance', [['warden', 'Warden Safety Center'], ['cost', 'Budget & Cost'], ['reports', 'Reports'], ['retest', 'Retest History']]],
 ];
-// The live lab adds its test plan and recorded evaluation; standalone fixture mode has no such pages.
-const LAB_NAV = [...NAV.slice(0, 2), ['Security operations', [['plan', 'Test Plan'], ...NAV[2][1]]], ['Governance', [...NAV.at(-1)[1], ['evaluation', 'Evaluation']]]];
+// Keep synthetic lab navigation separate from standalone fixture mode.
+const LAB_NAV = [
+  ...NAV.slice(0, 2),
+  ['Security operations', [['plan', 'Test Plan'], ...NAV[2][1]]],
+  ['Governance', [...NAV.at(-1)[1], ['evaluation', 'Evaluation'], ['lab', 'Lab'], ['challenge', 'Judge-seeded lab challenge']]],
+];
 
 function navigationGroups() { return state.meta?.product_mode === 'lab' ? LAB_NAV : NAV; }
 
@@ -42,7 +47,7 @@ function parseRoute() {
   const raw = location.hash.replace(/^#\/?/, '');
   const [path, query] = raw.split('?');
   const available = state.meta?.product_mode === 'lab' ? LAB_PAGES : PAGES;
-  const page = available[path] ? path : (path.startsWith('finding') ? 'finding' : 'overview');
+  const page = Object.hasOwn(available, path) ? path : (path.startsWith('finding') ? 'finding' : 'overview');
   return { page, params: new URLSearchParams(query || '') };
 }
 
@@ -72,10 +77,14 @@ function renderPill() {
     text = 'Controller unreachable';
   } else if (meta && !meta.controller.compatible) {
     text = 'Controller mode mismatch';
+  } else if (meta?.product_mode === 'lab') {
+    const ready = labReady(state.labHealth) && meta.controller.ready === true && meta.controller.health?.ready === true;
+    tone = ready ? 'up' : 'warn';
+    text = ready ? 'Lab ready' : state.labHealth ? 'Lab degraded' : 'Lab health pending';
   } else if (meta) {
-    const hl = meta.controller.health;
-    tone = !hl.ready ? 'warn' : meta.product_mode === 'standalone' ? 'fixture' : 'up';
-    text = hl.ready ? 'All systems operational' : 'Degraded — a component is not ready';
+    const ready = meta.controller.ready === true && meta.controller.health?.ready === true;
+    tone = !ready ? 'warn' : meta.product_mode === 'standalone' ? 'fixture' : 'up';
+    text = ready ? 'Controller ready' : 'Degraded — a component is not ready';
   }
   mount(el, h('span', { class: `ctlDot ${tone}`, 'aria-hidden': 'true' }), h('span', {}, text));
 }
@@ -87,7 +96,7 @@ function renderBanner() {
   el.hidden = false;
   const footer = document.getElementById('legalFooter');
   if (footer) footer.textContent = meta?.product_mode === 'lab'
-    ? 'Kestrel · Agentic real-time DAST · Null Syndicate'
+    ? 'Kestrel · Controlled synthetic laboratory · Null Syndicate'
     : meta?.product_mode === 'standalone'
       ? 'Kestrel Product · Contract V1.0 · Standalone fixture data is synthetic and never evidence of a live assessment.'
       : meta
@@ -105,14 +114,15 @@ function renderBanner() {
   } else if (!c.compatible) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER MODE MISMATCH (controller reports "${c.health.mode}") — data refused`;
-  } else if (c.ready === false) {
+  } else if (c.ready !== true || c.health?.ready !== true) {
     el.className = 'originBanner error';
     el.textContent = `${meta.data_origin} · CONTROLLER NOT READY (controller reports ready=false) — results may be unavailable`;
   } else if (meta.product_mode === 'lab') {
-    // Healthy lab: no banner. Error states above still show one.
-    el.className = 'originBanner';
-    el.textContent = '';
-    el.hidden = true;
+    el.className = 'originBanner fixture';
+    const activation = state.labHealth?.production_activation;
+    el.textContent = 'LIVE LAB · Approved synthetic travel application · ' +
+      (activation === false ? 'Production disabled' : activation === true ? 'Unexpected activation · review required' : 'Policy status pending');
+    if (activation === true) el.className = 'originBanner error';
   } else if (meta.product_mode === 'standalone') {
     el.className = 'originBanner fixture';
     el.textContent = `STANDALONE FIXTURE — NOT LIVE · controller mode "${c.health.mode}" · all records are synthetic`;
@@ -135,6 +145,8 @@ function renderNav() {
       }, h('span', { class: 'navIdx', 'aria-hidden': 'true' }, String(n).padStart(2, '0')), label);
     }),
   ]));
+  const current = nav.querySelector('[aria-current=page]');
+  if (current && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = Math.max(0, current.offsetLeft - 12);
 }
 
 function renderRunPicker() {
@@ -152,21 +164,28 @@ function renderRunPicker() {
     on: {
       click: () => {
         const value = input.value.trim();
-        if (!isSafeId(value)) { msg.textContent = 'Invalid run ID format.'; return; }
+        if (!isSafeId(value)) { msg.textContent = 'Invalid run ID format.'; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
         location.hash = link(state.route.page === 'finding' ? 'findings' : state.route.page, { run: value });
       },
     },
   }, 'Open run');
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter') { event.preventDefault(); open.click(); }
+  });
+  input.addEventListener('input', () => { msg.textContent = ''; input.removeAttribute('aria-invalid'); });
   mount(box, h('label', { for: 'runInput', class: 'small' }, 'Run'), input, recent, open, msg);
-  if (state.meta?.product_mode === 'lab' && state.session.authenticated) {
-    get('/api/lab/runs').then(response => {
-      if (!recent.isConnected) return;
-      const ids = response.data.map(item => item.run_id).filter(isSafeId);
-      state.session.run_ids = ids;
-      mount(recent, ids.map(id => h('option', { value: id })));
-      // Without an explicit run the views follow the latest deployment; never pre-fill a stale ID.
-    }).catch(() => { /* Page reports lab availability; no fixture fallback. */ });
+}
+
+// The page already requests the run list. Reuse it for the picker and command palette.
+export function updateLabShell(runs, health) {
+  const ids = runs.map(r => r.run_id).filter(isSafeId);
+  if (JSON.stringify(ids) !== JSON.stringify(state.session.run_ids)) {
+    state.session.run_ids = ids;
+    const recent = document.getElementById('recentRuns');
+    if (recent) mount(recent, ids.map(id => h('option', { value: id })));
   }
+  state.labHealth = health;
+  renderBanner();
 }
 
 function renderAuth() {
@@ -318,8 +337,16 @@ function openPalette() {
   const input = h('input', { type: 'search', placeholder: 'Search pages or recent runs', 'aria-label': 'Search commands', autocomplete: 'off' });
   const results = h('div', { class: 'paletteResults' });
   const overlay = h('div', { class: 'paletteOverlay', id: 'commandPalette' });
-  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (event) => { if (event.key === 'Escape') close(); };
+  const previous = document.activeElement;
+  const close = () => { overlay.remove(); document.removeEventListener('keydown', onKey); previous?.focus(); };
+  const onKey = event => {
+    if (event.key === 'Escape') close();
+    if (event.key !== 'Tab') return;
+    const controls = overlay.querySelectorAll('input,button,a[href]');
+    const last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === input) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); input.focus(); }
+  };
   const renderResults = () => {
     const query = input.value.trim().toLowerCase();
     const pages = navigationGroups().flatMap(([, items]) => items).filter(([, label]) => label.toLowerCase().includes(query));
@@ -358,5 +385,5 @@ function isLoginRoute() { return location.hash.startsWith('#/login'); }
     return;
   }
   await render();
-  setInterval(refreshMeta, 15000);
+  setInterval(() => { if (!document.hidden) refreshMeta(); }, 15000);
 })();

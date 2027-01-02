@@ -81,30 +81,48 @@ def owner(path: str) -> str | None:
 
 def note(seen: dict | None) -> str:
     if seen is None:
-        return f"Not used once in {WINDOW_DAYS} days of traffic."
+        return f"Not used once in {WINDOW_DAYS} days of sample traffic. Actual use is unknown."
     if not seen["requests_30d"]:
-        return f"Nobody used it in the last {RECENT_DAYS} days, but it still answers."
-    return "Used in the last 30 days."
+        return f"No sample records in the last {RECENT_DAYS} days. Check whether it still answers."
+    return "Present in the last 30 days of sample traffic."
 
 
 def compare(inventory: list[dict], log: Path = SAMPLE_LOG) -> dict:
     """Add traffic facts to each discovered route and list routes seen only in traffic."""
     routes = summarize(log)
+    discovered = set()
     for item in inventory:
-        seen = routes.pop((item["method"], item["path"]), None)
-        item["traffic"] = {**(seen or {}), "note": note(seen)}
-        item["owner_ref"] = item["owner_ref"] or owner(item["path"])
+        key = (item["method"], item["path"])
+        discovered.add(key)
+        seen = routes.get(key)
+        item["traffic"] = {
+            **(seen or {}),
+            "source": "sample",
+            "window_days": WINDOW_DAYS,
+            "note": note(seen),
+        }
+        if not item.get("owner_ref"):
+            item["owner_ref"] = owner(item["path"])
+            if item["owner_ref"]:
+                item["owner_source"] = "sample"
         item["likely_data"] = [
             FIELD_MEANING[name]
-            for name in item["observed_fields"]
+            for name in item.get("observed_fields") or []
             if name in FIELD_MEANING
         ]
     return {
         "source": "sample",
         "window_days": WINDOW_DAYS,
         "only_in_traffic": [
-            {"method": method, "path": path, "owner_ref": owner(path), **seen}
+            {
+                "method": method,
+                "path": path,
+                "owner_ref": owner(path),
+                "owner_source": "sample" if owner(path) else None,
+                "source": "sample",
+                **seen,
+            }
             for (method, path), seen in sorted(routes.items())
-            if (method, path) not in ALREADY_TESTED
+            if (method, path) not in ALREADY_TESTED and (method, path) not in discovered
         ],
     }

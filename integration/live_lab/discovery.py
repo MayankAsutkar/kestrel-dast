@@ -29,6 +29,19 @@ def review_details(classification: str, observed_fields: list[str]) -> dict:
     }.get(classification, "Review this route against the approved API inventory.")
     return {
         "last_seen": None,
+        "last_legitimate_at": None,
+        "api_version": None,
+        "classification_basis": "inferred",
+        "classification_reason": {
+            "active": "observed_navigation",
+            "shadow": "script_reference_only",
+            "zombie": "previously_active_retired_still_reachable",
+        }.get(classification, "insufficient_evidence"),
+        "confidence": "limited_to_lab"
+        if classification in ("active", "zombie")
+        else "limited"
+        if classification == "shadow"
+        else "unknown",
         "reachable": True,
         "auth_exposure": "unknown",
         "data_categories": [],
@@ -54,6 +67,8 @@ def inferred_openapi(inventory: list[dict], revision: str) -> dict:
             "responses": {"default": {"description": "Response schema not inferred"}},
             "x-evidence-refs": [item["evidence_ref"]],
             "x-inventory-classification": item["classification"],
+            "x-observation-source": item.get("observation_source", "unknown"),
+            "x-reachable": item.get("reachable"),
         }
     return {
         "openapi": "3.1.0",
@@ -62,6 +77,7 @@ def inferred_openapi(inventory: list[dict], revision: str) -> dict:
         "x-inferred": True,
         "x-limitations": [
             "Approved synthetic observations only",
+            "Script references alone do not establish reachability",
             "Authentication and response schemas not inferred",
         ],
     }
@@ -167,6 +183,7 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
                 "observed_at": item["observed_at"],
                 "evidence_ref": item["evidence_ref"],
                 **review_details(classification, item["field_names"]),
+                "observation_source": "direct",
             }
         )
     # Per-booking pages named only in the deployed script. They are listed as found, not yet
@@ -186,6 +203,7 @@ async def discover(req: DiscoverRequest, authorization: str = Header(default="")
                     "observed_at": item["observed_at"],
                     "evidence_ref": item["evidence_ref"],
                     **review_details("shadow", []),
+                    "observation_source": "script",
                     "reachable": None,
                 }
             )

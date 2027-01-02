@@ -28,6 +28,7 @@ ROUTES = (
     "inventory",
     "graph",
     "deployments",
+    "plan",
     "scan",
     "replay",
     "findings",

@@ -103,7 +103,8 @@ def _call_a14(folder: Path, **extra):
 
 
 def test_required_check_and_screenshot_counts():
-    assert len(REQUIRED_UI_CHECKS) == 60
+    assert len(REQUIRED_UI_CHECKS) == 62
+    assert {"route_plan", "origin_plan"} <= REQUIRED_UI_CHECKS
     assert len(REQUIRED_SCREENSHOTS) == 5
 
 

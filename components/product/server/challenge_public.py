@@ -28,6 +28,8 @@ def _matches_latency(summary: Latency, measured: list[int | float | None]) -> bo
         return False
     if not samples:
         return summary.median is None and summary.p95_nearest_rank is None
+    if len(samples) < 20 and summary.p95_nearest_rank is None:
+        return math.isclose(summary.median, statistics.median(samples), rel_tol=1e-9, abs_tol=1e-9)
     return math.isclose(
         summary.median, statistics.median(samples), rel_tol=1e-9, abs_tol=1e-9
     ) and math.isclose(
@@ -63,9 +65,13 @@ class Latency(_Strict):
 
     @model_validator(mode="after")
     def check_measurements(self):
-        if (self.median is None) != (self.n == 0) or (self.p95_nearest_rank is None) != (self.n == 0):
+        if (
+            (self.median is None) != (self.n == 0)
+            or (self.n == 0 and self.p95_nearest_rank is not None)
+            or (self.n >= 20 and self.p95_nearest_rank is None)
+        ):
             raise ValueError("latency summary does not match its sample count")
-        if self.n and self.median > self.p95_nearest_rank:
+        if self.n and self.p95_nearest_rank is not None and self.median > self.p95_nearest_rank:
             raise ValueError("latency percentile is below the median")
         return self
 
@@ -83,6 +89,10 @@ class Scorecard(_Strict):
     precision: int | float | None = Field(default=None, ge=0, le=1)
     recall: int | float | None = Field(default=None, ge=0, le=1)
     f1: int | float | None = Field(default=None, ge=0, le=1)
+    coverage_pct: int | float | None = Field(default=None, ge=0, le=100)
+    completion_pct: int | float | None = Field(default=None, ge=0, le=100)
+    duplicates: int | None = Field(default=None, ge=0, le=100)
+    failed_runs: int | None = Field(default=None, ge=0, le=100)
     latency_ms: Latency
     finding_latency_ms: Latency | None = None
     request_count: int | None = Field(default=None, ge=0)
@@ -93,18 +103,21 @@ class Scorecard(_Strict):
         scored = self.tp + self.fp + self.tn + self.fn + self.inconclusive + self.unsupported
         if scored != self.submitted_cases or scored + self.missing != self.total_selected:
             raise ValueError("challenge scorecard totals do not reconcile")
+        if self.total_selected == 0 or self.duplicates or self.failed_runs:
+            raise ValueError("challenge needs unique, completed runs")
+        for percentage, count in (
+            (self.coverage_pct, self.tp + self.fp + self.tn + self.fn),
+            (self.completion_pct, self.submitted_cases),
+        ):
+            if percentage is not None and not math.isclose(percentage, 100 * count / self.total_selected):
+                raise ValueError("challenge completion or coverage is inconsistent")
         if self.missing or self.inconclusive or self.unsupported:
             expected_precision = expected_recall = expected_f1 = None
         else:
             expected_precision = self.tp / (self.tp + self.fp) if self.tp + self.fp else None
             expected_recall = self.tp / (self.tp + self.fn) if self.tp + self.fn else None
-            expected_f1 = (
-                2 * expected_precision * expected_recall / (expected_precision + expected_recall)
-                if expected_precision is not None
-                and expected_recall is not None
-                and expected_precision + expected_recall
-                else (0.0 if expected_precision is not None and expected_recall is not None else None)
-            )
+            denominator = 2 * self.tp + self.fp + self.fn
+            expected_f1 = 2 * self.tp / denominator if denominator else None
         for actual, expected in (
             (self.precision, expected_precision),
             (self.recall, expected_recall),
@@ -185,6 +198,15 @@ class PublicChallenge(_Strict):
                 )
             ):
                 raise ValueError("finalized challenge requires a reconciled scorecard")
+            observed = [result.observed_result for result in self.actual_results]
+            if (
+                self.scorecard.tp + self.scorecard.fp != observed.count("violation")
+                or self.scorecard.tn + self.scorecard.fn != observed.count("secure")
+                or self.scorecard.unsupported != observed.count("unsupported")
+                or self.scorecard.inconclusive
+                != observed.count("inconclusive") + observed.count("unavailable")
+            ):
+                raise ValueError("scorecard outcomes differ from observed decisions")
             if self.run_measurements:
                 if not _matches_latency(
                     self.scorecard.latency_ms, [item.total_run_ms for item in self.run_measurements]

@@ -118,3 +118,45 @@ def test_acceptance_override_takes_matrix_only_and_records_provenance(
         "old/acceptance.json",
         "old/heldout.summary.json",
     ]
+
+
+def test_unknown_or_incomplete_challenge_is_never_an_independent_result(tmp_path):
+    folder = write_session(
+        tmp_path, "recorded", acceptance("recorded", "a" * 40, {"A01": "FAIL"})
+    )
+    challenge = tmp_path / "public.json"
+    for card, status in (
+        (None, "pending"),
+        ({"total_selected": 14, "submitted_cases": 10}, "score withheld"),
+    ):
+        challenge.write_text(
+            json.dumps(
+                {
+                    "challenge_id": "a" * 16,
+                    "status": "finalized" if card else "selected",
+                    "evaluation_mode": "randomized_developer_run_lab",
+                    "scorecard": card,
+                    "selected_cases": [{}] * 14,
+                }
+            )
+        )
+        summary = build(folder, challenge)
+        assert summary["challenge"]["scored"] is False
+        assert summary["challenge"]["status"] == status
+        assert summary["challenge"]["label"] == "Judge-seeded lab challenge"
+        assert summary["independently_reviewed"] is False
+        assert summary["historical_benchmark"] is True
+        assert summary["detection"]["presentation_latency_ms"] is None
+
+
+def test_rejects_mixed_session_summary(tmp_path):
+    import pytest
+
+    folder = write_session(
+        tmp_path, "recorded", acceptance("recorded", "a" * 40, {"A01": "FAIL"})
+    )
+    (folder / "heldout.summary.json").write_text(
+        json.dumps({**HELDOUT, "session": "other"})
+    )
+    with pytest.raises(ValueError, match="different sessions"):
+        build(folder, None)

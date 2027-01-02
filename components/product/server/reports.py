@@ -456,45 +456,112 @@ def ticket_markdown(finding: dict, *, data_origin: str, revision: str) -> str:
 
 
 def lab_ticket_markdown(finding: dict, *, revision: str) -> str:
-    """Ticket for the owning team, built only from the recorded lab finding."""
-    f = Sanitizer().deep(finding)
-    review = f.get("review") or {}
-    decision = (review.get("history") or [{}])[-1]
+    """One current lab ticket. Never export raw records or model prompts."""
+    sanitizer = Sanitizer()
+
+    def text(value) -> str:
+        if not isinstance(value, str) or not value.strip():
+            return "unknown"
+        clean = sanitizer.text(value)
+        clean = re.sub(r"(?i)\bhttps?://\S+", "[REDACTED_URL]", clean)
+        clean = re.sub(r"[^\s@]+@[^\s@]+", "[REDACTED_EMAIL]", clean)
+        clean = re.sub(
+            r"""(?i)\b(?:session(?:_id)?|refresh_token|client_secret)\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S+)""",
+            "[REDACTED]",
+            clean,
+        )
+        return md(clean)
+
+    def refs(values) -> list[str]:
+        if not isinstance(values, list):
+            return []
+        return [text(ref) for ref in values if isinstance(ref, str)]
+
+    review = finding.get("review") or {}
+    history = review.get("history") or []
+    source = finding.get("suggested_by")
     found_by = {
-        "ai": "Extra test suggested by the AI planner; the verdict comes from recorded evidence",
+        "ai": "Extra test suggested by the AI planner. The verdict comes from recorded evidence.",
         "kestrel": "Login test that Kestrel always runs on added booking pages",
         "retest": "Repeat of an earlier extra test",
-    }.get(f.get("suggested_by"), "Standard check")
+    }.get(source if isinstance(source, str) else None, "Standard check")
     lines = [
-        f"# [{md(str(f['severity']).upper())}] {md(f['title'])}",
+        f"# [{text(finding['severity']).upper()}] {text(finding.get('title'))}",
         "",
-        f"- **Team:** {md(f['owner_team'])}",
-        f"- **Status:** {md(f['status'])}",
-        f"- **Found in version:** {md(f['revision'])}",
-        f"- **Confirmed at:** {md(f.get('confirmed_at'))}",
+        f"- **Finding:** {text(finding.get('finding_id'))}",
+        f"- **Team:** {text(finding.get('owner_team'))} (illustrative laboratory assignment)",
+        f"- **Status:** {text(finding.get('status'))}",
+        f"- **Found in version:** {text(finding.get('revision'))}",
+        f"- **Confirmed at:** {text(finding.get('confirmed_at'))}",
     ]
-    if f.get("affected_page"):
-        lines.append(f"- **Page:** {md(f['affected_page'])}")
-    if review.get("status") == "confirmed":
-        lines.append(f"- **Approved by a person at:** {md(decision.get('at'))}")
+    if finding.get("ticket_id"):
+        lines.append(f"- **Ticket:** {text(finding['ticket_id'])}")
+    if finding.get("affected_page"):
+        lines.append(f"- **Page:** {text(finding['affected_page'])}")
+    if review.get("status") == "confirmed" and history:
+        decision = history[-1]
+        lines.append(f"- **Approved by a person at:** {text(decision.get('at'))}")
         if decision.get("note"):
-            lines.append(f"- **Reviewer note:** {md(decision['note'])}")
+            lines.append(f"- **Reviewer note:** {text(decision['note'])}")
+    observed = finding.get("observed_reason")
     for heading, value in (
-        ("Rule that was broken", f["business_rule"]),
-        ("What should happen", f["expected"]),
-        ("What happened", str(f.get("observed_reason") or "not recorded").replace("_", " ")),
-        ("Possible business impact", f["potential_impact"]),
-        ("Why this severity", f["severity_reason"]),
-        ("Suggested fix", f["remediation"]),
+        ("Rule that was broken", finding.get("business_rule")),
+        ("What should happen", finding.get("expected")),
+        ("What happened", observed if isinstance(observed, str) else "not recorded"),
+        ("Possible business impact", finding.get("potential_impact")),
+        ("Why this severity", finding.get("severity_reason")),
+        ("Suggested fix", finding.get("remediation")),
         ("How it was found", found_by),
     ):
-        lines += ["", f"## {heading}", "", md(value)]
-    lines += ["", "## Proof", "", f"- Run: {md(f.get('evidence_run_id') or f['run_id'])}"]
-    lines += [f"- Evidence record: {md(ref)}" for ref in f["evidence_refs"]]
-    if f["status"] == "resolved":
-        lines += ["", "## Fix checked", "", f"- Fixed in version: {md(f.get('retest_revision'))}"]
-        lines += [f"- Retest evidence: {md(ref)}" for ref in f.get("retest_evidence_refs", [])]
-    else:
-        lines += ["", "This closes only when a later version passes the same checks with new evidence."]
-    lines += ["", f"_Synthetic laboratory data, no real customers. Kestrel {md(revision)}._", ""]
+        lines += ["", f"## {heading}", "", text(value)]
+    lines += [
+        "",
+        "## Proof",
+        "",
+        f"- Observation: {text(finding.get('run_id'))}",
+        f"- Run: {text(finding.get('evidence_run_id') or finding.get('run_id'))}",
+    ]
+    lines += [f"- Evidence record: {ref}" for ref in refs(finding.get("evidence_refs"))]
+    lines.append("- Consult the matching revision report for its receipt records.")
+    if finding.get("first_run_id") and finding.get("first_run_id") != finding.get("run_id"):
+        lines.append(f"- Original observation: {text(finding['first_run_id'])}")
+        lines += [f"- Opening evidence: {ref}" for ref in refs(finding.get("original_evidence_refs"))]
+    facts = finding.get("financial")
+    if isinstance(facts, dict):
+        lines += ["", "## Amounts in synthetic minor units", ""]
+        for label, values in (("Observation", facts), ("Control", facts.get("control"))):
+            fields = ("fare_minor", "paid_minor", "refunded_minor")
+            if isinstance(values, dict) and all(
+                type(values.get(key)) is int and 0 <= values[key] < 2**53 for key in fields
+            ):
+                fare, paid, refunded = (values[key] for key in fields)
+                lines.append(f"- {label}: expected {fare}, paid {paid}, refunded {refunded}")
+            else:
+                lines.append(f"- {label}: insufficient evidence")
+    occurrences = finding.get("occurrences")
+    if isinstance(occurrences, list) and occurrences:
+        lines += ["", "## Latest observations", "", "Up to 10 observations for this finding.", ""]
+        for event in occurrences[:10]:
+            if isinstance(event, dict):
+                lines.append(
+                    f"- {text(event.get('run_id'))} / {text(event.get('lifecycle'))} / "
+                    f"{text(event.get('outcome'))} / {text(event.get('observed_at'))}"
+                )
+    if history:
+        lines += ["", "## Recent reviewer decisions", "", "Up to 30 decisions by lab operator role.", ""]
+        for entry in history[-30:]:
+            if isinstance(entry, dict) and entry.get("decision") in ("confirm", "dismiss"):
+                lines.append(f"- {entry['decision']} / {text(entry.get('run_id'))} / {text(entry.get('at'))}")
+    if finding.get("status") == "resolved":
+        lines += ["", "## Fix checked", "", f"- Fixed in version: {text(finding.get('retest_revision'))}"]
+        lines += [f"- Retest evidence: {ref}" for ref in refs(finding.get("retest_evidence_refs"))]
+    lines += [
+        "",
+        "## Acceptance criteria",
+        "",
+        "Only a later version passing the same checks with new accepted evidence closes this finding.",
+        "",
+        f"_Synthetic laboratory data, no real customers. Kestrel {text(revision)}._",
+        "",
+    ]
     return "\n".join(lines)

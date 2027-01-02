@@ -22,6 +22,8 @@ def test_source_manifest_covers_components_and_combined_deployment(
         ".github/workflows/core-integration.yml",
         "compose.yaml",
         "compose.candidate.yaml",
+        "Kestrel_UI_Check.cjs",
+        "components/product/tests/finals_browser.cjs",
         "components/controller/evidence/generated.json",
         "benchmarks/evaluator_private/fixture-only.json",
     ]

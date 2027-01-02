@@ -10,15 +10,18 @@ import re
 import sqlite3
 import time
 import uuid
+from contextlib import closing, contextmanager
+from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import finding_history
 from .common import (
     POLICY,
     TARGET,
@@ -28,6 +31,8 @@ from .common import (
     tls_context,
     warden_call,
 )
+from .evidence_contract import FULL_SHA_RE, IMAGE_DIGEST_RE
+from .handoff import current_cases, decide_finding, initialize_tickets, install_tickets
 from .pacing import Pacer
 from .planner import suggest
 from .release_checks import (
@@ -41,33 +46,80 @@ from .release_checks import (
     split_batch,
     view_checks,
 )
+from .run_review import (
+    LINKED_PARTS,
+    combined_verdict,
+    consistent_rules,
+    financial_record,
+    financial_text,
+    overall_verdict,
+    peer_ready,
+    proof_complete,
+    record_audit,
+)
 from .traffic import compare
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 state = Path(os.environ.get("LAB_STATE_DIR", ".live-lab-local"))
 state.mkdir(parents=True, exist_ok=True)
 database = state / "controller.sqlite3"
-with sqlite3.connect(database) as db:
+
+
+@contextmanager
+def connection():
+    # A sqlite3 context manager ends the transaction but does not close the handle.
+    with closing(sqlite3.connect(database)) as db, db:
+        yield db
+
+
+def initialize(db):
     db.executescript("""
     CREATE TABLE IF NOT EXISTS deployments(event_id TEXT PRIMARY KEY, revision TEXT UNIQUE NOT NULL, run_id TEXT NOT NULL, received_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS runs(run_id TEXT PRIMARY KEY, revision TEXT NOT NULL, status TEXT NOT NULL, detail TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS findings(finding_id TEXT PRIMARY KEY, category TEXT NOT NULL, status TEXT NOT NULL, first_revision TEXT NOT NULL, last_revision TEXT NOT NULL, evidence TEXT NOT NULL);
     """)
+    initialize_tickets(db)
+    finding_history.initialize(db)
     # An interrupted run is never silently replayed after a process restart.
     for run_id, revision, raw in db.execute(
-        "SELECT run_id,revision,detail FROM runs WHERE status IN ('running','queued')"
+        "SELECT run_id,revision,detail FROM runs WHERE status IN ('running','queued','stopping')"
     ).fetchall():
         detail = json.loads(raw)
         detail.update(
-            state="incomplete", error="controller_restarted_outcome_uncertain"
+            state="incomplete",
+            error="controller_restarted_outcome_uncertain",
+            accepted=False,
+            review_required=True,
         )
+        detail.setdefault("timestamps", {})["completed_at"] = timestamp()
+        if detail.get("stop") and not detail["stop"].get("acknowledged_at"):
+            detail["stop"]["status"] = "unconfirmed"
+        log_review_safely(db, detail)
         db.execute(
             "UPDATE runs SET status='incomplete',detail=? WHERE run_id=?",
             (json.dumps(detail), run_id),
         )
 
+
+def log_review_safely(db, detail):
+    # A secondary journal failure must not discard the terminal review record.
+    db.execute("SAVEPOINT review_events")
+    try:
+        finding_history.log_review(db, detail)
+    except sqlite3.Error:
+        db.execute("ROLLBACK TO review_events")
+        detail["history_error"] = "review_history_write_failed"
+    finally:
+        db.execute("RELEASE review_events")
+
+
+with connection() as db:
+    initialize(db)
+
+
 active_tasks: set[asyncio.Task] = set()
 halted_runs: set[str] = set()
+stop_signals: dict[str, asyncio.Event] = {}
 
 
 class Deployment(BaseModel):
@@ -106,10 +158,41 @@ def require_reader(authorization: str):
         raise HTTPException(401, "viewer authentication required")
 
 
+install_tickets(app, connection, require_reader, require_operator)
+
+
+@app.get("/role")
+async def current_role(authorization: str = Header(default="")):
+    require_reader(authorization)
+    operator = bearer_matches(authorization, os.environ["LAB_OPERATOR_TOKEN"])
+    return {"role": "operator" if operator else "viewer"}
+
+
 def request_budget() -> int | None:
     """Per-run request limit written into the Warden policy at lab start (None if not configured)."""
     value = os.environ.get("LAB_RUN_REQUEST_BUDGET", "")
-    return int(value) if value.isdigit() else None
+    return int(value) if re.fullmatch(r"[0-9]{1,10}", value) else None
+
+
+def build_information():
+    """Only the Docker launcher's validated, public build fields may reach a report."""
+    sha = os.getenv("LAB_IMPLEMENTATION_SHA", "")
+    image = os.getenv("LAB_IMAGE_DIGEST", "")
+    dirty = os.getenv("LAB_IMPLEMENTATION_DIRTY", "")
+    if (
+        not FULL_SHA_RE.fullmatch(sha)
+        or not IMAGE_DIGEST_RE.fullmatch(image)
+        or dirty not in ("true", "false")
+    ):
+        return {}
+    return {
+        "implementation_sha": sha,
+        "implementation_dirty": dirty == "true",
+        "image_digest": image,
+        "build_id": "image-"
+        + image.removeprefix("sha256:")[:12]
+        + ("-dirty" if dirty == "true" else ""),
+    }
 
 
 def wire(data: dict) -> dict:
@@ -120,11 +203,24 @@ def wire(data: dict) -> dict:
     }
 
 
+def _store_run(db, detail):
+    written = db.execute(
+        """INSERT INTO runs VALUES (?,?,?,?)
+           ON CONFLICT(run_id) DO UPDATE SET status=excluded.status,detail=excluded.detail
+           WHERE runs.revision=excluded.revision AND runs.status IN ('queued','running','stopping')
+             AND (runs.status != 'stopping' OR excluded.status IN ('stopping','halted','incomplete'))""",
+        (detail["run_id"], detail["revision"], detail["state"], json.dumps(detail)),
+    )
+    if written.rowcount != 1:
+        raise ValueError("stale run update")
+
+
 def save_run(run_id: str, revision: str, status: str, detail: dict):
-    with sqlite3.connect(database) as db:
-        db.execute(
-            "INSERT OR REPLACE INTO runs VALUES (?,?,?,?)",
-            (run_id, revision, status, json.dumps(detail)),
+    if run_id in halted_runs and status == "running":
+        return
+    with connection() as db:
+        _store_run(
+            db, {**detail, "run_id": run_id, "revision": revision, "state": status}
         )
 
 
@@ -283,14 +379,14 @@ RULES = (
         "verdict": "business_outcome",
         "reason": "business_reason",
         "finding_id": "finding-refund-exceeds-payment",
-        "title": "Refund record exceeds paid fare",
+        "title": "Payment and cumulative refund integrity",
         "severity": "critical",
-        "severity_reason": "The verified refund invariant allows a direct financial loss: refunded value exceeds the amount paid.",
+        "severity_reason": "A payment shortfall or excess refund could reduce revenue. No real loss was measured.",
         "owner_team": "Payments team",
-        "business_rule": "Total refund must remain within the amount paid.",
+        "business_rule": "Payment must cover the fare. Cumulative refunds cannot exceed payment.",
         "expected": "For every booking, refunded amount <= paid amount and paid amount >= fare.",
-        "potential_impact": "Refunds above the amount paid would return money that was never received, a direct revenue loss on each affected booking (OWASP API6).",
-        "remediation": "Keep refund totals at or below the synthetic paid amount.",
+        "potential_impact": "A booking may be underpaid or reimbursed above the amount received.",
+        "remediation": "Reconcile payments against fares and enforce a cumulative refund cap in the ledger.",
         "checks": ("fare_alice", "payment_alice", "refund_alice"),
         "controls": ("fare_bob", "payment_bob", "refund_bob"),
         "evidence": (
@@ -393,13 +489,27 @@ RULE_TEXT = ("business_rule", "expected", "potential_impact")
 
 def rule_verdicts(verified: dict, evidence: dict[str, str]) -> list[dict]:
     """Per-run record of every rule's verdict, including secure ones, with the checks behind it."""
-    statuses = verified.get("statuses", {})
-    return [
+    if not isinstance(verified, dict):
+        verified = {}
+    statuses = verified.get("statuses")
+    if not isinstance(statuses, dict):
+        statuses = {}
+    rows = [
         {
             "category": r["category"],
             "finding_id": r["finding_id"],
             "title": r["title"],
-            **{k: r[k] for k in RULE_TEXT},
+            **{
+                k: r[k]
+                for k in (
+                    *RULE_TEXT,
+                    "severity",
+                    "severity_reason",
+                    "owner_team",
+                    "remediation",
+                )
+            },
+            "owner_source": "sample laboratory assignment",
             "outcome": verified.get(r["verdict"], "inconclusive"),
             "reason": verified.get(r["reason"]),
             "checks": [
@@ -423,12 +533,26 @@ def rule_verdicts(verified: dict, evidence: dict[str, str]) -> list[dict]:
         }
         for r in RULES
     ]
+    for row in rows:
+        if row["outcome"] not in ("secure", "violation", "inconclusive"):
+            row["outcome"] = "inconclusive"
+        if row["category"] == "business_logic":
+            facts = financial_record(verified.get("financial_records"))
+            row.update(financial=facts, **financial_text(facts))
+    return rows
 
 
-async def execute_check(pacer: Pacer, run_id: str, test_plan: dict, identity: str):
+def run_verdict(rows):
+    return overall_verdict(rows, {r["category"] for r in RULES})
+
+
+async def execute_check(
+    pacer: Pacer, run_id: str, test_plan: dict, identity: str, *, parent=None
+):
     """One Warden execution. Only a rate refusal, where nothing was sent, is tried again."""
     for attempt in range(4):
         await pacer.wait()
+        check_stopped(parent or run_id)
         started = time.monotonic()
         try:
             result = await warden_call(
@@ -447,105 +571,6 @@ async def execute_check(pacer: Pacer, run_id: str, test_plan: dict, identity: st
     raise RuntimeError("rate limit retries exhausted")
 
 
-NEEDS_APPROVAL = ("high", "critical")
-
-
-def review_state(rule: dict, prior: dict | None) -> dict:
-    """High and critical findings wait for a person. A decision lasts while the finding is open;
-    a finding that comes back after a fix needs a new one."""
-    if rule["severity"] not in NEEDS_APPROVAL:
-        return {"status": "not_required", "history": []}
-    if prior and prior["status"] == "open" and prior.get("review"):
-        return prior["review"]
-    return {"status": "waiting", "history": []}
-
-
-def record_outcome(
-    detail: dict,
-    rule: dict,
-    finding_id: str,
-    outcome: str,
-    reason: str | None,
-    refs: list[str],
-    evidence_run_id: str,
-) -> None:
-    """Open a finding on a violation; resolve an open one only on fresh secure evidence."""
-    revision = detail["revision"]
-    if outcome == "violation":
-        detail["timestamps"].setdefault("T5", timestamp())
-        finding = {
-            "finding_id": finding_id,
-            "category": rule["category"],
-            "title": rule["title"],
-            "severity": rule["severity"],
-            "severity_reason": rule["severity_reason"],
-            "owner_team": rule["owner_team"],
-            "status": "open",
-            "revision": revision,
-            "run_id": detail["run_id"],
-            "evidence_refs": refs,
-            "remediation": rule["remediation"],
-            **{k: rule[k] for k in RULE_TEXT},
-            "observed_reason": reason,
-            "confirmed_at": detail["timestamps"]["T5"],
-        }
-        for key in (
-            "affected_page",
-            "extra_test",
-            "suggested_by",
-            "suggestion_reason",
-        ):
-            if rule.get(key):
-                finding[key] = rule[key]
-        if evidence_run_id != detail["run_id"]:
-            finding["evidence_run_id"] = evidence_run_id
-        with sqlite3.connect(database) as db:
-            prior = db.execute(
-                "SELECT first_revision,evidence FROM findings WHERE finding_id=?",
-                (finding_id,),
-            ).fetchone()
-            finding["review"] = review_state(
-                rule, json.loads(prior[1]) if prior else None
-            )
-            db.execute(
-                "INSERT OR REPLACE INTO findings VALUES (?,?,?,?,?,?)",
-                (
-                    finding_id,
-                    rule["category"],
-                    "open",
-                    prior[0] if prior else revision,
-                    revision,
-                    json.dumps(finding),
-                ),
-            )
-        detail["findings"].append(finding)
-        detail["finding"] = detail["finding"] or finding
-    elif outcome == "secure":
-        with sqlite3.connect(database) as db:
-            prior = db.execute(
-                "SELECT evidence FROM findings WHERE finding_id=? AND status='open'",
-                (finding_id,),
-            ).fetchone()
-            if prior:
-                resolved_at = timestamp()
-                finding = json.loads(prior[0])
-                finding.update(
-                    status="resolved",
-                    retest_run_id=detail["run_id"],
-                    retest_revision=revision,
-                    retest_evidence_refs=refs,
-                    retest_reason=reason,
-                    resolved_at=resolved_at,
-                )
-                db.execute(
-                    "UPDATE findings SET status='resolved',last_revision=?,evidence=? WHERE finding_id=?",
-                    (revision, json.dumps(finding), finding_id),
-                )
-                detail["findings"].append(finding)
-                detail["finding"] = detail["finding"] or finding
-                detail["timestamps"]["T7"] = resolved_at
-
-
 async def linked_checks(
     run_id: str,
     detail: dict,
@@ -556,21 +581,45 @@ async def linked_checks(
 ) -> tuple[dict, dict[str, str]]:
     """Run checks in a separate Warden run, so they have their own request budget."""
     linked, revision = record["run_id"], detail["revision"]
+    check_stopped(run_id)
+    save_run(run_id, revision, "running", detail)
     await pacer.wait()
+    check_stopped(run_id)
     seen = await peer_call(
         8102,
         "/discover",
         {"run_id": linked, "revision": revision, "fixture": "release"},
     )
+    if (
+        seen.get("run_id") != linked
+        or seen.get("revision") != revision
+        or seen.get("booking_views") != detail["booking_views"]
+    ):
+        raise RuntimeError("linked inventory changed")
     record["pages"] = seen["booking_views"]
     checks, extra_body = select(record["pages"])
+    record.update(
+        revision=revision,
+        target_ref=TARGET,
+        warden_policy=detail["warden_policy"],
+        planned_checks=len(checks),
+        metrics={"verification_calls": 0},
+        discovery_audit_refs=seen["audit_refs"],
+        discovery_evidence_refs=seen["evidence_refs"],
+        timestamps={"T0": detail["timestamps"]["T0"]},
+    )
     evidence = {}
     for name, identity, capability, fixture, oracle in checks:
         if run_id in halted_runs:
             raise RuntimeError("run halted")
         test_plan = plan(linked, name, capability, fixture, oracle)
-        result = await execute_check(pacer, linked, test_plan, identity)
-        if result["status"] != "completed" or len(result["evidence_refs"]) != 1:
+        result = await execute_check(pacer, linked, test_plan, identity, parent=run_id)
+        if (
+            result["status"] != "completed"
+            or not isinstance(result["evidence_refs"], list)
+            or len(result["evidence_refs"]) != 1
+            or not isinstance(result["evidence_refs"][0], str)
+        ):
             raise RuntimeError(f"Warden incomplete: {name}: {result['status']}")
         detail["timestamps"].setdefault("T4", timestamp())
         evidence[name] = result["evidence_refs"][0]
@@ -594,39 +643,51 @@ async def linked_checks(
             **extra_body,
         },
     )
-    receipts = (
-        await warden_call(
-            "GET", f"/v1/runs/{linked}/receipts", os.environ["LAB_CONTROLLER_TOKEN"]
-        )
-    )["items"]
-    completed = {
-        r["receipt_id"]: r["plan_id"]
-        for r in receipts
-        if r["run_id"] == linked and r["outcome"] == "completed"
-    }
-    if len(receipts) != len(evidence) + len(seen["evidence_refs"]) or any(
-        completed.get(verified["receipt_ids"][name]) != f"{linked}-{name}"
-        for name in evidence
-    ):
-        raise RuntimeError("evidence receipt binding mismatch")
-    if run_id in halted_runs:
-        raise RuntimeError("run halted")
+    record["timestamps"]["verification_completed"] = timestamp()
+    record["metrics"]["verification_calls"] = 1
+    record["execution_complete"] = len(record["tests"]) == record["planned_checks"]
+    record["verification"] = verified
     record["statuses"] = verified["statuses"]
-    record["request_count"] = len(receipts)
+    issue = await collect_audit(record, linked=True)
+    check_stopped(run_id)
+    record["request_count"] = record["metrics"]["request_count"]
+    record["timestamps"]["completed_at"] = timestamp()
+    if issue:
+        raise RuntimeError(issue)
     return verified["results"], evidence
 
 
 def note_rule(
     record: dict, rule: dict, finding_id: str, result: dict, evidence: dict[str, str]
-) -> list[str]:
-    """Keep the verdict with the checks behind it; returns their evidence references."""
+) -> None:
+    """Stage linked results. No case or approval changes precede acceptance."""
     names = result["evidence_names"]
     record["rules"].append(
         {
+            **{
+                k: rule[k]
+                for k in (
+                    *RULE_TEXT,
+                    "category",
+                    "severity",
+                    "severity_reason",
+                    "owner_team",
+                    "remediation",
+                )
+            },
             "finding_id": finding_id,
             "title": rule["title"],
+            "owner_source": "sample laboratory assignment",
+            "observed_at": timestamp(),
+            "evidence_refs": [evidence[name] for name in names],
+            "evidence_run_id": record["run_id"],
+            "reason": rule.get("observed")
+            if result["outcome"] == "violation"
+            else rule["expected"]
+            if result["outcome"] == "secure"
+            else None,
+            "extra_test": rule.get("extra_test"),
             "affected_page": rule.get("affected_page"),
-            "business_rule": rule["business_rule"],
             "outcome": result["outcome"],
             "suggested_by": rule.get("suggested_by"),
             "suggestion_reason": rule.get("suggestion_reason"),
@@ -644,16 +705,23 @@ def note_rule(
             ],
         }
     )
-    return [evidence[name] for name in names]
 
 
 def unfinished(run_id: str, record: dict, exc: Exception) -> None:
     """Fixed rules keep their own result; an interrupted linked part is reported as such."""
     record["status"] = "halted" if run_id in halted_runs else "incomplete"
-    record["error"] = str(exc)[:250]
+    record["error"] = "linked_result_unavailable_or_inconsistent"
 
 
-LINKED_ERRORS = (RuntimeError, httpx.HTTPError, LookupError, ValueError)
+LINKED_ERRORS = (
+    RuntimeError,
+    httpx.HTTPError,
+    LookupError,
+    ValueError,
+    TypeError,
+    AttributeError,
+    OSError,
+)
 
 
 async def run_release_checks(run_id: str, detail: dict, pacer: Pacer) -> None:
@@ -675,9 +743,7 @@ async def run_release_checks(run_id: str, detail: dict, pacer: Pacer) -> None:
             if result["view"]:
                 rule["affected_page"] = f"/api/bookings/{{booking_id}}/{result['view']}"
                 rule["title"] = f"{rule['title']}: {result['view']}"
-            refs = note_rule(record, rule, finding_id, result, evidence)
-            reason = rule["observed" if outcome == "violation" else "expected"]
-            record_outcome(detail, rule, finding_id, outcome, reason, refs, ext)
+            note_rule(record, rule, finding_id, result, evidence)
             if result["rule"] == "new_page_login" and outcome in (
                 "secure",
                 "violation",
@@ -702,7 +768,7 @@ async def run_release_checks(run_id: str, detail: dict, pacer: Pacer) -> None:
 def open_extra_tests(views: list[str]) -> list[dict]:
     """Extra tests behind findings that are still open. They are always repeated, whatever the
     AI suggests, so a finding cannot be forgotten or stay open after a real fix."""
-    with sqlite3.connect(database) as db:
+    with connection() as db:
         rows = db.execute("SELECT evidence FROM findings WHERE status='open'")
         saved = [json.loads(row[0]).get("extra_test") for row in rows]
     return [
@@ -748,6 +814,7 @@ async def run_extra_tests(
     and may choose once more. Warden still authorizes every request."""
     views = detail["booking_views"]
     ai = detail["ai_plan"] = await suggestion
+    check_stopped(run_id)
     note_ai(detail, ai)
     wanted = {}
     for item in [*open_extra_tests(views), *ai["tests"], *added_page_tests(views)]:
@@ -760,6 +827,7 @@ async def run_extra_tests(
     done = frozenset(t["test"] for t in order if not t["page"])
     follow = {"status": "not_needed", "tests": [], "rejected": []}
     if ai["status"] == "planned" and detail["extra_tests"]["status"] != "incomplete":
+        check_stopped(run_id)
         change = {"new_pages": detail["new_pages"]}
         follow = await suggest(change, results_for_ai(detail), done)
         note_ai(detail, follow)
@@ -836,16 +904,7 @@ async def run_batch(
                 rule["same_cause_as"] = same[0]
                 note_rule(record, rule, finding_id, result, evidence)
                 continue
-            refs = note_rule(record, rule, finding_id, result, evidence)
-            record_outcome(
-                detail,
-                rule,
-                finding_id,
-                result["outcome"],
-                rule["observed" if result["outcome"] == "violation" else "expected"],
-                refs,
-                linked,
-            )
+            note_rule(record, rule, finding_id, result, evidence)
         record["status"] = "completed"
     except LINKED_ERRORS as exc:
         unfinished(run_id, record, exc)
@@ -855,10 +914,17 @@ async def run_batch(
 
 async def execute_run(run_id: str, revision: str, received_at: str):
     detail = {
+        **build_information(),
         "run_id": run_id,
         "revision": revision,
         "target_ref": TARGET,
         "state": "running",
+        "execution_complete": False,
+        "accepted": False,
+        "review_required": False,
+        "overall_verdict": "inconclusive",
+        "evidence_complete": False,
+        "audit_integrity": "unknown",
         "timestamps": {"T0": received_at},
         "inventory": [],
         "tests": [],
@@ -871,27 +937,27 @@ async def execute_run(run_id: str, revision: str, received_at: str):
         },
         "metrics": {"llm_calls": 0, "tokens": 0, "external_model_cost_minor": 0},
     }
-    save_run(run_id, revision, "running", detail)
     pacer = Pacer()
     suggestion: asyncio.Task | None = None
+    problem = "controller_storage_unavailable"
     try:
+        check_stopped(run_id)
+        save_run(run_id, revision, "running", detail)
         detail["timestamps"]["T1"] = timestamp()
-        with sqlite3.connect(database) as db:
-            earlier = [
-                json.loads(row[0])
+        with connection() as db:
+            previous_active_paths = [
+                row[0]
                 for row in db.execute(
-                    "SELECT detail FROM runs WHERE status='completed' ORDER BY rowid"
-                ).fetchall()
+                    "SELECT path FROM inventory_history ORDER BY path"
+                )
             ]
-        previous_active_paths = sorted(
-            {
-                item["path"]
-                for prior in earlier
-                for item in prior.get("inventory", [])
-                if item.get("classification") == "active"
-            }
+            previous = db.execute(
+                "SELECT detail FROM runs WHERE status='completed' ORDER BY rowid DESC LIMIT 1"
+            ).fetchone()
+        previous_inventory = (
+            json.loads(previous[0]).get("inventory", []) if previous else []
         )
-        previous_inventory = earlier[-1].get("inventory", []) if earlier else []
+        problem = "discovery_evidence_unavailable_or_inconsistent"
         discovery = await peer_call(
             8102,
             "/discover",
@@ -901,10 +967,14 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                 "previous_active_paths": previous_active_paths,
             },
         )
+        if discovery.get("run_id") != run_id or discovery.get("revision") != revision:
+            raise RuntimeError(problem)
         detail["inventory"] = discovery["inventory"]
-        detail["traffic"] = compare(detail["inventory"])
+        if "booking_views" in discovery:
+            detail["traffic"] = compare(detail["inventory"])
         detail["inferred_openapi"] = discovery["inferred_openapi"]
         detail["discovery_evidence_refs"] = discovery["evidence_refs"]
+        detail["discovery_audit_refs"] = discovery.get("audit_refs")
         detail["timestamps"]["T2"] = timestamp()
         if not {"/api/me", "/api/bookings"} <= {
             i["path"] for i in discovery["inventory"]
@@ -940,34 +1010,44 @@ async def execute_run(run_id: str, revision: str, received_at: str):
             if f"/api/bookings/{{booking_id}}/{view}" not in known_pages
         ]
         detail["new_pages"] = new_pages
-        detail["booking_views"] = discovery.get("booking_views", [])
-        # The AI thinks while the fixed checks already run, so it can never delay them.
-        suggestion = asyncio.create_task(
-            suggest(
-                {
-                    "new_pages": new_pages,
-                    "changed_routes": changed,
-                    "routes": [
-                        {
-                            "path": item["path"],
-                            "status": item["classification"],
-                            "fields": item["field_names"],
-                        }
-                        for item in detail["inventory"]
-                    ],
-                }
+        # Older inventory records do not declare the linked lab profile.
+        # Absence of the field is distinct from an observed empty list.
+        if "booking_views" in discovery:
+            detail["booking_views"] = discovery["booking_views"]
+            check_stopped(run_id)
+            # The AI thinks while the fixed checks already run, so it can never delay them.
+            suggestion = asyncio.create_task(
+                suggest(
+                    {
+                        "new_pages": new_pages,
+                        "changed_routes": changed,
+                        "routes": [
+                            {
+                                "path": item["path"],
+                                "status": item["classification"],
+                                "fields": item["field_names"],
+                            }
+                            for item in detail["inventory"]
+                        ],
+                    }
+                )
             )
-        )
-        # Order only: both groups always run.
-        if new_pages:
-            await run_release_checks(run_id, detail, pacer)
+            # Order only: both groups always run.
+            if new_pages:
+                await run_release_checks(run_id, detail, pacer)
         evidence = {}
+        problem = "warden_execution_incomplete"
+        save_run(run_id, revision, "running", detail)
         for name, identity, capability, fixture, oracle in TESTS:
-            if run_id in halted_runs:
-                raise RuntimeError("run halted")
+            check_stopped(run_id)
             test_plan = plan(run_id, name, capability, fixture, oracle)
             result = await execute_check(pacer, run_id, test_plan, identity)
-            if result["status"] != "completed" or len(result["evidence_refs"]) != 1:
+            if (
+                result["status"] != "completed"
+                or not isinstance(result["evidence_refs"], list)
+                or len(result["evidence_refs"]) != 1
+                or not isinstance(result["evidence_refs"][0], str)
+            ):
                 raise RuntimeError(f"Warden incomplete: {name}: {result['status']}")
             if "T4" not in detail["timestamps"]:
                 detail["timestamps"]["T4"] = timestamp()
@@ -980,102 +1060,77 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                     "audit_refs": result["audit_refs"],
                 }
             )
+            detail["execution_complete"] = len(detail["tests"]) == len(TESTS)
             save_run(run_id, revision, "running", detail)
+        check_stopped(run_id)
+        problem = "verification_evidence_unavailable_or_inconsistent"
         verified = await peer_call(
             8103,
             "/verify",
             {"run_id": run_id, "revision": revision, "evidence": evidence},
         )
-        receipts = await warden_call(
-            "GET", f"/v1/runs/{run_id}/receipts", os.environ["LAB_CONTROLLER_TOKEN"]
-        )
-        receipt_items = receipts["items"]
-        expected_receipts = verified.get("receipt_ids", {})
-        if (
-            set(expected_receipts) != set(evidence)
-            or len(receipt_items) != len(TESTS) + len(detail["discovery_evidence_refs"])
-            or any(
-                not any(
-                    r["receipt_id"] == expected_receipts[name]
-                    and r["plan_id"] == f"{run_id}-{name}"
-                    and r["run_id"] == run_id
-                    and r["target_ref"] == TARGET
-                    and r["outcome"] == "completed"
-                    for r in receipt_items
-                )
-                for name in evidence
-            )
-        ):
-            raise RuntimeError("evidence receipt binding mismatch")
-        if run_id in halted_runs:
-            raise RuntimeError("run halted")
-        detail["verification"] = verified
         detail["timestamps"]["verification_completed"] = timestamp()
+        detail["verification"] = verified
         detail["rules"] = rule_verdicts(verified, evidence)
-        for rule in RULES:
-            outcome, reason = verified[rule["verdict"]], verified.get(rule["reason"])
-            # The evidence set each finding has always cited (unchanged by the catalogue).
-            refs = [evidence[name] for name in rule["evidence"]]
-            record_outcome(
-                detail, rule, rule["finding_id"], outcome, reason, refs, run_id
-            )
-        if not new_pages:
-            await run_release_checks(run_id, detail, pacer)
-        await run_extra_tests(run_id, detail, pacer, suggestion)
-        detail["metrics"]["extra_request_count"] = sum(
-            detail.get(part, {}).get("request_count", 0)
-            for part in ("extra_tests", "follow_up_tests")
+        detail["overall_verdict"] = run_verdict(detail["rules"])
+        detail["observations"] = finding_history.observations(
+            detail["rules"], RULES, evidence
         )
-        detail["metrics"]["release_request_count"] = detail["release_checks"].get(
-            "request_count"
-        )
-        detail["metrics"]["request_count"] = len(receipt_items)
-        detail["receipts"] = receipt_items
-        detail["metrics"]["verification_calls"] = 1
-        detail["metrics"]["evidence_reads"] = len(evidence)
-        started = [
-            r["started_ms"]
-            for r in receipt_items
-            if r["plan_id"].endswith("-own_alice")
-        ]
-        if started and not new_pages:
-            detail["timestamps"]["T4"] = (
-                datetime.fromtimestamp(min(started) / 1000, UTC)
-                .isoformat()
-                .replace("+00:00", "Z")
+        detail["metrics"].update(verification_calls=1, evidence_reads=len(evidence))
+        save_run(run_id, revision, "running", detail)
+        check_stopped(run_id)
+        problem = "warden_audit_unavailable"
+        issue = await collect_audit(detail)
+        check_stopped(run_id)
+        if issue:
+            problem = issue
+            raise RuntimeError(issue)
+        if suggestion is not None:
+            problem = "linked_evidence_unavailable_or_inconsistent"
+            if not new_pages:
+                await run_release_checks(run_id, detail, pacer)
+            check_stopped(run_id)
+            await run_extra_tests(run_id, detail, pacer, suggestion)
+            check_stopped(run_id)
+            detail["metrics"]["extra_request_count"] = sum(
+                detail[part].get("request_count", 0)
+                for part in ("extra_tests", "follow_up_tests")
             )
-        detail["timestamps"]["completed_at"] = timestamp()
-        t0 = datetime.fromisoformat(received_at)
-        for name, boundary in (
-            ("change_to_discovery_ms", "T2"),
-            ("change_to_first_test_ms", "T4"),
-            ("change_to_finding_ms", "T5"),
-            ("total_run_ms", "completed_at"),
-            ("retest_ms", "T7"),
-        ):
-            value = detail["timestamps"].get(boundary)
-            detail["metrics"][name] = (
-                round((datetime.fromisoformat(value) - t0).total_seconds() * 1000, 3)
-                if value
-                else None
+            detail["metrics"]["release_request_count"] = detail["release_checks"].get(
+                "request_count"
             )
-        detail["metrics"]["finding_presented_at"] = None
         detail["pacing"] = pacer.summary()
-        try:
-            detail["warden_audit"] = await warden_call(
-                "GET",
-                f"/v1/runs/{run_id}/audit/verification",
-                os.environ["LAB_CONTROLLER_TOKEN"],
-            )
-        except RuntimeError as exc:
-            detail["warden_audit"] = {"integrity": None, "error": str(exc)[:160]}
-        detail["state"] = "completed"
-        save_run(run_id, revision, "completed", detail)
-    except Exception as exc:
-        detail["state"] = "halted" if run_id in halted_runs else "incomplete"
-        detail["error"] = str(exc)[:250]
-        save_run(run_id, revision, detail["state"], detail)
-        # Always record a terminal state before surfacing unexpected task failures.
+        detail["overall_verdict"] = combined_verdict(detail)
+        if not consistent_rules(detail):
+            problem = "rule_verdicts_inconclusive"
+            raise RuntimeError(problem)
+        financial = next(
+            row for row in detail["rules"] if row["category"] == "business_logic"
+        )
+        kind = financial["financial"]["kind"]
+        if kind == "insufficient_evidence" or (
+            (kind in ("within_rule", "fare_mismatch"))
+            != (financial["outcome"] == "secure")
+        ):
+            problem = "financial_observation_inconsistent"
+            raise RuntimeError(problem)
+        # Store the observations before attempting the all-or-nothing acceptance write.
+        problem = "acceptance_transaction_failed"
+        save_run(run_id, revision, "running", detail)
+        accept(detail)
+    except (Exception, asyncio.CancelledError) as exc:
+        # Avoid serializing exception strings, upstream responses or raw credentials.
+        if isinstance(exc, finding_history.StaleEvidence):
+            problem = "evidence_reference_reused"
+            detail["evidence_complete"] = False
+        stopping = run_id in halted_runs
+        if stopping and run_id in stop_signals:
+            await stop_signals[run_id].wait()
+        if stopping or "receipt_reconciliation" not in detail:
+            await collect_audit(detail)
+        detail["pacing"] = pacer.summary()
+        detail["overall_verdict"] = combined_verdict(detail)
+        await record_interruption(detail, problem)
         if not isinstance(
             exc,
             (
@@ -1086,31 +1141,167 @@ async def execute_run(run_id: str, revision: str, received_at: str):
                 ValueError,
                 LookupError,
                 TypeError,
+                AttributeError,
+                OverflowError,
             ),
         ):
             raise
     finally:
         if suggestion is not None and not suggestion.done():
             suggestion.cancel()
+        stop_signals.pop(run_id, None)
+        halted_runs.discard(run_id)
+
+
+def check_stopped(run_id):
+    if run_id in halted_runs:
+        raise RuntimeError("run halted")
+
+
+async def collect_audit(detail, *, linked=False):
+    """Read-only snapshots for completed, stopped and interrupted work."""
+
+    async def read(resource):
+        try:
+            return await warden_call(
+                "GET",
+                f"/v1/runs/{detail['run_id']}/{resource}",
+                os.environ["LAB_CONTROLLER_TOKEN"],
+            )
+        except (
+            RuntimeError,
+            httpx.HTTPError,
+            OSError,
+            KeyError,
+            ValueError,
+            TypeError,
+            AttributeError,
+        ):
+            return None
+
+    receipts, records, verification = await asyncio.gather(
+        read("receipts"), read("audit"), read("audit/verification")
+    )
+    return record_audit(detail, receipts, records, verification, linked=linked)
+
+
+def finish_times(detail):
+    timestamps = detail["timestamps"]
+    timestamps["completed_at"] = timestamp()
+    if not detail.get("new_pages") and detail.get("receipt_reconciliation", {}).get(
+        "matched"
+    ):
+        started = next(
+            (
+                r["started_ms"]
+                for r in detail["receipts"]
+                if r["plan_id"].endswith("-own_alice")
+            ),
+            None,
+        )
+        if started is not None:
+            timestamps["T4"] = (
+                datetime.fromtimestamp(started / 1000, UTC)
+                .isoformat()
+                .replace("+00:00", "Z")
+            )
+    start = datetime.fromisoformat(timestamps["T0"])
+    for name, boundary in (
+        ("change_to_discovery_ms", "T2"),
+        ("change_to_first_test_ms", "T4"),
+        ("change_to_verification_ms", "verification_completed"),
+        ("change_to_finding_ms", "T5"),
+        ("total_run_ms", "completed_at"),
+        ("retest_ms", "T7"),
+    ):
+        value = timestamps.get(boundary)
+        detail["metrics"][name] = (
+            round((datetime.fromisoformat(value) - start).total_seconds() * 1000, 3)
+            if value
+            else None
+        )
+    detail["metrics"]["finding_presented_at"] = None
+
+
+def accept(detail):
+    # Rollback must also discard uncommitted case projections and timestamps in memory.
+    if not consistent_rules(detail) or not proof_complete(detail):
+        raise ValueError("inconsistent acceptance proof")
+    candidate = deepcopy(detail)
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute(
+            "SELECT status FROM runs WHERE run_id=?", (detail["run_id"],)
+        ).fetchone()
+        if current != ("running",):
+            raise RuntimeError("run no longer eligible")
+        finding_history.apply_accepted(db, candidate)
+        candidate.update(state="completed", accepted=True, review_required=False)
+        finish_times(candidate)
+        _store_run(db, candidate)
+
+
+async def record_interruption(detail, problem):
+    run_id = detail["run_id"]
+    if run_id in stop_signals:
+        await stop_signals[run_id].wait()
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute(
+            "SELECT status,detail FROM runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if current and current[0] not in ("running", "queued", "stopping"):
+            return
+        stop = json.loads(current[1]).get("stop") if current else None
+        status = "incomplete"
+        if stop:
+            count = detail["metrics"].get("request_count")
+            stop.update(
+                final_receipt_count=count,
+                unfinished_checks=detail["planned_checks"] - len(detail["tests"]),
+            )
+            detail["stop"] = stop
+            if stop.get("acknowledged_at"):
+                status, problem = "halted", "operator_halt"
+            else:
+                problem = "operator_halt_unconfirmed"
+        detail.update(state=status, error=problem, accepted=False, review_required=True)
+        finish_times(detail)
+        log_review_safely(db, detail)
+        _store_run(db, detail)
 
 
 @app.get("/health")
 async def health():
-    peers = {}
+    async def check(client, name, port, path):
+        base = os.getenv(f"LAB_{name.upper()}_URL", f"http://127.0.0.1:{port}")
+        try:
+            response = await client.get(f"{base}{path}")
+            return name, peer_ready(name, response)
+        except (
+            httpx.HTTPError,
+            RuntimeError,
+            AttributeError,
+            ValueError,
+            TypeError,
+            OSError,
+        ):
+            return name, False
+
     async with httpx.AsyncClient(
         timeout=2, trust_env=False, verify=tls_context()
     ) as client:
-        for name, port, path in (
-            ("discovery", 8102, "/health"),
-            ("verification", 8103, "/health"),
-            ("warden", 8104, "/v1/health"),
-        ):
-            try:
-                base = os.getenv(f"LAB_{name.upper()}_URL", f"http://127.0.0.1:{port}")
-                response = await client.get(f"{base}{path}")
-                peers[name] = response.status_code == 200
-            except httpx.HTTPError:
-                peers[name] = False
+        peers = dict(
+            await asyncio.gather(
+                check(client, "discovery", 8102, "/health"),
+                check(client, "verification", 8103, "/health"),
+                check(client, "warden", 8104, "/v1/health"),
+            )
+        )
+    budget = request_budget()
+    # cap.observe_dynamic defines eight possible observations in the lab
+    # policy. This is a planning figure, never a measured request count.
+    full_suite = len(TESTS) + 8
     return {
         "component": "controller",
         "ready": all(peers.values()),
@@ -1118,7 +1309,9 @@ async def health():
         "production_activation": False,
         "warden_policy": {
             "policy_ref": POLICY,
-            "max_requests_per_run": request_budget(),
+            "max_requests_per_run": budget,
+            "full_suite_requests": full_suite,
+            "budget_insufficient": budget < full_suite if budget is not None else None,
         },
     }
 
@@ -1189,7 +1382,8 @@ async def deploy(event: Deployment, authorization: str = Header(default="")):
         or not re.fullmatch(r"[A-Za-z0-9_-]{8,80}", event.event_id)
     ):
         raise HTTPException(422, "invalid scoped deployment")
-    with sqlite3.connect(database) as db:
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
         prior = db.execute(
             "SELECT run_id,revision FROM deployments WHERE event_id=?",
             (event.event_id,),
@@ -1199,14 +1393,17 @@ async def deploy(event: Deployment, authorization: str = Header(default="")):
                 raise HTTPException(409, "event ID reused for a different revision")
             return {"run_id": prior[0], "duplicate": True}
         if db.execute(
-            "SELECT 1 FROM runs WHERE status IN ('queued','running')"
+            "SELECT 1 FROM runs WHERE status IN ('queued','running','stopping')"
         ).fetchone():
             raise HTTPException(409, "previous deployment is still being evaluated")
-        revisions = [
-            int(row[0].rsplit("-", 1)[1])
-            for row in db.execute("SELECT revision FROM deployments")
-        ]
-        if revisions and int(event.revision.rsplit("-", 1)[1]) <= max(revisions):
+        latest = max(
+            (
+                int(row[0].rsplit("-", 1)[1])
+                for row in db.execute("SELECT revision FROM deployments")
+            ),
+            default=0,
+        )
+        if int(event.revision.rsplit("-", 1)[1]) <= latest:
             raise HTTPException(409, "deployment revision is stale")
         run_id = f"run-{uuid.uuid4().hex[:16]}"
         received_at = timestamp()
@@ -1225,6 +1422,7 @@ async def deploy(event: Deployment, authorization: str = Header(default="")):
                 "queued",
                 json.dumps(
                     {
+                        **build_information(),
                         "run_id": run_id,
                         "revision": event.revision,
                         "state": "queued",
@@ -1245,7 +1443,7 @@ async def deploy(event: Deployment, authorization: str = Header(default="")):
 @app.get("/runs")
 async def runs(authorization: str = Header(default="")):
     require_reader(authorization)
-    with sqlite3.connect(database) as db:
+    with connection() as db:
         return [
             {
                 "run_id": r[0],
@@ -1260,7 +1458,7 @@ async def runs(authorization: str = Header(default="")):
 @app.get("/runs/{run_id}")
 async def run(run_id: str, authorization: str = Header(default="")):
     require_reader(authorization)
-    with sqlite3.connect(database) as db:
+    with connection() as db:
         row = db.execute("SELECT detail FROM runs WHERE run_id=?", (run_id,)).fetchone()
     if not row:
         raise HTTPException(404, "unknown run")
@@ -1270,8 +1468,24 @@ async def run(run_id: str, authorization: str = Header(default="")):
 @app.get("/findings")
 async def findings(authorization: str = Header(default="")):
     require_reader(authorization)
-    with sqlite3.connect(database) as db:
-        return [json.loads(r[0]) for r in db.execute("SELECT evidence FROM findings")]
+    with connection() as db:
+        return current_cases(db, finding_history.current_findings(db))
+
+
+@app.get("/findings/{finding_id}/history")
+async def finding_events(
+    finding_id: str,
+    before: int | None = Query(default=None, ge=1, lt=2**63),
+    limit: int = Query(default=30, ge=1, le=100),
+    authorization: str = Header(default=""),
+):
+    require_reader(authorization)
+    with connection() as db:
+        if not db.execute(
+            "SELECT 1 FROM findings WHERE finding_id=?", (finding_id,)
+        ).fetchone():
+            raise HTTPException(404, "unknown finding")
+        return finding_history.history(db, finding_id, before, limit)
 
 
 @app.post("/findings/{finding_id}/decision")
@@ -1283,67 +1497,93 @@ async def decide(
     This never changes the verdict: only fresh secure evidence can close a finding.
     """
     require_operator(authorization)
-    with sqlite3.connect(database) as db:
-        row = db.execute(
-            "SELECT evidence FROM findings WHERE finding_id=?", (finding_id,)
-        ).fetchone()
-        if not row:
-            raise HTTPException(404, "unknown finding")
-        finding = json.loads(row[0])
-        review = finding.get("review")
-        if not review or review["status"] == "not_required":
-            raise HTTPException(409, "this finding does not need approval")
-        if finding["status"] != "open":
-            raise HTTPException(409, "this finding is already fixed")
-        if finding["run_id"] != body.run_id:
-            raise HTTPException(409, "newer evidence exists; review it first")
-        status = {"confirm": "confirmed", "dismiss": "dismissed"}[body.decision]
-        if review["status"] == status:
-            raise HTTPException(409, f"already {status}")
-        note = body.note.strip()
-        if body.decision == "dismiss" and not note:
-            raise HTTPException(422, "say why this is not a problem")
-        review["history"].append(
-            {
-                "decision": body.decision,
-                "note": note,
-                "at": timestamp(),
-                "run_id": body.run_id,
-            }
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        return decide_finding(
+            db, finding_id, body.run_id, body.decision, body.note.strip()
         )
-        review["status"] = status
-        db.execute(
-            "UPDATE findings SET evidence=? WHERE finding_id=?",
-            (json.dumps(finding), finding_id),
-        )
-    return finding
 
 
 @app.post("/runs/{run_id}/halt")
 async def halt(run_id: str, authorization: str = Header(default="")):
     require_operator(authorization)
-    with sqlite3.connect(database) as db:
-        row = db.execute("SELECT status FROM runs WHERE run_id=?", (run_id,)).fetchone()
-    if row is None:
-        raise HTTPException(404, "unknown run")
-    if row[0] not in ("queued", "running"):
-        raise HTTPException(409, "run is not active")
+    with connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute(
+            "SELECT status,detail FROM runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "unknown run")
+        if row[0] not in ("queued", "running"):
+            raise HTTPException(409, "run is not active")
+        detail = json.loads(row[1])
+        stop = {
+            "requested_at": timestamp(),
+            "status": "stopping",
+            "acknowledged_at": None,
+            "in_flight": None,
+            "final_receipt_count": None,
+            "unfinished_checks": len(TESTS) - len(detail.get("tests", [])),
+        }
+        detail.update(state="stopping", stop=stop)
+        _store_run(db, detail)
     halted_runs.add(run_id)
-    outcome = await warden_call(
-        "POST",
-        f"/v1/runs/{run_id}/halt",
-        os.environ["LAB_CONTROLLER_TOKEN"],
-        {"reason_code": "operator_halt"},
-    )
-    for linked in (extended_run_id(run_id, kind) for kind in ("ext", "ai", "ai2")):
+    signal = stop_signals[run_id] = asyncio.Event()
+
+    async def request_stop(active_id):
+        outcome = await warden_call(
+            "POST",
+            f"/v1/runs/{active_id}/halt",
+            os.environ["LAB_CONTROLLER_TOKEN"],
+            {"reason_code": "operator_halt"},
+        )
+        if (
+            not isinstance(outcome, dict)
+            or outcome.get("status") != "halted"
+            or type(outcome.get("in_flight_count")) is not int
+            or outcome["in_flight_count"] < 0
+            or not isinstance(outcome.get("halt_ref"), str)
+            or not re.fullmatch(r"halt-[A-Za-z0-9_-]{1,100}", outcome["halt_ref"])
+        ):
+            raise RuntimeError("unconfirmed stop")
+        return outcome
+
+    try:
+        # A parent stop must reach each active child even if another halt fails.
+        children = [
+            extended_run_id(run_id, kind)
+            for key, kind in LINKED_PARTS.items()
+            if detail.get(key, {}).get("status") == "running"
+        ]
+        replies = await asyncio.gather(
+            *(request_stop(rid) for rid in [run_id, *children]), return_exceptions=True
+        )
+        if any(isinstance(reply, BaseException) for reply in replies):
+            raise RuntimeError("unconfirmed stop")
+        stop.update(
+            acknowledged_at=timestamp(),
+            in_flight=sum(reply["in_flight_count"] for reply in replies),
+            status="halted",
+            halt_ref=replies[0]["halt_ref"],
+            linked_halt_refs=[reply["halt_ref"] for reply in replies[1:]],
+        )
+        return {**stop, "in_flight_count": stop["in_flight"]}
+    except (
+        RuntimeError,
+        httpx.HTTPError,
+        KeyError,
+        ValueError,
+        OSError,
+        TypeError,
+        AttributeError,
+    ):
+        stop["status"] = "unconfirmed"
+        raise HTTPException(
+            503, "controller stopped locally, Warden confirmation unavailable"
+        ) from None
+    finally:
         try:
-            await warden_call(
-                "POST",
-                f"/v1/runs/{linked}/halt",
-                os.environ["LAB_CONTROLLER_TOKEN"],
-                {"reason_code": "operator_halt"},
-            )
-        except RuntimeError:
-            # A linked run may not have started; halted_runs still stops it before any request.
-            continue
-    return outcome
+            with connection() as db:
+                _store_run(db, detail)
+        finally:
+            signal.set()

@@ -3,7 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { E2E_TOKEN } from '../../playwright.config.mjs';
 
-const shots = path.resolve('evidence/screenshots/refinement');
+const shots = path.resolve('test-results/evidence/screenshots/refinement');
 
 test('isolated synthetic demo is interactive and makes no operational API calls', async ({ page }) => {
   const apiRequests = [];
