@@ -46,6 +46,14 @@ test('login links return to the public landing page', async ({ page }) => {
   await expect(page.locator('.loginLinks a[href="/demo.html"]')).toHaveCount(0);
 });
 
+test('Launch Console asks a signed-out visitor to sign in, then opens the console', async ({ page }) => {
+  await page.goto('/landing.html');
+  await page.locator('.headerCta').click();
+  await page.fill('#tokenInput', E2E_TOKEN);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Command Center' })).toBeVisible();
+});
+
 test('a persistent event gap is reported and polled at the normal pace', async ({ page }) => {
   await signIn(page);
   const reply = (data) => ({ json: { schema_version: '1.0', request_id: 'gap', data } });

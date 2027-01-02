@@ -383,7 +383,7 @@ window.addEventListener('keydown', (event) => {
     openPalette();
   }
 });
-// Signed-out visitors start on the public site; the console's sign-in lives at /#/login.
+// Signed-out visitors start on the public site. Its console links open /index.html, which asks them to sign in.
 function isLoginRoute() { return location.hash.startsWith('#/login'); }
 
 (async () => {
@@ -392,7 +392,8 @@ function isLoginRoute() { return location.hash.startsWith('#/login'); }
     location.replace('/landing.html');
     return;
   }
-  if (!state.session.authenticated && !state.meta?.local_demo_enabled && !state.authNotice && !isLoginRoute()) {
+  if (!state.session.authenticated && !state.meta?.local_demo_enabled && !state.authNotice && !isLoginRoute()
+      && location.pathname !== '/index.html') {
     location.replace('/landing.html');
     return;
   }
